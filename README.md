@@ -62,3 +62,43 @@ Unlike static 3D models or text-based medical bots, SOMA synchronizes human-like
 ## 🎯 Mission Statement
 
 The goal of Project SOMA is to democratize medical knowledge. By turning a complex 3D human atlas into a conversational partner, we make the study of human biology intuitive, accessible, and interactive for students, medical professionals, and curious minds alike.
+
+---
+
+## 🌐 CDN Asset Delivery
+
+To optimize loading times (especially on mobile devices) and reduce bandwidth consumption on the hosting server, SOMA loads its large 3D models (`SkeletonJoints.glb`, `human_model.glb`, `Cardiovascular_system.glb`, `Nervous_system.glb`, `Visceral_systems.glb`, `Heart.glb`) via a Content Delivery Network (CDN).
+
+* **CDN Provider:** [jsDelivr](https://www.jsdelivr.com/) (cached globally at edge servers with low-latency delivery).
+* **Base CDN URL:** `https://cdn.jsdelivr.net/gh/manjunath-27-idea/SOMA@main/public`
+* **Local Fallback:** Development assets are kept in the `/public` folder and can be loaded locally by editing the `GLB_CDN_URL` prefix inside [src/Model.jsx](file:///c:/Users/91849/AntiGravityProjects/SOMA/src/Model.jsx).
+
+---
+
+## 🏗️ Technical Architecture
+
+SOMA is built on a modular, decoupled architecture consisting of the following key pillars:
+
+### 1. 3D Graphics & Render Pipeline
+* **React Three Fiber (R3F) & Drei:** A React wrapper for Three.js. It handles the WebGL scene graph, camera setups, lights, and rendering cycles.
+* **On-Demand Lazy Loading:** Model components (e.g. Visceral, Nervous, Cardio) are lazy-loaded dynamically using R3F's `<Suspense>` boundary only when enabled in the Explorer Sidebar. This minimizes initial payload size and paint latency.
+* **Preloading:** The base anatomy skeleton model (`SkeletonJoints.glb`) is pre-loaded via `useGLTF.preload` to render the initial frame instantly.
+
+### 2. GPU-Accelerated Heartbeat Shaders
+* **Vertex Shader Deformations:** Instead of animating mesh shapes on the CPU, SOMA injects GLSL code directly into standard Three.js materials via `onBeforeCompile`.
+* **uniform Time Synced:** An atrial/ventricular contraction curve deforms the heart vertices along their normals in real-time, synchronized with the heartbeat frequency (BPM) parameter.
+
+### 3. Layout and Resizing System
+* **Dynamic Sidebar Resizing:** Custom React hooks listen to drag events on left and right resize borders. Sidebars support adjustable limits (`MIN_WIDTH`, `MAX_WIDTH`) and transition overrides to prevent lag during dragging.
+* **Desktop vs. Mobile Viewports:** 
+  * **Desktop:** Displays sidebars side-by-side with resizable bounds and syncs Top Navigation headers.
+  * **Mobile:** Collapses the right sidebar by default. The chat box floats at `bottom: 70px` (avoiding mobile browser address bars) and overlays a center-aligned minimal region information HUD.
+
+### 4. 3D Exploded View & Carousel
+* **Desktop exploded layout:** Translates active systems horizontally along the X-axis. Spacing factor calculates dynamically based on R3F's `viewport.width` to fit all components cleanly on screen without clipping.
+* **Mobile exploded layout:** Arranges layers into a virtual horizontal sliding carousel. Uses vertically-centered, frameless edge arrow button overlays (`ChevronLeft`, `ChevronRight`) allowing users to cycle through systems one-by-one, with active layer info rendered inside the top-left HUD.
+
+### 5. Generative AI Cognitive Layer
+* **Puter.js Integration:** Integrates Puter's keyless AI backend to query Gemini models on the cloud.
+* **Contextual Parsing:** Translates natural language responses, matching them against coordinate indices and slash commands to trigger animations and camera zooms in lockstep.
+* **Credentials Manager:** Offers a dual-fallback setup allowing users to use either their linked Puter Profile or input their custom Gemini API key.

@@ -60,8 +60,10 @@ function App() {
   const [hoveredOrgan, setHoveredOrgan] = useState(null);
   const [highlightedOrgans, setHighlightedOrgans] = useState([]);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
+  const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
   const [showSettings, setShowSettings] = useState(false);
   const [settingsKeyInput, setSettingsKeyInput] = useState('');
+  const [settingsOpenaiKeyInput, setSettingsOpenaiKeyInput] = useState('');
   const [puterUser, setPuterUser] = useState(null);
   const [puterSignedIn, setPuterSignedIn] = useState(false);
   const [loadingPuterAuth, setLoadingPuterAuth] = useState(false);
@@ -387,8 +389,9 @@ function App() {
   useEffect(() => {
     if (showSettings) {
       setSettingsKeyInput(apiKey);
+      setSettingsOpenaiKeyInput(openaiApiKey);
     }
-  }, [showSettings, apiKey]);
+  }, [showSettings, apiKey, openaiApiKey]);
 
   const wasMobile = useRef(isMobile);
 
@@ -425,10 +428,12 @@ function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isPending]);
 
-  // Save API Key to localStorage
-  const handleSaveApiKey = (key) => {
-    setApiKey(key);
-    localStorage.setItem('soma_gemini_api_key', key);
+  // Save API Keys to localStorage
+  const handleSaveApiKeys = (geminiKey, openaiKey) => {
+    setApiKey(geminiKey);
+    localStorage.setItem('soma_gemini_api_key', geminiKey);
+    setOpenaiApiKey(openaiKey);
+    localStorage.setItem('soma_openai_api_key', openaiKey);
     setShowSettings(false);
   };
 
@@ -561,10 +566,10 @@ function App() {
     const newMessages = [...currentMessages, { role: 'user', text: userText }];
     setMessages(newMessages);
 
-    if (apiKey || (typeof window !== 'undefined' && window.puter)) {
-      // ONLINE MODE: Call Gemini
+    if (apiKey || openaiApiKey || (typeof window !== 'undefined' && window.puter)) {
+      // ONLINE MODE: Call Gemini or OpenAI
       try {
-        const response = await askGeminiTutor(newMessages, apiKey, activeOrgan);
+        const response = await askGeminiTutor(newMessages, apiKey, openaiApiKey, activeOrgan);
 
         setMessages([
           ...newMessages,
@@ -2688,6 +2693,36 @@ ${data.clinical}
                         Stored locally in your browser. If empty, SOMA defaults to keyless Puter AI routing.
                       </span>
                     </div>
+
+                    {/* OpenAI Key Input */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '24px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: '700', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
+                        OpenAI API Key
+                      </label>
+                      <input
+                        type="password"
+                        value={settingsOpenaiKeyInput}
+                        onChange={(e) => setSettingsOpenaiKeyInput(e.target.value)}
+                        placeholder="sk-proj-..."
+                        style={{ 
+                          padding: '10px 12px', 
+                          fontSize: '13px', 
+                          border: '1px solid #cbd5e1', 
+                          borderRadius: '8px', 
+                          width: '100%', 
+                          boxSizing: 'border-box', 
+                          outline: 'none',
+                          background: '#ffffff',
+                          color: '#0f172a',
+                          transition: 'border-color 0.2s'
+                        }}
+                        onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+                        onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
+                      />
+                      <span style={{ fontSize: '11px', color: '#64748b', lineHeight: '1.3' }}>
+                        Stored locally in your browser. Takes precedence over Puter AI keyless fallback.
+                      </span>
+                    </div>
  
                     {/* Puter profile */}
                     <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '20px' }}>
@@ -2784,7 +2819,7 @@ ${data.clinical}
                 </button>
                 <button
                   onClick={() => {
-                    handleSaveApiKey(settingsKeyInput);
+                    handleSaveApiKeys(settingsKeyInput, settingsOpenaiKeyInput);
                   }}
                   style={{ 
                     padding: '10px 20px', 

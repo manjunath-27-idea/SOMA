@@ -4,6 +4,13 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { cardioAnatomyData } from './CardioAnatomyData';
 
+// CDN Configuration for fast loading of large 3D models from GitHub repository via jsDelivr
+const GLB_CDN_URL = 'https://cdn.jsdelivr.net/gh/manjunath-27-idea/SOMA@main/public';
+const getGlbUrl = (path) => {
+  const cleanPath = path.replace(/^\.\//, '');
+  return `${GLB_CDN_URL}/${cleanPath}`;
+};
+
 // Shared Helpers
 const shareParentRegion = (name1, name2) => {
   if (!name1 || !name2) return false;
@@ -40,7 +47,7 @@ const handlePointerClick = (e, onSelectOrgan) => {
 // 1. Skeleton Model (Loaded by default)
 function SkeletonModel({ showSkeleton, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
   if (!showSkeleton) return null;
-  const skeleton = useGLTF('./SkeletonJoints.glb');
+  const skeleton = useGLTF(getGlbUrl('./SkeletonJoints.glb'));
   
   useEffect(() => {
     if (skeleton && skeleton.scene) {
@@ -107,7 +114,7 @@ function SkeletonModel({ showSkeleton, activeOrgan, hoveredOrgan, hoveredMeshNam
 // 2. Body Model (Lazy-loaded)
 function BodyModel({ showBody, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
   if (!showBody) return null;
-  const { scene } = useGLTF('./human_model.glb');
+  const { scene } = useGLTF(getGlbUrl('./human_model.glb'));
   const originalMaterialsRef = useRef(new Map());
 
   useEffect(() => {
@@ -222,7 +229,7 @@ function BodyModel({ showBody, activeOrgan, hoveredOrgan, hoveredMeshName, setHo
 // 3. Cardiovascular Model (Lazy-loaded)
 function CardioModel({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
   if (!showCardio) return null;
-  const cardio = useGLTF('./Cardiovascular_system.glb');
+  const cardio = useGLTF(getGlbUrl('./Cardiovascular_system.glb'));
   const originalMaterialsRef = useRef(new Map());
 
   useEffect(() => {
@@ -331,7 +338,7 @@ function CardioModel({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName, s
 // 4. Nervous Model (Lazy-loaded)
 function NervousModel({ showNervous, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
   if (!showNervous) return null;
-  const nervous = useGLTF('./Nervous_system.glb?v=3');
+  const nervous = useGLTF(getGlbUrl('./Nervous_system.glb?v=3'));
   const originalMaterialsRef = useRef(new Map());
 
   useEffect(() => {
@@ -447,7 +454,7 @@ function NervousModel({ showNervous, activeOrgan, hoveredOrgan, hoveredMeshName,
 // 5. Visceral Model (Lazy-loaded)
 function VisceralModel({ showVisceral, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
   if (!showVisceral) return null;
-  const visceral = useGLTF('./Visceral_systems.glb');
+  const visceral = useGLTF(getGlbUrl('./Visceral_systems.glb'));
   const originalMaterialsRef = useRef(new Map());
 
   useEffect(() => {
@@ -543,7 +550,7 @@ function VisceralModel({ showVisceral, activeOrgan, hoveredOrgan, hoveredMeshNam
 
 // 5. Heart Color Matcher (Loads Cardio.glb on-demand only when Cardio is enabled to copy colors)
 function HeartColorMatcher({ heartScene, originalMaterialsRef }) {
-  const cardio = useGLTF('./Cardiovascular_system.glb');
+  const cardio = useGLTF(getGlbUrl('./Cardiovascular_system.glb'));
   useEffect(() => {
     if (heartScene && cardio && cardio.scene) {
       heartScene.traverse((child) => {
@@ -568,7 +575,7 @@ function HeartColorMatcher({ heartScene, originalMaterialsRef }) {
 
 // 6. Heart Model (Lazy-loaded, manages its own heartbeat vertex shader & custom depth)
 function HeartPrimitive({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans, heartbeatActive, heartbeatBpm }) {
-  const heart = useGLTF('./Heart.glb');
+  const heart = useGLTF(getGlbUrl('./Heart.glb'));
   const originalMaterialsRef = useRef(new Map());
   const heartbeatPhaseRef = useRef(0);
   const heartCenterRef = useRef(new THREE.Vector3());
@@ -1124,4 +1131,4 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
 }
 
 // Pre-load only the default Skeleton model to optimize initial paint
-useGLTF.preload('./SkeletonJoints.glb');
+useGLTF.preload(getGlbUrl('./SkeletonJoints.glb'));
