@@ -23,10 +23,6 @@ export function parseAiResponse(text) {
 }
 
 export async function askGeminiTutor(messageHistory, apiKey, selectedNodeName = null) {
-  if (!apiKey) {
-    throw new Error('API Key is missing. Please configure it in the settings.');
-  }
-
   // System instruction to guide the Gemini model
   const systemInstruction = `You are a formal, professional, and highly educational 3D Human Anatomy Tutor. 
 Your goal is to explain anatomical structures, functions, and clinical significance clearly, concisely, and formally.
@@ -55,10 +51,69 @@ For example: "The forehead is covered by the frontal region of the skull [Highli
 
 Provide formal, clear, and structured explanations. Do not use markdown headers that are too large (use ### instead of #). Keep responses educational, clean, and professional.`;
 
-  // Format history for the Gemini API
-  // Gemini API expects contents to start with 'user' and alternate strictly between 'user' and 'model'
-  const contents = [];
+  // Format messages for Puter AI API (system prompt first, then conversation history)
+  const puterMessages = [
+    { role: 'system', content: systemInstruction }
+  ];
   let foundFirstUser = false;
+  
+  for (const msg of messageHistory) {
+    if (msg.role === 'user') {
+      foundFirstUser = true;
+      puterMessages.push({
+        role: 'user',
+        content: msg.text
+      });
+    } else if (msg.role === 'ai' && foundFirstUser) {
+      puterMessages.push({
+        role: 'assistant',
+        content: msg.text
+      });
+    }
+  }
+
+  // If there is an active selected organ, append it as context to the last user message
+  let contextPrompt = '';
+  if (selectedNodeName) {
+    contextPrompt = `\n(Context: The user has selected the 3D region: "${selectedNodeName}". Focus your explanation or reference this region if applicable, and remember to include the [Highlight: ${selectedNodeName}] tag in your response.)`;
+  }
+
+  if (selectedNodeName && puterMessages.length > 0) {
+    const lastMsg = puterMessages[puterMessages.length - 1];
+    if (lastMsg.role === 'user') {
+      lastMsg.content += contextPrompt;
+    }
+  }
+
+  // If API Key is missing, check if Puter.js is loaded and use it as a keyless fallback
+  if (!apiKey) {
+    if (typeof window !== 'undefined' && window.puter) {
+      try {
+        const signedIn = await window.puter.auth.isSignedIn();
+        if (!signedIn) {
+          // Trigger the Puter login popup
+          await window.puter.auth.signIn();
+          const nowSignedIn = await window.puter.auth.isSignedIn();
+          if (!nowSignedIn) {
+            throw new Error('You must connect your Puter account to use keyless AI tutoring.');
+          }
+        }
+        const rawText = await window.puter.ai.chat(puterMessages, { model: 'google/gemini-3.5-flash' });
+        if (!rawText) {
+          throw new Error('Received empty response from Puter AI API.');
+        }
+        return parseAiResponse(rawText);
+      } catch (err) {
+        throw new Error(err.message || err);
+      }
+    } else {
+      throw new Error('API Key is missing. Please configure it in the settings.');
+    }
+  }
+
+  // Otherwise, format history for direct Google Gemini API call
+  const contents = [];
+  foundFirstUser = false;
   
   for (const msg of messageHistory) {
     if (msg.role === 'user') {
@@ -73,12 +128,6 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
         parts: [{ text: msg.text }]
       });
     }
-  }
-
-  // If there is an active selected organ, append it as context
-  let contextPrompt = '';
-  if (selectedNodeName) {
-    contextPrompt = `\n(Context: The user has selected the 3D region: "${selectedNodeName}". Focus your explanation or reference this region if applicable, and remember to include the [Highlight: ${selectedNodeName}] tag in your response.)`;
   }
 
   // Add the current user prompt to contents

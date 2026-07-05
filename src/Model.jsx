@@ -444,6 +444,103 @@ function NervousModel({ showNervous, activeOrgan, hoveredOrgan, hoveredMeshName,
   );
 }
 
+// 5. Visceral Model (Lazy-loaded)
+function VisceralModel({ showVisceral, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
+  if (!showVisceral) return null;
+  const visceral = useGLTF('./Visceral_systems.glb');
+  const originalMaterialsRef = useRef(new Map());
+
+  useEffect(() => {
+    if (visceral && visceral.scene) {
+      visceral.scene.traverse((child) => {
+        if (child.isMesh) {
+          const cacheKey = `visceral_${child.name}`;
+          if (!originalMaterialsRef.current.has(cacheKey)) {
+            const originalMat = child.material;
+            const clonedMat = originalMat.clone();
+            clonedMat.side = THREE.FrontSide;
+
+            originalMaterialsRef.current.set(cacheKey, {
+              color: clonedMat.color.clone(),
+              map: originalMat.map || null,
+              normalMap: originalMat.normalMap || null,
+              bumpMap: originalMat.bumpMap || null,
+              roughnessMap: originalMat.roughnessMap || null,
+              metalnessMap: originalMat.metalnessMap || null,
+              roughness: clonedMat.roughness ?? 0.7,
+              metalness: clonedMat.metalness ?? 0.1,
+              opacity: clonedMat.opacity ?? 1.0,
+              transparent: clonedMat.transparent ?? false
+            });
+            child.material = clonedMat;
+          }
+        }
+      });
+    }
+  }, [visceral]);
+
+  useEffect(() => {
+    if (visceral && visceral.scene) {
+      visceral.scene.traverse((child) => {
+        if (child.isMesh) {
+          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
+          const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const orig = originalMaterialsRef.current.get(`visceral_${child.name}`);
+
+          if (isSelected) {
+            child.material.color.set('#3b82f6');
+            child.material.map = null;
+            child.material.normalMap = null;
+            child.material.bumpMap = null;
+            child.material.roughnessMap = null;
+            child.material.metalnessMap = null;
+            child.material.opacity = 1.0;
+            child.material.transparent = false;
+            if ('roughness' in child.material) child.material.roughness = 0.4;
+            if ('metalness' in child.material) child.material.metalness = 0.2;
+            child.material.needsUpdate = true;
+          } else if (isHovered) {
+            child.material.color.set('#cbd5e1');
+            child.material.map = null;
+            child.material.normalMap = null;
+            child.material.bumpMap = null;
+            child.material.roughnessMap = null;
+            child.material.metalnessMap = null;
+            child.material.opacity = 0.95;
+            child.material.transparent = true;
+            if ('roughness' in child.material) child.material.roughness = 0.6;
+            if ('metalness' in child.material) child.material.metalness = 0.1;
+            child.material.needsUpdate = true;
+          } else {
+            if (orig) {
+              child.material.color.copy(orig.color);
+              child.material.map = orig.map;
+              child.material.normalMap = orig.normalMap;
+              child.material.bumpMap = orig.bumpMap;
+              child.material.roughnessMap = orig.roughnessMap;
+              child.material.metalnessMap = orig.metalnessMap;
+              child.material.opacity = orig.opacity;
+              child.material.transparent = orig.transparent;
+              if ('roughness' in child.material) child.material.roughness = orig.roughness;
+              if ('metalness' in child.material) child.material.metalness = orig.metalness;
+              child.material.needsUpdate = true;
+            }
+          }
+        }
+      });
+    }
+  }, [visceral, activeOrgan, hoveredOrgan, hoveredMeshName, highlightedOrgans]);
+
+  return (
+    <primitive
+      object={visceral.scene}
+      onPointerMove={(e) => handlePointerMove(e, setHoveredMeshName, onHoverOrgan)}
+      onPointerOut={(e) => handlePointerOut(e, setHoveredMeshName, onHoverOrgan)}
+      onClick={(e) => handlePointerClick(e, onSelectOrgan)}
+    />
+  );
+}
+
 // 5. Heart Color Matcher (Loads Cardio.glb on-demand only when Cardio is enabled to copy colors)
 function HeartColorMatcher({ heartScene, originalMaterialsRef }) {
   const cardio = useGLTF('./Cardiovascular_system.glb');
@@ -873,74 +970,155 @@ function HeartModel({ showHeart, ...props }) {
 }
 
 // 7. Main Model Renderer (Manages shared rotation, scales, position, and renders sub-models on-demand)
-export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = false, showCardio = false, showHeart = false, showNervous = false, heartbeatActive = false, heartbeatBpm = 72 }) {
+export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = false, showCardio = false, showHeart = false, showNervous = false, showVisceral = false, heartbeatActive = false, heartbeatBpm = 72, isExploded = false, isMobile = false, activeExplodedLayerIndex = 0 }) {
   const [hoveredMeshName, setHoveredMeshName] = useState(null);
   const modelRef = useRef();
+  const bodyGroupRef = useRef();
+  const skeletonGroupRef = useRef();
+  const cardioGroupRef = useRef();
+  const heartGroupRef = useRef();
+  const nervousGroupRef = useRef();
+  const visceralGroupRef = useRef();
 
-  // Slow continuous rotation in Y direction (paused when an organ is actively selected)
   useFrame((state, delta) => {
-    if (modelRef.current && !activeOrgan) {
+    // 1. Global rotation if NOT exploded and no active selected organ
+    if (modelRef.current && !activeOrgan && !isExploded) {
       modelRef.current.rotation.x = 0;
       modelRef.current.rotation.z = 0;
       modelRef.current.rotation.y += delta * 0.15;
+    } else if (isExploded && modelRef.current) {
+      // Reset global rotation to face forward in exploded view
+      modelRef.current.rotation.set(0, 0, 0);
     }
+
+    // 2. Individual layer offsets and local rotations
+    const activeLayers = [];
+    if (showBody) activeLayers.push({ id: 'body', ref: bodyGroupRef });
+    if (showSkeleton) activeLayers.push({ id: 'skeleton', ref: skeletonGroupRef });
+    if (showCardio) activeLayers.push({ id: 'cardio', ref: cardioGroupRef });
+    if (showHeart) activeLayers.push({ id: 'heart', ref: heartGroupRef });
+    if (showNervous) activeLayers.push({ id: 'nervous', ref: nervousGroupRef });
+    if (showVisceral) activeLayers.push({ id: 'visceral', ref: visceralGroupRef });
+
+    const N = activeLayers.length;
+    // Calculate spacing dynamically based on viewport width to never exceed screen bounds
+    const targetWidth = state.viewport.width * 0.8;
+    const calculatedSpacing = N > 1 ? (targetWidth - 1.0) / (N - 1) : 1.6;
+    const spacing = Math.max(1.1, Math.min(2.0, calculatedSpacing));
+
+    // Use a single synchronized clock time for unison rotation
+    const rotationY = state.clock.getElapsedTime() * 0.3;
+
+    activeLayers.forEach((layer, i) => {
+      if (layer.ref.current) {
+        if (isExploded) {
+          // Separate them in order along X-axis (or carousel slider on mobile)
+          const targetX = isMobile ? (i - activeExplodedLayerIndex) * 4.0 : (i - (N - 1) / 2) * spacing;
+          layer.ref.current.position.x += (targetX - layer.ref.current.position.x) * 0.1;
+          layer.ref.current.position.y = 0;
+          layer.ref.current.position.z = 0;
+
+          // Rotate in unison (all models have the exact same rotation angle!)
+          layer.ref.current.rotation.y = rotationY;
+        } else {
+          // Lerp position back to center
+          layer.ref.current.position.x += (0 - layer.ref.current.position.x) * 0.1;
+          layer.ref.current.position.y = 0;
+          layer.ref.current.position.z = 0;
+          
+          // Smoothly lerp rotation back to 0 (wrapped to 2*PI to avoid fast spinning)
+          let currentRot = layer.ref.current.rotation.y % (Math.PI * 2);
+          if (currentRot < 0) currentRot += Math.PI * 2;
+          
+          let targetRot = 0;
+          if (currentRot > Math.PI) {
+            targetRot = Math.PI * 2;
+          }
+          
+          const nextRot = currentRot + (targetRot - currentRot) * 0.1;
+          layer.ref.current.rotation.y = nextRot % (Math.PI * 2);
+        }
+      }
+    });
   });
 
   return (
     <group ref={modelRef} scale={1.4} position={[0, -1.2, 0]}>
-      <BodyModel
-        showBody={showBody}
-        activeOrgan={activeOrgan}
-        hoveredOrgan={hoveredOrgan}
-        hoveredMeshName={hoveredMeshName}
-        setHoveredMeshName={setHoveredMeshName}
-        onSelectOrgan={onSelectOrgan}
-        onHoverOrgan={onHoverOrgan}
-        highlightedOrgans={highlightedOrgans}
-      />
-      <SkeletonModel
-        showSkeleton={showSkeleton}
-        activeOrgan={activeOrgan}
-        hoveredOrgan={hoveredOrgan}
-        hoveredMeshName={hoveredMeshName}
-        setHoveredMeshName={setHoveredMeshName}
-        onSelectOrgan={onSelectOrgan}
-        onHoverOrgan={onHoverOrgan}
-        highlightedOrgans={highlightedOrgans}
-      />
-      <CardioModel
-        showCardio={showCardio}
-        activeOrgan={activeOrgan}
-        hoveredOrgan={hoveredOrgan}
-        hoveredMeshName={hoveredMeshName}
-        setHoveredMeshName={setHoveredMeshName}
-        onSelectOrgan={onSelectOrgan}
-        onHoverOrgan={onHoverOrgan}
-        highlightedOrgans={highlightedOrgans}
-      />
-      <HeartModel
-        showHeart={showHeart}
-        showCardio={showCardio}
-        activeOrgan={activeOrgan}
-        hoveredOrgan={hoveredOrgan}
-        hoveredMeshName={hoveredMeshName}
-        setHoveredMeshName={setHoveredMeshName}
-        onSelectOrgan={onSelectOrgan}
-        onHoverOrgan={onHoverOrgan}
-        highlightedOrgans={highlightedOrgans}
-        heartbeatActive={heartbeatActive}
-        heartbeatBpm={heartbeatBpm}
-      />
-      <NervousModel
-        showNervous={showNervous}
-        activeOrgan={activeOrgan}
-        hoveredOrgan={hoveredOrgan}
-        hoveredMeshName={hoveredMeshName}
-        setHoveredMeshName={setHoveredMeshName}
-        onSelectOrgan={onSelectOrgan}
-        onHoverOrgan={onHoverOrgan}
-        highlightedOrgans={highlightedOrgans}
-      />
+      <group ref={bodyGroupRef}>
+        <BodyModel
+          showBody={showBody}
+          activeOrgan={activeOrgan}
+          hoveredOrgan={hoveredOrgan}
+          hoveredMeshName={hoveredMeshName}
+          setHoveredMeshName={setHoveredMeshName}
+          onSelectOrgan={onSelectOrgan}
+          onHoverOrgan={onHoverOrgan}
+          highlightedOrgans={highlightedOrgans}
+        />
+      </group>
+      <group ref={skeletonGroupRef}>
+        <SkeletonModel
+          showSkeleton={showSkeleton}
+          activeOrgan={activeOrgan}
+          hoveredOrgan={hoveredOrgan}
+          hoveredMeshName={hoveredMeshName}
+          setHoveredMeshName={setHoveredMeshName}
+          onSelectOrgan={onSelectOrgan}
+          onHoverOrgan={onHoverOrgan}
+          highlightedOrgans={highlightedOrgans}
+        />
+      </group>
+      <group ref={cardioGroupRef}>
+        <CardioModel
+          showCardio={showCardio}
+          activeOrgan={activeOrgan}
+          hoveredOrgan={hoveredOrgan}
+          hoveredMeshName={hoveredMeshName}
+          setHoveredMeshName={setHoveredMeshName}
+          onSelectOrgan={onSelectOrgan}
+          onHoverOrgan={onHoverOrgan}
+          highlightedOrgans={highlightedOrgans}
+        />
+      </group>
+      <group ref={heartGroupRef}>
+        <HeartModel
+          showHeart={showHeart}
+          showCardio={showCardio}
+          activeOrgan={activeOrgan}
+          hoveredOrgan={hoveredOrgan}
+          hoveredMeshName={hoveredMeshName}
+          setHoveredMeshName={setHoveredMeshName}
+          onSelectOrgan={onSelectOrgan}
+          onHoverOrgan={onHoverOrgan}
+          highlightedOrgans={highlightedOrgans}
+          heartbeatActive={heartbeatActive}
+          heartbeatBpm={heartbeatBpm}
+        />
+      </group>
+      <group ref={nervousGroupRef}>
+        <NervousModel
+          showNervous={showNervous}
+          activeOrgan={activeOrgan}
+          hoveredOrgan={hoveredOrgan}
+          hoveredMeshName={hoveredMeshName}
+          setHoveredMeshName={setHoveredMeshName}
+          onSelectOrgan={onSelectOrgan}
+          onHoverOrgan={onHoverOrgan}
+          highlightedOrgans={highlightedOrgans}
+        />
+      </group>
+      <group ref={visceralGroupRef}>
+        <VisceralModel
+          showVisceral={showVisceral}
+          activeOrgan={activeOrgan}
+          hoveredOrgan={hoveredOrgan}
+          hoveredMeshName={hoveredMeshName}
+          setHoveredMeshName={setHoveredMeshName}
+          onSelectOrgan={onSelectOrgan}
+          onHoverOrgan={onHoverOrgan}
+          highlightedOrgans={highlightedOrgans}
+        />
+      </group>
     </group>
   );
 }

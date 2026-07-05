@@ -8,8 +8,9 @@ import { skeletonAnatomyData } from './SkeletonAnatomyData';
 import { cardioAnatomyData } from './CardioAnatomyData';
 import { heartAnatomyData } from './HeartAnatomyData';
 import { nervousAnatomyData } from './NervousAnatomyData';
+import { visceralAnatomyData } from './VisceralAnatomyData';
 
-const allSystems = [...systems, "Cardiovascular", "Heart", "Nervous"];
+const allSystems = [...systems, "Cardiovascular", "Heart", "Nervous", "Visceral"];
 
 // Dynamic directional light that follows the camera position to keep the focused side illuminated
 function CameraLight() {
@@ -17,7 +18,7 @@ function CameraLight() {
   const topLightRef = useRef();
   const midLightRef = useRef();
   const botLightRef = useRef();
-  
+
   useFrame(() => {
     if (topLightRef.current && midLightRef.current && botLightRef.current) {
       const { x, y, z } = camera.position;
@@ -33,25 +34,25 @@ function CameraLight() {
   return (
     <>
       {/* Top light for head/neck/upper chest */}
-      <directionalLight 
+      <directionalLight
         ref={topLightRef}
-        intensity={0.8} 
+        intensity={0.8}
       />
       {/* Middle light for chest/heart/abdomen */}
-      <directionalLight 
+      <directionalLight
         ref={midLightRef}
-        intensity={1.0} 
+        intensity={1.0}
       />
       {/* Bottom light for limbs/legs */}
-      <directionalLight 
+      <directionalLight
         ref={botLightRef}
-        intensity={0.6} 
+        intensity={0.6}
       />
     </>
   );
 }
 import { askGeminiTutor } from './GeminiService';
-import { Send, Settings, RefreshCw, Layers, MessageSquare, Info, AlertCircle, HelpCircle, PanelRight, PanelRightClose, PanelRightOpen, X, Play, Pause, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Send, Settings, RefreshCw, Layers, MessageSquare, Info, AlertCircle, HelpCircle, PanelRight, PanelRightClose, PanelRightOpen, X, Play, Pause, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, User } from 'lucide-react';
 
 function App() {
   const [input, setInput] = useState('');
@@ -61,9 +62,171 @@ function App() {
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
   const [showSettings, setShowSettings] = useState(false);
   const [settingsKeyInput, setSettingsKeyInput] = useState('');
+  const [puterUser, setPuterUser] = useState(null);
+  const [puterSignedIn, setPuterSignedIn] = useState(false);
+  const [loadingPuterAuth, setLoadingPuterAuth] = useState(false);
+
+  const checkPuterAuth = async () => {
+    if (typeof window !== 'undefined' && window.puter) {
+      setLoadingPuterAuth(true);
+      try {
+        const signedIn = await window.puter.auth.isSignedIn();
+        setPuterSignedIn(signedIn);
+        if (signedIn) {
+          const user = await window.puter.auth.getUser();
+          setPuterUser(user);
+        } else {
+          setPuterUser(null);
+        }
+      } catch (err) {
+        console.error("Failed to fetch Puter session details:", err);
+      } finally {
+        setLoadingPuterAuth(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (showSettings) {
+      checkPuterAuth();
+    }
+  }, [showSettings]);
+
+  const handlePuterSignIn = async () => {
+    if (typeof window !== 'undefined' && window.puter) {
+      try {
+        await window.puter.auth.signIn();
+        await checkPuterAuth();
+      } catch (err) {
+        console.error("Sign in failed:", err);
+      }
+    }
+  };
+
+  const handlePuterSignOut = async () => {
+    if (typeof window !== 'undefined' && window.puter) {
+      try {
+        await window.puter.auth.signOut();
+        setPuterSignedIn(false);
+        setPuterUser(null);
+      } catch (err) {
+        console.error("Sign out failed:", err);
+      }
+    }
+  };
   const [selectedSystem, setSelectedSystem] = useState('Head'); // Default to Head
   const [isPending, setIsPending] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
+  const [sidebarWidth, setSidebarWidth] = useState(280);
+  const [isResizing, setIsResizing] = useState(false);
+  const [animationsExpanded, setAnimationsExpanded] = useState(true);
+  const MIN_WIDTH = 220;
+  const MAX_WIDTH = 480;
+
+  // Window size threshold observer (less than 75% of screen width)
+  useEffect(() => {
+    const handleResize = () => {
+      const isSmallWindow = window.innerWidth < window.screen.width * 0.75;
+      if (isSmallWindow && sidebarOpen) {
+        setSidebarOpen(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [sidebarOpen]);
+
+  // Adjust sidebar width when opened
+  useEffect(() => {
+    if (sidebarOpen) {
+      const isSmallWindow = window.innerWidth < window.screen.width * 0.75;
+      if (isSmallWindow) {
+        setSidebarWidth(MIN_WIDTH); // Only expands to min width!
+      } else {
+        setSidebarWidth(280);
+      }
+    }
+  }, [sidebarOpen]);
+  // Handle Explorer (Right Sidebar) drag resizing
+  useEffect(() => {
+    if (!isResizing) return;
+
+    const handleMouseMove = (e) => {
+      const newWidth = window.innerWidth - e.clientX;
+      if (newWidth >= MIN_WIDTH && newWidth <= MAX_WIDTH) {
+        setSidebarWidth(newWidth);
+      } else if (newWidth < MIN_WIDTH) {
+        setSidebarWidth(MIN_WIDTH);
+      } else if (newWidth > MAX_WIDTH) {
+        setSidebarWidth(MAX_WIDTH);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsResizing(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isResizing]);
+
+  const [leftWidth, setLeftWidth] = useState(420);
+  const [isResizingLeft, setIsResizingLeft] = useState(false);
+  const MIN_LEFT_WIDTH = 320;
+  const MAX_LEFT_WIDTH = 640;
+
+  // Window size observer for Left Sidebar (less than 75% of screen width)
+  useEffect(() => {
+    const handleResize = () => {
+      const isSmallWindow = window.innerWidth < window.screen.width * 0.75;
+      if (isSmallWindow) {
+        setLeftWidth(MIN_LEFT_WIDTH);
+      } else {
+        setLeftWidth(420);
+      }
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Handle Left Sidebar drag resizing
+  useEffect(() => {
+    if (!isResizingLeft) return;
+
+    const handleMouseMove = (e) => {
+      const newWidth = e.clientX;
+      if (newWidth >= MIN_LEFT_WIDTH && newWidth <= MAX_LEFT_WIDTH) {
+        setLeftWidth(newWidth);
+      } else if (newWidth < MIN_LEFT_WIDTH) {
+        setLeftWidth(MIN_LEFT_WIDTH);
+      } else if (newWidth > MAX_LEFT_WIDTH) {
+        setLeftWidth(MAX_LEFT_WIDTH);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsResizingLeft(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isResizingLeft]);
+
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
+  const [isExploded, setIsExploded] = useState(false);
+
+  const [settingsTab, setSettingsTab] = useState('general');
+  const [autoCollapseSidebars, setAutoCollapseSidebars] = useState(true);
+  const [activeExplodedLayerIndex, setActiveExplodedLayerIndex] = useState(0);
+
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
   const [chatExpanded, setChatExpanded] = useState(false);
   const [showBody, setShowBody] = useState(false);
@@ -71,9 +234,36 @@ function App() {
   const [showCardio, setShowCardio] = useState(false);
   const [showHeart, setShowHeart] = useState(false);
   const [showNervous, setShowNervous] = useState(false);
+  const [showVisceral, setShowVisceral] = useState(false);
   const [heartbeatActive, setHeartbeatActive] = useState(false);
   const [heartbeatBpm, setHeartbeatBpm] = useState(72);
   const [blenderTexts, setBlenderTexts] = useState(null);
+
+  const activeLayersCount = [showBody, showSkeleton, showCardio, showHeart, showNervous, showVisceral].filter(Boolean).length;
+  const isMultipleModelsActive = activeLayersCount >= 2;
+
+  // Collapse side menus automatically if 4 or more model layers are exploded
+  useEffect(() => {
+    if (isExploded && activeLayersCount >= 4 && autoCollapseSidebars) {
+      setSidebarOpen(false);
+      setLeftSidebarOpen(false);
+    }
+  }, [isExploded, activeLayersCount, autoCollapseSidebars]);
+
+  // Turn off exploded view if active layers fall below 2
+  useEffect(() => {
+    if (isExploded && activeLayersCount < 2) {
+      setIsExploded(false);
+    }
+  }, [isExploded, activeLayersCount]);
+
+  // Clamp activeExplodedLayerIndex to be in-bounds if active layers change
+  useEffect(() => {
+    const N = [showBody, showSkeleton, showCardio, showHeart, showNervous, showVisceral].filter(Boolean).length;
+    if (activeExplodedLayerIndex >= N) {
+      setActiveExplodedLayerIndex(Math.max(0, N - 1));
+    }
+  }, [showBody, showSkeleton, showCardio, showHeart, showNervous, showVisceral, activeExplodedLayerIndex]);
 
   const { active, progress } = useProgress();
   const [showLoader, setShowLoader] = useState(true);
@@ -141,7 +331,7 @@ function App() {
 
   const handleSelectSystem = (sys) => {
     setSelectedSystem(sys);
-    
+
     // Highlight all organs in this system (body, skeleton, cardio, or heart)
     const bodyOrganIds = Object.keys(anatomyData).filter(
       key => anatomyData[key].system.toLowerCase() === sys.toLowerCase()
@@ -156,12 +346,16 @@ function App() {
       key => heartAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
     );
     const nervousOrganIds = Object.keys(nervousAnatomyData).filter(
-      key => nervousOrganIds && nervousAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
+      key => nervousAnatomyData && nervousAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
     );
-    const organIds = sys === "Cardiovascular" ? cardioOrganIds : 
-                     (sys === "Heart" ? heartOrganIds : 
-                      (sys === "Nervous" ? nervousOrganIds : [...bodyOrganIds, ...skeletonOrganIds]));
-    
+    const visceralOrganIds = Object.keys(visceralAnatomyData).filter(
+      key => visceralAnatomyData && visceralAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
+    );
+    const organIds = sys === "Cardiovascular" ? cardioOrganIds :
+      (sys === "Heart" ? heartOrganIds :
+        (sys === "Nervous" ? nervousOrganIds :
+          (sys === "Visceral" ? visceralOrganIds : [...bodyOrganIds, ...skeletonOrganIds])));
+
     if (sys === "Cardiovascular") {
       setShowCardio(true);
     } else if (sys === "Heart") {
@@ -175,8 +369,16 @@ function App() {
       setShowCardio(false);
       setShowBody(false);
       setShowSkeleton(false);
+      setShowVisceral(false);
+    } else if (sys === "Visceral") {
+      setShowVisceral(true);
+      setShowNervous(false);
+      setShowHeart(false);
+      setShowCardio(false);
+      setShowBody(false);
+      setShowSkeleton(false);
     }
-    
+
     setActiveOrgan(null);
     setHighlightedOrgans(organIds);
     setInput(`/${sys}`);
@@ -238,9 +440,9 @@ function App() {
       setTourPlaying(false);
       setManualFocus(true);
     }
-    
+
     // If the organ exists in our database, add a clean informational note in the chat
-    const data = anatomyData[organId] || skeletonAnatomyData[organId] || cardioAnatomyData[organId] || heartAnatomyData[organId] || nervousAnatomyData[organId];
+    const data = anatomyData[organId] || skeletonAnatomyData[organId] || cardioAnatomyData[organId] || heartAnatomyData[organId] || nervousAnatomyData[organId] || visceralAnatomyData[organId];
     if (data) {
       setInput(`/${data.name}`);
       setMessages((prev) => [
@@ -269,16 +471,16 @@ function App() {
       const baseId = idParts.slice(0, 2).join('.').toLowerCase(); // ignore side and index
 
       // Check system name match, region name match, clean region name match, ID match, base ID match
-      if (systemName === cleanQuery || 
-          regionName === cleanQuery || 
-          cleanRegion === cleanQuery || 
-          idLower === cleanQuery ||
-          baseId === cleanQuery ||
-          systemName.includes(cleanQuery) || 
-          regionName.includes(cleanQuery) || 
-          cleanRegion.includes(cleanQuery) || 
-          idLower.includes(cleanQuery) ||
-          baseId.includes(cleanQuery)) {
+      if (systemName === cleanQuery ||
+        regionName === cleanQuery ||
+        cleanRegion === cleanQuery ||
+        idLower === cleanQuery ||
+        baseId === cleanQuery ||
+        systemName.includes(cleanQuery) ||
+        regionName.includes(cleanQuery) ||
+        cleanRegion.includes(cleanQuery) ||
+        idLower.includes(cleanQuery) ||
+        baseId.includes(cleanQuery)) {
         matchedKeys.add(key);
       }
     };
@@ -288,6 +490,7 @@ function App() {
     Object.keys(cardioAnatomyData).forEach(key => checkMatch(key, cardioAnatomyData[key]));
     Object.keys(heartAnatomyData).forEach(key => checkMatch(key, heartAnatomyData[key]));
     Object.keys(nervousAnatomyData).forEach(key => checkMatch(key, nervousAnatomyData[key]));
+    Object.keys(visceralAnatomyData).forEach(key => checkMatch(key, visceralAnatomyData[key]));
 
     // Group the keys by their base region (System.RegionName)
     // e.g. group "Head.Frontal region.l.001" and "Head.Frontal region.r.001" together
@@ -296,7 +499,7 @@ function App() {
       const parts = key.split('.');
       const baseName = parts.slice(0, 2).join('.'); // "Head.Frontal region"
       if (!grouped[baseName]) {
-        const data = anatomyData[key] || skeletonAnatomyData[key] || cardioAnatomyData[key] || heartAnatomyData[key] || nervousAnatomyData[key];
+        const data = anatomyData[key] || skeletonAnatomyData[key] || cardioAnatomyData[key] || heartAnatomyData[key] || nervousAnatomyData[key] || visceralAnatomyData[key];
         const cleanLabel = data.name.replace(/(Left|Right|Central)\s*/i, '');
         grouped[baseName] = {
           name: cleanLabel,
@@ -321,7 +524,7 @@ function App() {
       const allKeys = matchedRegions.flatMap(r => r.keys);
       const newMessages = [...currentMessages, { role: 'user', text: userText }];
       setMessages(newMessages);
-      
+
       // If exactly one region matched (e.g. Left/Right Frontal Region)
       if (matchedRegions.length === 1) {
         handleSelectOrgan(matchedRegions[0].keys[0]);
@@ -337,7 +540,7 @@ function App() {
       // Build chat response with list of regions and descriptions
       let responseText = `### 🔍 Matches found for "${userText}":\n`;
       matchedRegions.forEach((r) => {
-        const data = anatomyData[r.keys[0]] || skeletonAnatomyData[r.keys[0]] || cardioAnatomyData[r.keys[0]] || heartAnatomyData[r.keys[0]] || nervousAnatomyData[r.keys[0]];
+        const data = anatomyData[r.keys[0]] || skeletonAnatomyData[r.keys[0]] || cardioAnatomyData[r.keys[0]] || heartAnatomyData[r.keys[0]] || nervousAnatomyData[r.keys[0]] || visceralAnatomyData[r.keys[0]];
         responseText += `* **${r.name}** (${r.system} System): ${data.description}\n`;
       });
 
@@ -358,11 +561,11 @@ function App() {
     const newMessages = [...currentMessages, { role: 'user', text: userText }];
     setMessages(newMessages);
 
-    if (apiKey) {
+    if (apiKey || (typeof window !== 'undefined' && window.puter)) {
       // ONLINE MODE: Call Gemini
       try {
         const response = await askGeminiTutor(newMessages, apiKey, activeOrgan);
-        
+
         setMessages([
           ...newMessages,
           { role: 'ai', text: response.text }
@@ -371,20 +574,23 @@ function App() {
         if (response.highlight) {
           // Verify it's a valid node name (body, skeleton, or cardio)
           const matchedNode = Object.keys(anatomyData).find(
-            key => key.toLowerCase() === response.highlight.toLowerCase() || 
-                   key.toLowerCase().includes(response.highlight.toLowerCase())
+            key => key.toLowerCase() === response.highlight.toLowerCase() ||
+              key.toLowerCase().includes(response.highlight.toLowerCase())
           ) || Object.keys(skeletonAnatomyData).find(
-            key => key.toLowerCase() === response.highlight.toLowerCase() || 
-                   key.toLowerCase().includes(response.highlight.toLowerCase())
+            key => key.toLowerCase() === response.highlight.toLowerCase() ||
+              key.toLowerCase().includes(response.highlight.toLowerCase())
           ) || Object.keys(cardioAnatomyData).find(
-            key => key.toLowerCase() === response.highlight.toLowerCase() || 
-                   key.toLowerCase().includes(response.highlight.toLowerCase())
+            key => key.toLowerCase() === response.highlight.toLowerCase() ||
+              key.toLowerCase().includes(response.highlight.toLowerCase())
           ) || Object.keys(heartAnatomyData).find(
-            key => key.toLowerCase() === response.highlight.toLowerCase() || 
-                   key.toLowerCase().includes(response.highlight.toLowerCase())
+            key => key.toLowerCase() === response.highlight.toLowerCase() ||
+              key.toLowerCase().includes(response.highlight.toLowerCase())
           ) || Object.keys(nervousAnatomyData).find(
-            key => key.toLowerCase() === response.highlight.toLowerCase() || 
-                   key.toLowerCase().includes(response.highlight.toLowerCase())
+            key => key.toLowerCase() === response.highlight.toLowerCase() ||
+              key.toLowerCase().includes(response.highlight.toLowerCase())
+          ) || Object.keys(visceralAnatomyData).find(
+            key => key.toLowerCase() === response.highlight.toLowerCase() ||
+              key.toLowerCase().includes(response.highlight.toLowerCase())
           );
           if (matchedNode) {
             handleSelectOrgan(matchedNode);
@@ -421,11 +627,11 @@ function App() {
   // Search local knowledge base for matches
   const triggerOfflineSearch = (query, currentMessages) => {
     const lowerQuery = query.toLowerCase();
-    
+
     // 1. Detect query intent
     const isClinical = ['pain', 'hurt', 'clinical', 'disease', 'symptom', 'sign', 'effect', 'problem', 'doctor', 'medical', 'condition', 'significance', 'pathology', 'fracture'].some(word => lowerQuery.includes(word));
     const isFunction = ['function', 'do', 'role', 'work', 'action', 'use', 'purpose', 'job', 'mechanism', 'physiology'].some(word => lowerQuery.includes(word));
-    
+
     let bestMatchKey = null;
     let matchScore = 0;
     let matchType = 'body'; // 'body', 'skeleton', or 'cardio'
@@ -434,11 +640,11 @@ function App() {
     Object.keys(anatomyData).forEach(key => {
       const data = anatomyData[key];
       const name = data.name.toLowerCase();
-      
+
       let score = 0;
       if (lowerQuery.includes(name)) score += 10;
       if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-      
+
       const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
       if (lowerQuery.includes(cleanRegionName)) score += 5;
 
@@ -453,11 +659,11 @@ function App() {
     Object.keys(skeletonAnatomyData).forEach(key => {
       const data = skeletonAnatomyData[key];
       const name = data.name.toLowerCase();
-      
+
       let score = 0;
       if (lowerQuery.includes(name)) score += 10;
       if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-      
+
       const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
       if (lowerQuery.includes(cleanRegionName)) score += 5;
 
@@ -472,11 +678,11 @@ function App() {
     Object.keys(cardioAnatomyData).forEach(key => {
       const data = cardioAnatomyData[key];
       const name = data.name.toLowerCase();
-      
+
       let score = 0;
       if (lowerQuery.includes(name)) score += 10;
       if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-      
+
       const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
       if (lowerQuery.includes(cleanRegionName)) score += 5;
 
@@ -491,11 +697,11 @@ function App() {
     Object.keys(heartAnatomyData).forEach(key => {
       const data = heartAnatomyData[key];
       const name = data.name.toLowerCase();
-      
+
       let score = 0;
       if (lowerQuery.includes(name)) score += 10;
       if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-      
+
       const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
       if (lowerQuery.includes(cleanRegionName)) score += 5;
 
@@ -506,14 +712,53 @@ function App() {
       }
     });
 
+    // Look for exact/partial name matches in our nervous keys
+    Object.keys(nervousAnatomyData).forEach(key => {
+      const data = nervousAnatomyData[key];
+      const name = data.name.toLowerCase();
+
+      let score = 0;
+      if (lowerQuery.includes(name)) score += 10;
+      if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
+
+      const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
+      if (lowerQuery.includes(cleanRegionName)) score += 5;
+
+      if (score > matchScore) {
+        matchScore = score;
+        bestMatchKey = key;
+        matchType = 'nervous';
+      }
+    });
+
+    // Look for exact/partial name matches in our visceral keys
+    Object.keys(visceralAnatomyData).forEach(key => {
+      const data = visceralAnatomyData[key];
+      const name = data.name.toLowerCase();
+
+      let score = 0;
+      if (lowerQuery.includes(name)) score += 10;
+      if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
+
+      const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
+      if (lowerQuery.includes(cleanRegionName)) score += 5;
+
+      if (score > matchScore) {
+        matchScore = score;
+        bestMatchKey = key;
+        matchType = 'visceral';
+      }
+    });
+
     if (bestMatchKey && matchScore > 0) {
-      const data = matchType === 'skeleton' ? skeletonAnatomyData[bestMatchKey] : 
-                   (matchType === 'cardio' ? cardioAnatomyData[bestMatchKey] : 
-                    (matchType === 'heart' ? heartAnatomyData[bestMatchKey] : 
-                     (matchType === 'nervous' ? nervousAnatomyData[bestMatchKey] : anatomyData[bestMatchKey])));
+      const data = matchType === 'skeleton' ? skeletonAnatomyData[bestMatchKey] :
+        (matchType === 'cardio' ? cardioAnatomyData[bestMatchKey] :
+          (matchType === 'heart' ? heartAnatomyData[bestMatchKey] :
+            (matchType === 'nervous' ? nervousAnatomyData[bestMatchKey] :
+              (matchType === 'visceral' ? visceralAnatomyData[bestMatchKey] : anatomyData[bestMatchKey]))));
       setActiveOrgan(bestMatchKey);
       setHighlightedOrgans([bestMatchKey]); // Highlight the organ
-      
+
       // Look up detailed Blender description
       let detailedNotes = '';
       const parts = bestMatchKey.split('.');
@@ -588,7 +833,7 @@ ${data.clinical}
       // Find suggestions (fuzzy search for related regions)
       const suggestions = [];
       const queryWords = lowerQuery.split(/\s+/).filter(w => w.length > 2);
-      
+
       if (queryWords.length > 0) {
         const checkSuggest = (key, data) => {
           const name = data.name.toLowerCase();
@@ -603,11 +848,12 @@ ${data.clinical}
         Object.keys(cardioAnatomyData).forEach(key => checkSuggest(key, cardioAnatomyData[key]));
         Object.keys(heartAnatomyData).forEach(key => checkSuggest(key, heartAnatomyData[key]));
         Object.keys(nervousAnatomyData).forEach(key => checkSuggest(key, nervousAnatomyData[key]));
+        Object.keys(visceralAnatomyData).forEach(key => checkSuggest(key, visceralAnatomyData[key]));
         suggestions.sort((a, b) => b.score - a.score);
       }
 
       let responseText = `I couldn't find a specific anatomical region matching **"${query}"** in the offline dictionary.\n\n`;
-      
+
       if (suggestions.length > 0) {
         responseText += `Here are some related regions you can explore:`;
         suggestions.slice(0, 5).forEach(s => {
@@ -654,10 +900,15 @@ ${data.clinical}
     item => item.system === selectedSystem
   ) : [];
 
-  const systemMeshes = 
-    selectedSystem === "Cardiovascular" ? cardioMeshes : 
-    (selectedSystem === "Heart" ? heartMeshes : 
-     (selectedSystem === "Nervous" ? nervousMeshes : [...bodyMeshes, ...skeletonMeshes]));
+  const visceralMeshes = showVisceral ? Object.values(visceralAnatomyData).filter(
+    item => item.system === selectedSystem
+  ) : [];
+
+  const systemMeshes =
+    selectedSystem === "Cardiovascular" ? cardioMeshes :
+      (selectedSystem === "Heart" ? heartMeshes :
+        (selectedSystem === "Nervous" ? nervousMeshes :
+          (selectedSystem === "Visceral" ? visceralMeshes : [...bodyMeshes, ...skeletonMeshes])));
 
   // Reset anatomical model camera focus
   const handleResetCamera = () => {
@@ -687,7 +938,7 @@ ${data.clinical}
       }
       return regionName;
     }
-    
+
     clean = clean.replace(/_/g, ' ').trim();
     if (clean) {
       clean = clean.charAt(0).toUpperCase() + clean.slice(1);
@@ -696,16 +947,17 @@ ${data.clinical}
   };
 
   const activeOrganData = activeOrgan ? (
-    anatomyData[activeOrgan] || 
-    skeletonAnatomyData[activeOrgan] || 
-    cardioAnatomyData[activeOrgan] || 
-    heartAnatomyData[activeOrgan] || 
-    nervousAnatomyData[activeOrgan] || 
+    anatomyData[activeOrgan] ||
+    skeletonAnatomyData[activeOrgan] ||
+    cardioAnatomyData[activeOrgan] ||
+    heartAnatomyData[activeOrgan] ||
+    nervousAnatomyData[activeOrgan] ||
+    visceralAnatomyData[activeOrgan] ||
     {
       id: activeOrgan,
       name: cleanDisplayName(activeOrgan),
-      system: showHeart ? "Heart" : (showNervous ? "Nervous" : "Cardiovascular"),
-      description: `Part of the ${showHeart ? "heart" : (showNervous ? "nervous" : "cardiovascular")} system.`,
+      system: showHeart ? "Heart" : (showNervous ? "Nervous" : (showVisceral ? "Visceral" : "Cardiovascular")),
+      description: `Part of the ${showHeart ? "heart" : (showNervous ? "nervous" : (showVisceral ? "visceral" : "cardiovascular"))} system.`,
       function: "Supports anatomical structure and physiological function.",
       clinical: "Evaluated for physical health, trauma, or clinical deficits."
     }
@@ -716,18 +968,18 @@ ${data.clinical}
     if (!activeOrgan) return null;
     if (!blenderTexts) return null;
     let regionName = activeOrgan;
-    
+
     // 1. strip suffixes like .l or .r first
     regionName = regionName.replace(/[\._][lr](?=\b|[\._]|$)/i, '');
     // 2. strip trailing numbers
     regionName = regionName.replace(/[\._\s]?\d+[\._\s\d]*$/, '');
-    
+
     // 3. Then split by dot (category prefix)
     const parts = regionName.split('.');
     if (parts.length >= 2) {
       regionName = parts[1];
     }
-    
+
     let text = blenderTexts[regionName];
     if (!text) {
       const key = Object.keys(blenderTexts).find(k => k.toLowerCase() === regionName.toLowerCase());
@@ -740,7 +992,7 @@ ${data.clinical}
   const renderLineWithClickableSlashCommands = (line, idx, isListItem = false) => {
     const regex = /(\/[a-zA-Z0-9.()_-]+(?:\s[a-zA-Z0-9.()_-]+)*)/g;
     const parts = line.split(regex);
-    
+
     const content = parts.map((part, pIdx) => {
       if (part.startsWith('/')) {
         return (
@@ -775,28 +1027,38 @@ ${data.clinical}
     if (isListItem) {
       return <li key={idx} style={{ marginLeft: '12px', marginBottom: '2px' }}>{content}</li>;
     }
-    return <span key={idx}>{content}<br/></span>;
+    return <span key={idx}>{content}<br /></span>;
   };
 
+  const activeExplodedLayers = [
+    showBody && { id: 'body', name: 'Body Mesh' },
+    showSkeleton && { id: 'skeleton', name: 'Skeleton' },
+    showCardio && { id: 'cardio', name: 'Cardiovascular System' },
+    showHeart && { id: 'heart', name: 'Heart' },
+    showNervous && { id: 'nervous', name: 'Nervous System' },
+    showVisceral && { id: 'visceral', name: 'Visceral System' }
+  ].filter(Boolean);
+
   return (
-    <div style={isMobile ? { 
-      position: 'relative', 
-      width: '100vw', 
-      height: '100vh', 
-      background: '#ffffff', 
-      color: '#1e293b', 
+    <div style={isMobile ? {
+      position: 'relative',
+      width: '100%',
+      height: '100dvh',
+      minHeight: '100dvh',
+      background: '#ffffff',
+      color: '#1e293b',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
       overflow: 'hidden'
-    } : { 
-      display: 'flex', 
+    } : {
+      display: 'flex',
       position: 'relative',
-      width: '100vw', 
-      height: '100vh', 
-      background: '#ffffff', 
-      color: '#1e293b', 
-      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif' 
+      width: '100%',
+      height: '100dvh',
+      background: '#ffffff',
+      color: '#1e293b',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
     }}>
-      
+
       {/* Smooth Model Loading Overlay */}
       {showLoader && (
         <div style={{
@@ -864,17 +1126,301 @@ ${data.clinical}
           </div>
         </div>
       )}
-      
+
+      {/* GLOBAL TOP HEADER BAR */}
+      {!isMobile && (
+        <div style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: '57px',
+          background: 'transparent',
+          borderBottom: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '0 0 0 20px',
+          zIndex: 1000,
+          boxSizing: 'border-box',
+          userSelect: 'none'
+        }}>
+          <div style={{ 
+            display: 'flex', 
+            alignItems: 'flex-end', 
+            width: `${leftWidth}px`,
+            minWidth: `${leftWidth}px`,
+            transition: isResizingLeft ? 'none' : 'width 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+            boxSizing: 'border-box',
+            height: '100%',
+            paddingBottom: '8px',
+            overflow: 'hidden',
+            position: 'relative',
+            gap: '12px'
+          }}>
+            {/* Resize Handle - right edge of Top Navigation logo wrapper */}
+            {!isMobile && leftSidebarOpen && (
+              <div
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setIsResizingLeft(true);
+                }}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  right: 0,
+                  width: '6px',
+                  height: '100%',
+                  cursor: 'ew-resize',
+                  zIndex: 1001,
+                  background: isResizingLeft ? 'rgba(59, 130, 246, 0.5)' : 'transparent',
+                  transition: 'background 0.2s'
+                }}
+                onMouseOver={(e) => {
+                  if (!isResizingLeft) e.currentTarget.style.background = 'rgba(59, 130, 246, 0.2)';
+                }}
+                onMouseOut={(e) => {
+                  if (!isResizingLeft) e.currentTarget.style.background = 'transparent';
+                }}
+              />
+            )}
+            <h2 style={{ margin: 0, fontSize: '38px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.03em', lineHeight: '1', whiteSpace: 'nowrap' }}>SOMA</h2>
+            
+            {/* Toggle Button next to logo */}
+            <button
+              onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}
+              title={leftSidebarOpen ? "Collapse Chat" : "Expand Chat"}
+              style={{
+                border: 'none',
+                background: 'none',
+                cursor: 'pointer',
+                padding: '4px',
+                borderRadius: '6px',
+                color: leftSidebarOpen ? '#3b82f6' : '#64748b',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                transition: 'all 0.2s',
+                marginBottom: '2px',
+                height: '24px',
+                width: '24px'
+              }}
+              onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+              onMouseOut={(e) => e.currentTarget.style.background = 'none'}
+            >
+              <MessageSquare size={16} />
+            </button>
+          </div>
+          
+          {/* Desktop: Inline Region Info - rendered outside SOMA logo column! */}
+          {(hoveredOrgan || activeOrgan) && (
+            <div style={{ 
+              display: 'flex', 
+              flexDirection: 'column', 
+              justifyContent: 'center',
+              paddingBottom: '8px',
+              flex: 1,
+              paddingLeft: '24px',
+              paddingRight: '20px',
+              overflow: 'hidden'
+            }}>
+              <span style={{ fontSize: '9px', fontWeight: '700', textTransform: 'uppercase', color: '#94a3b8', letterSpacing: '0.05em', lineHeight: '1.2' }}>
+                Anatomical Region
+              </span>
+              <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a', lineHeight: '1.2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {hoveredOrgan ? 
+                  (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) : 
+                  (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : '')}
+              </span>
+            </div>
+          )}
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', height: '100%', paddingRight: '12px' }}>
+
+            {/* Layers Exploded View Button */}
+            <button
+              onClick={() => setIsExploded(!isExploded)}
+              disabled={!isMultipleModelsActive}
+              title={isMultipleModelsActive ? "Explode Layers" : "Activate 2+ layers to explode"}
+              style={{
+                border: 'none',
+                background: isExploded ? '#3b82f6' : 'none',
+                cursor: isMultipleModelsActive ? 'pointer' : 'not-allowed',
+                padding: '6px',
+                borderRadius: '6px',
+                color: isExploded ? '#ffffff' : (isMultipleModelsActive ? '#475569' : '#cbd5e1'),
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                transition: 'all 0.2s',
+                height: '32px',
+                width: '32px',
+                opacity: isMultipleModelsActive ? 1.0 : 0.5
+              }}
+              onMouseOver={(e) => {
+                if (isMultipleModelsActive && !isExploded) e.currentTarget.style.background = '#f1f5f9';
+              }}
+              onMouseOut={(e) => {
+                if (isMultipleModelsActive && !isExploded) e.currentTarget.style.background = 'none';
+              }}
+            >
+              <Layers size={18} />
+            </button>
+
+            <button
+              onClick={handleResetCamera}
+              title="Reset 3D camera"
+              style={{
+                padding: '6px 12px',
+                background: '#f1f5f9',
+                border: '1px solid #e2e8f0',
+                color: '#475569',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                whiteSpace: 'nowrap',
+                height: '32px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+              onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
+              onMouseOut={(e) => e.currentTarget.style.background = '#f1f5f9'}
+            >
+              Reset View
+            </button>
+          </div>
+
+          {/* SOMA Explorer Title & Settings Gear section - width matches SOMA Explorer width exactly! */}
+          <div style={{
+              width: sidebarOpen ? `${sidebarWidth}px` : '57px',
+              minWidth: sidebarOpen ? `${sidebarWidth}px` : '57px',
+              transition: isResizing ? 'none' : 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-left 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: sidebarOpen ? 'space-between' : 'center',
+              borderLeft: sidebarOpen ? '1px solid #e2e8f0' : 'none',
+              paddingLeft: sidebarOpen ? '20px' : '0px',
+              paddingRight: sidebarOpen ? '20px' : '0px',
+              height: '100%',
+              boxSizing: 'border-box',
+              overflow: 'hidden',
+              background: sidebarOpen ? '#f1f5f9' : 'transparent',
+              position: 'relative'
+            }}>
+              {/* Resize Handle - left edge of Top Navigation sub-container */}
+              {!isMobile && sidebarOpen && (
+                <div
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setIsResizing(true);
+                  }}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '6px',
+                    height: '100%',
+                    cursor: 'ew-resize',
+                    zIndex: 1001,
+                    background: isResizing ? '#93c5fd' : 'transparent',
+                    transition: 'background 0.2s'
+                  }}
+                  onMouseOver={(e) => {
+                    if (!isResizing) e.currentTarget.style.background = '#bfdbfe';
+                  }}
+                  onMouseOut={(e) => {
+                    if (!isResizing) e.currentTarget.style.background = 'transparent';
+                  }}
+                />
+              )}
+              {sidebarOpen ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <h2 style={{ margin: 0, fontSize: '18px', fontWeight: '700', color: '#0f172a', letterSpacing: '-0.025em', whiteSpace: 'nowrap' }}>
+                      SOMA Explorer
+                    </h2>
+                    <button
+                      onClick={() => setShowSettings(!showSettings)}
+                      title="Settings"
+                      style={{
+                        border: 'none',
+                        background: 'none',
+                        cursor: 'pointer',
+                        padding: '6px',
+                        borderRadius: '6px',
+                        color: '#64748b',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        transition: 'all 0.2s'
+                      }}
+                      onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                      onMouseOut={(e) => e.currentTarget.style.background = 'none'}
+                    >
+                      <Settings size={18} />
+                    </button>
+                  </div>
+                  
+                  <button
+                    onClick={() => setSidebarOpen(false)}
+                    title="Collapse Explorer"
+                    style={{
+                      border: 'none',
+                      background: 'none',
+                      cursor: 'pointer',
+                      padding: '6px',
+                      borderRadius: '6px',
+                      color: '#3b82f6',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      transition: 'all 0.2s'
+                    }}
+                    onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                    onMouseOut={(e) => e.currentTarget.style.background = 'none'}
+                  >
+                    <PanelRight size={16} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => setSidebarOpen(true)}
+                  title="Expand Explorer"
+                  style={{
+                    border: 'none',
+                    background: 'none',
+                    cursor: 'pointer',
+                    padding: '6px',
+                    borderRadius: '6px',
+                    color: '#64748b',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transition: 'all 0.2s'
+                  }}
+                  onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                  onMouseOut={(e) => e.currentTarget.style.background = 'none'}
+                >
+                  <PanelRight size={16} />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
       {/* Mobile Sidebar Overlay Backdrop */}
       {isMobile && sidebarOpen && (
-        <div 
+        <div
           onClick={() => setSidebarOpen(false)}
           style={{
             position: 'absolute',
             top: 0,
             left: 0,
-            width: '100vw',
-            height: '100vh',
+            width: '100%',
+            height: '100%',
             background: 'rgba(15, 23, 42, 0.15)',
             zIndex: 140
           }}
@@ -886,79 +1432,186 @@ ${data.clinical}
         position: 'absolute',
         top: 0,
         left: 0,
-        width: '100vw',
-        height: '100vh',
+        width: '100%',
+        height: '100%',
         background: '#ffffff',
         zIndex: 1,
         display: 'flex',
         flexDirection: 'column'
-      } : { 
-        flex: 1, 
-        minWidth: '0px', 
-        position: 'relative', 
-        display: 'flex', 
-        flexDirection: 'column', 
+      } : {
+        flex: 1,
+        minWidth: '0px',
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
         background: '#ffffff',
         order: 2
       }}>
-        
-        {/* Floating Tooltip/Hover Banner - Static position relative to left edge */}
-        <div style={{ position: 'absolute', top: '16px', left: '16px', zIndex: 10, background: 'rgba(255, 255, 255, 0.95)', border: '1px solid #e2e8f0', padding: '8px 14px', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.05)', display: 'flex', flexDirection: 'column', gap: '2px', pointerEvents: 'none' }}>
-          <span style={{ fontSize: '10px', textTransform: 'uppercase', fontWeight: '700', color: '#94a3b8' }}>
-            {hoveredOrgan ? 'Hovered Region' : (activeOrgan ? 'Selected Region' : 'Region Info')}
-          </span>
-          <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a' }}>
-            {hoveredOrgan ? 
-              (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) : 
-              (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : 'None')}
-          </span>
-        </div>
 
-        <div style={{ 
-          position: 'absolute', 
-          top: '16px', 
-          left: 'auto', 
-          right: isMobile ? '16px' : '60px', 
-          zIndex: 10, 
-          display: 'flex', 
-          gap: '8px', 
-          alignItems: 'center' 
-        }}>
-          <button
-            onClick={handleResetCamera}
-            style={{
-              padding: '8px 12px',
-              background: '#ffffff',
-              border: '1px solid #cbd5e1',
-              color: '#475569',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: '600',
-              cursor: 'pointer',
-              boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            Reset View
-          </button>
-        </div>
+        {/* Floating Tooltip/Hover Banner - Only on Mobile view */}
+        {isMobile && (
+          <div style={{ 
+            position: 'absolute', 
+            top: '16px', 
+            left: '16px', 
+            zIndex: 10, 
+            background: 'rgba(255, 255, 255, 0.95)', 
+            border: '1px solid #e2e8f0', 
+            padding: '8px 14px', 
+            borderRadius: '8px', 
+            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.05)', 
+            display: 'flex', 
+            flexDirection: 'column', 
+            gap: '2px', 
+            pointerEvents: 'none',
+            maxWidth: '180px'
+          }}>
+            <span style={{ fontSize: '10px', textTransform: 'uppercase', fontWeight: '700', color: '#94a3b8' }}>
+              {isExploded ? `Layer ${activeExplodedLayerIndex + 1} of ${activeExplodedLayers.length}` : (hoveredOrgan ? 'Hovered Region' : (activeOrgan ? 'Selected Region' : 'Region Info'))}
+            </span>
+            <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {isExploded ? 
+                (activeExplodedLayers[activeExplodedLayerIndex]?.name || '') :
+                (hoveredOrgan ? 
+                  (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) : 
+                  (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : 'None'))}
+            </span>
+          </div>
+        )}
+
+        {/* Reset & Layers Buttons - Only on Mobile view */}
+        {isMobile && (
+          <div style={{ 
+            position: 'absolute', 
+            top: '16px', 
+            left: 'auto', 
+            right: '16px', 
+            zIndex: 10, 
+            display: 'flex', 
+            gap: '8px', 
+            alignItems: 'center' 
+          }}>
+            {isMultipleModelsActive && (
+              <button
+                onClick={() => setIsExploded(!isExploded)}
+                style={{
+                  padding: '8px',
+                  background: isExploded ? '#3b82f6' : '#ffffff',
+                  border: '1px solid #cbd5e1',
+                  color: isExploded ? '#ffffff' : '#475569',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  height: '32px',
+                  width: '32px'
+                }}
+              >
+                <Layers size={16} />
+              </button>
+            )}
+            <button
+              onClick={handleResetCamera}
+              style={{
+                padding: '8px 12px',
+                background: '#ffffff',
+                border: '1px solid #cbd5e1',
+                color: '#475569',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+                whiteSpace: 'nowrap',
+                height: '32px'
+              }}
+            >
+              Reset View
+            </button>
+          </div>
+        )}
 
         {/* 3D Canvas */}
         <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
-          <Canvas 
+          {/* Mobile Exploded View Layer Carousel Navigation Buttons */}
+          {isMobile && isExploded && activeExplodedLayers.length > 0 && (
+            <>
+              {/* Left Button */}
+              <button
+                onClick={() => {
+                  setActiveExplodedLayerIndex((prev) => 
+                    prev > 0 ? prev - 1 : activeExplodedLayers.length - 1
+                  );
+                }}
+                style={{
+                  position: 'absolute',
+                  left: '12px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  zIndex: 120,
+                  width: '44px',
+                  height: '44px',
+                  background: 'none',
+                  border: 'none',
+                  color: '#0f172a',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  outline: 'none',
+                  WebkitTapHighlightColor: 'transparent'
+                }}
+              >
+                <ChevronLeft size={36} style={{ opacity: 0.8 }} />
+              </button>
+
+              {/* Right Button */}
+              <button
+                onClick={() => {
+                  setActiveExplodedLayerIndex((prev) => 
+                    prev < activeExplodedLayers.length - 1 ? prev + 1 : 0
+                  );
+                }}
+                style={{
+                  position: 'absolute',
+                  right: '12px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  zIndex: 120,
+                  width: '44px',
+                  height: '44px',
+                  background: 'none',
+                  border: 'none',
+                  color: '#0f172a',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  outline: 'none',
+                  WebkitTapHighlightColor: 'transparent'
+                }}
+              >
+                <ChevronRight size={36} style={{ opacity: 0.8 }} />
+              </button>
+            </>
+          )}
+
+          <Canvas
             camera={{ position: [0, 0, isMobile ? 5.5 : 4.5], fov: 45, near: 0.1, far: 20 }}
             style={{ background: '#ffffff' }}
           >
             <color attach="background" args={['#ffffff']} />
-            
+
             {/* Elegant Studio Lighting */}
             <ambientLight intensity={1.2} color="#ffffff" />
             <CameraLight />
             <directionalLight position={[-5, 5, -5]} intensity={0.4} color="#e2e8f0" />
             <pointLight position={[0, -3, 2]} intensity={0.6} color="#ffffff" />
 
-            <Model 
-              activeOrgan={activeOrgan} 
+            <Model
+              activeOrgan={activeOrgan}
               hoveredOrgan={hoveredOrgan}
               onSelectOrgan={handleSelectOrgan}
               onHoverOrgan={setHoveredOrgan}
@@ -968,13 +1621,17 @@ ${data.clinical}
               showCardio={showCardio}
               showHeart={showHeart}
               showNervous={showNervous}
+              showVisceral={showVisceral}
               heartbeatActive={heartbeatActive}
               heartbeatBpm={heartbeatBpm}
+              isExploded={isExploded}
+              isMobile={isMobile}
+              activeExplodedLayerIndex={activeExplodedLayerIndex}
             />
 
-            <CameraControls 
-              activeOrgan={activeOrgan} 
-              highlightedOrgans={highlightedOrgans} 
+            <CameraControls
+              activeOrgan={activeOrgan}
+              highlightedOrgans={highlightedOrgans}
               zoomToWholeTour={tourActive && !manualFocus}
               tourRegions={tourRegions}
               showHeart={showHeart}
@@ -1013,7 +1670,7 @@ ${data.clinical}
               {/* Tour Progress Info */}
               <div style={{ textAlign: 'center', width: '100%' }}>
                 <div style={{ fontSize: '11px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {isMobile ? `${tourIndex + 1}/${tourRegions.length}` : `Step {tourIndex + 1} of {tourRegions.length}`}
+                  {isMobile ? `${tourIndex + 1}/${tourRegions.length}` : `Step ${tourIndex + 1} of ${tourRegions.length}`}
                 </div>
               </div>
 
@@ -1106,7 +1763,6 @@ ${data.clinical}
                   setTourActive(false);
                   setTourPlaying(false);
                   setManualFocus(false);
-                  handleResetCamera();
                 }}
                 style={{
                   border: 'none',
@@ -1133,8 +1789,10 @@ ${data.clinical}
       <div style={isMobile ? {
         position: 'absolute',
         bottom: '16px',
-        left: '16px',
-        right: '16px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        width: 'calc(100% - 32px)',
+        maxWidth: '480px',
         zIndex: 100,
         background: 'rgba(255, 255, 255, 0.5)',
         backdropFilter: 'blur(12px)',
@@ -1148,48 +1806,76 @@ ${data.clinical}
         maxHeight: '65vh',
         transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
         overflow: 'hidden'
-      } : { 
-        width: '420px', 
-        minWidth: '420px',
-        maxWidth: '420px',
+      } : {
+        width: leftSidebarOpen ? `${leftWidth}px` : '0px',
+        minWidth: '0px',
+        maxWidth: leftSidebarOpen ? `${leftWidth}px` : '0px',
         flexShrink: 0,
         flexGrow: 0,
-        borderRight: '1px solid #e2e8f0', 
-        display: 'flex', 
-        flexDirection: 'column', 
+        borderRight: leftSidebarOpen ? '1px solid #e2e8f0' : 'none',
+        display: 'flex',
+        flexDirection: 'column',
         background: '#ffffff',
-        order: 1
+        order: 1,
+        paddingTop: '57px',
+        boxSizing: 'border-box',
+        position: 'relative',
+        transition: isResizingLeft ? 'none' : 'width 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-right 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+        overflow: 'hidden'
       }}>
-        
-        <div 
-          onClick={() => isMobile && setChatExpanded(!chatExpanded)}
-          style={{ 
-            padding: '16px 20px', 
-            borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'space-between', 
-            background: isMobile ? 'transparent' : '#ffffff', 
-            height: '57px', 
-            minHeight: '57px', 
-            flexShrink: 0,
-            boxSizing: 'border-box',
-            cursor: isMobile ? 'pointer' : 'default',
-            userSelect: 'none'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.03em' }}>SOMA</h2>
-            {isMobile && (
+        {/* Resize Handle - right edge of Left Sidebar */}
+        {!isMobile && leftSidebarOpen && (
+          <div
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setIsResizingLeft(true);
+            }}
+            style={{
+              position: 'absolute',
+              top: 0,
+              right: 0,
+              width: '6px',
+              height: '100%',
+              cursor: 'ew-resize',
+              zIndex: 100,
+              background: isResizingLeft ? 'rgba(59, 130, 246, 0.5)' : 'transparent',
+              transition: 'background 0.2s'
+            }}
+            onMouseOver={(e) => {
+              if (!isResizingLeft) e.currentTarget.style.background = 'rgba(59, 130, 246, 0.2)';
+            }}
+            onMouseOut={(e) => {
+              if (!isResizingLeft) e.currentTarget.style.background = 'transparent';
+            }}
+          />
+        )}
+
+        {isMobile && (
+          <div
+            onClick={() => setChatExpanded(!chatExpanded)}
+            style={{
+              padding: '16px 20px',
+              borderBottom: '1px solid rgba(226, 232, 240, 0.3)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: 'transparent',
+              height: '57px',
+              minHeight: '57px',
+              flexShrink: 0,
+              boxSizing: 'border-box',
+              cursor: 'pointer',
+              userSelect: 'none'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h2 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.03em' }}>SOMA</h2>
               <span style={{ fontSize: '10px', color: '#94a3b8', background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', fontWeight: '600' }}>
                 {chatExpanded ? 'Tap to hide' : 'Tap to chat'}
               </span>
-            )}
-          </div>
-          
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {/* Mobile-only sidebar toggle */}
-            {isMobile && (
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <button
                 onClick={(e) => {
                   e.stopPropagation();
@@ -1200,30 +1886,30 @@ ${data.clinical}
               >
                 <PanelRight size={16} />
               </button>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Chat History Panel */}
-        <div style={{ 
+        <div style={{
           display: (isMobile && !chatExpanded) ? 'none' : 'flex',
-          flex: 1, 
+          flex: 1,
           minHeight: '0px',
-          overflowY: 'auto', 
-          padding: '20px', 
-          flexDirection: 'column', 
-          gap: '16px' 
+          overflowY: 'auto',
+          padding: '20px',
+          flexDirection: 'column',
+          gap: '16px'
         }}>
           {messages.map((m, i) => {
             if (m.role === 'command_result') {
               return (
-                <div 
-                  key={i} 
+                <div
+                  key={i}
                   onClick={() => handleTriggerHighlight(m.organIds, m.label)}
-                  style={{ 
-                    alignSelf: 'center', 
-                    background: '#eff6ff', 
-                    color: '#1e40af', 
+                  style={{
+                    alignSelf: 'center',
+                    background: '#eff6ff',
+                    color: '#1e40af',
                     border: '1px solid #bfdbfe',
                     borderRadius: '12px',
                     padding: '10px 14px',
@@ -1254,7 +1940,7 @@ ${data.clinical}
                   <span style={{ fontSize: '11px', opacity: 0.8 }}>
                     Highlighted {m.organIds.length} regions. Click to rotate & re-highlight.
                   </span>
-                </div>
+                  </div>
               );
             }
             if (m.role === 'system') {
@@ -1266,10 +1952,10 @@ ${data.clinical}
             }
             const isAi = m.role === 'ai';
             return (
-              <div 
-                key={i} 
-                style={{ 
-                  alignSelf: isAi ? 'flex-start' : 'flex-end', 
+              <div
+                key={i}
+                style={{
+                  alignSelf: isAi ? 'flex-start' : 'flex-end',
                   maxWidth: '85%',
                   background: isAi ? '#f8fafc' : '#3b82f6',
                   color: isAi ? '#1e293b' : '#ffffff',
@@ -1338,7 +2024,7 @@ ${data.clinical}
               </div>
             );
           })}
-          
+
           {isPending && (
             <div style={{ alignSelf: 'flex-start', background: '#f8fafc', border: '1px solid #e2e8f0', color: '#64748b', padding: '12px 16px', borderRadius: '12px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <RefreshCw size={14} className="animate-spin" style={{ animation: 'spin 1s linear infinite' }} />
@@ -1349,44 +2035,44 @@ ${data.clinical}
         </div>
 
         {/* Input box */}
-        <form 
-          onSubmit={handleSendQuery} 
-          style={{ 
+        <form
+          onSubmit={handleSendQuery}
+          style={{
             display: (isMobile && !chatExpanded) ? 'none' : 'flex',
-            padding: '16px', 
-            borderTop: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', 
-            gap: '8px', 
+            padding: '16px',
+            borderTop: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0',
+            gap: '8px',
             background: isMobile ? 'transparent' : '#ffffff',
             flexShrink: 0
           }}
         >
-          <input 
-            value={input} 
+          <input
+            value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={activeOrganData ? `Ask about ${activeOrganData.name}...` : "Ask about an organ..."}
-            style={{ 
-              flex: 1, 
-              padding: '10px 14px', 
-              background: '#ffffff', 
-              border: '1px solid #cbd5e1', 
-              borderRadius: '8px', 
-              fontSize: '13px', 
-              color: '#1e293b', 
+            style={{
+              flex: 1,
+              padding: '10px 14px',
+              background: '#ffffff',
+              border: '1px solid #cbd5e1',
+              borderRadius: '8px',
+              fontSize: '13px',
+              color: '#1e293b',
               outline: 'none',
               transition: 'border-color 0.2s'
             }}
             onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
             onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
           />
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             disabled={isPending || !input.trim()}
-            style={{ 
-              padding: '10px 14px', 
-              background: input.trim() && !isPending ? '#3b82f6' : '#e2e8f0', 
-              color: input.trim() && !isPending ? '#ffffff' : '#94a3b8', 
-              border: 'none', 
-              borderRadius: '8px', 
+            style={{
+              padding: '10px 14px',
+              background: input.trim() && !isPending ? '#3b82f6' : '#e2e8f0',
+              color: input.trim() && !isPending ? '#ffffff' : '#94a3b8',
+              border: 'none',
+              borderRadius: '8px',
               cursor: input.trim() && !isPending ? 'pointer' : 'default',
               display: 'flex',
               alignItems: 'center',
@@ -1405,7 +2091,8 @@ ${data.clinical}
         top: 0,
         right: 0,
         height: '100%',
-        width: '280px',
+        width: '100%',
+        maxWidth: '320px',
         zIndex: 150,
         background: 'rgba(248, 250, 252, 0.5)',
         backdropFilter: 'blur(12px)',
@@ -1416,26 +2103,55 @@ ${data.clinical}
         display: 'flex',
         flexDirection: 'column',
         pointerEvents: sidebarOpen ? 'auto' : 'none'
-      } : { 
-        width: sidebarOpen ? '280px' : '0px', 
-        minWidth: '0px', 
+      } : {
+        width: sidebarOpen ? `${sidebarWidth}px` : '0px',
+        minWidth: '0px',
         flexShrink: 0,
         flexGrow: 0,
         pointerEvents: sidebarOpen ? 'auto' : 'none',
-        borderLeft: sidebarOpen ? '1px solid #e2e8f0' : 'none', 
-        display: 'flex', 
-        flexDirection: 'column', 
-        background: '#f8fafc',
-        transition: 'width 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-left 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+        borderLeft: sidebarOpen ? '1px solid #e2e8f0' : 'none',
+        display: 'flex',
+        flexDirection: 'column',
+        background: '#f1f5f9',
+        transition: isResizing ? 'none' : 'width 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-left 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
         overflow: 'hidden',
         position: 'relative',
-        order: 3
+        order: 3,
+        paddingTop: '57px',
+        boxSizing: 'border-box'
       }}>
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '57px', minHeight: '57px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {isMobile && (
-              <button 
-                onClick={() => setSidebarOpen(false)} 
+        {/* Resize Handle - left edge of sidebar */}
+        {!isMobile && sidebarOpen && (
+          <div
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setIsResizing(true);
+            }}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '6px',
+              height: '100%',
+              cursor: 'ew-resize',
+              zIndex: 100,
+              background: isResizing ? 'rgba(59, 130, 246, 0.5)' : 'transparent',
+              transition: 'background 0.2s'
+            }}
+            onMouseOver={(e) => {
+              if (!isResizing) e.currentTarget.style.background = 'rgba(59, 130, 246, 0.2)';
+            }}
+            onMouseOut={(e) => {
+              if (!isResizing) e.currentTarget.style.background = 'transparent';
+            }}
+          />
+        )}
+        {/* Explorer Header - Rendered only on mobile view (on desktop it is integrated in the top navigation bar) */}
+        {isMobile && (
+          <div style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', height: '57px', minHeight: '57px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                onClick={() => setSidebarOpen(false)}
                 title="Close Sidebar"
                 style={{ border: 'none', background: 'none', cursor: 'pointer', padding: '6px', borderRadius: '6px', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }}
                 onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
@@ -1443,60 +2159,59 @@ ${data.clinical}
               >
                 <X size={18} />
               </button>
-            )}
-            <h2 style={{ margin: 0, fontSize: '18px', fontWeight: '700', color: '#0f172a', letterSpacing: '-0.025em', whiteSpace: 'nowrap' }}>SOMA Explorer</h2>
+              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: '700', color: '#0f172a', letterSpacing: '-0.025em', whiteSpace: 'nowrap' }}>SOMA Explorer</h2>
+            </div>
+            <button
+              onClick={() => setShowSettings(!showSettings)}
+              title="Settings"
+              style={{
+                border: 'none',
+                background: 'none',
+                cursor: 'pointer',
+                padding: '6px',
+                borderRadius: '6px',
+                color: '#64748b',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                transition: 'all 0.2s'
+              }}
+              onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
+              onMouseOut={(e) => e.currentTarget.style.background = 'none'}
+            >
+              <Settings size={18} />
+            </button>
           </div>
-          <button 
-            onClick={() => setShowSettings(!showSettings)} 
-            title="Settings"
-            style={{ 
-              border: 'none', 
-              background: 'none', 
-              cursor: 'pointer', 
-              padding: '6px', 
-              borderRadius: '6px', 
-              color: '#64748b', 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center', 
-              transition: 'all 0.2s',
-              marginRight: isMobile ? '0px' : '36px' // Shift left to make room for toggle button
-            }}
-            onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
-            onMouseOut={(e) => e.currentTarget.style.background = 'none'}
-          >
-            <Settings size={18} />
-          </button>
-        </div>
+        )}
 
         {/* Layer Visibility Controls */}
-        <div style={{ padding: '12px 20px', borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', background: isMobile ? 'transparent' : '#f8fafc', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ padding: '12px 20px', borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', background: isMobile ? 'transparent' : '#f1f5f9', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#94a3b8', letterSpacing: '0.05em' }}>
             Model Layers
           </div>
           <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input 
-                type="checkbox" 
-                checked={showBody} 
+              <input
+                type="checkbox"
+                checked={showBody}
                 onChange={(e) => setShowBody(e.target.checked)}
                 style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
               />
               <span>Body Mesh</span>
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input 
-                type="checkbox" 
-                checked={showSkeleton} 
+              <input
+                type="checkbox"
+                checked={showSkeleton}
                 onChange={(e) => setShowSkeleton(e.target.checked)}
                 style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
               />
               <span>Skeleton</span>
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input 
-                type="checkbox" 
-                checked={showCardio} 
+              <input
+                type="checkbox"
+                checked={showCardio}
                 onChange={(e) => {
                   setShowCardio(e.target.checked);
                   if (!e.target.checked) {
@@ -1508,9 +2223,9 @@ ${data.clinical}
               <span>Cardiovascular</span>
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: showCardio ? 'pointer' : 'default', userSelect: 'none', marginLeft: '20px', opacity: showCardio ? 1.0 : 0.5 }}>
-              <input 
-                type="checkbox" 
-                checked={showHeart} 
+              <input
+                type="checkbox"
+                checked={showHeart}
                 disabled={!showCardio}
                 onChange={(e) => setShowHeart(e.target.checked)}
                 style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: showCardio ? 'pointer' : 'default' }}
@@ -1518,13 +2233,22 @@ ${data.clinical}
               <span>Heart</span>
             </label>
             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input 
-                type="checkbox" 
-                checked={showNervous} 
+              <input
+                type="checkbox"
+                checked={showNervous}
                 onChange={(e) => setShowNervous(e.target.checked)}
                 style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
               />
               <span>Nervous System</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+              <input
+                type="checkbox"
+                checked={showVisceral}
+                onChange={(e) => setShowVisceral(e.target.checked)}
+                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
+              />
+              <span>Visceral System</span>
             </label>
           </div>
         </div>
@@ -1532,7 +2256,7 @@ ${data.clinical}
         {/* Top Half: Systems and Regions Explorer */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderBottom: '1px solid #e2e8f0' }}>
           {/* System Category Tabs */}
-          <div style={{ padding: '10px 14px', borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', gap: '6px', background: '#ffffff' }}>
+          <div style={{ padding: '10px 14px', borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', gap: '6px', background: '#f1f5f9' }}>
             {allSystems.map((sys) => (
               <button
                 key={sys}
@@ -1568,16 +2292,16 @@ ${data.clinical}
                   if (groupMeshes.length === 0) return null;
                   return (
                     <div key={group} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <div style={{ 
-                        fontSize: '11px', 
-                        fontWeight: '700', 
-                        textTransform: 'uppercase', 
-                        color: '#475569', 
-                        marginTop: '8px', 
-                        marginBottom: '4px', 
+                      <div style={{
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        textTransform: 'uppercase',
+                        color: '#475569',
+                        marginTop: '8px',
+                        marginBottom: '4px',
                         paddingLeft: '8px',
                         borderLeft: '2px solid #3b82f6',
-                        background: '#f1f5f9',
+                        background: '#e2e8f0',
                         padding: '4px 8px',
                         borderRadius: '4px'
                       }}>
@@ -1611,7 +2335,7 @@ ${data.clinical}
                               whiteSpace: 'nowrap'
                             }}
                           >
-                            {mesh.name.replace(/(Left|Right|Central)\s*/, '')} 
+                            {mesh.name.replace(/(Left|Right|Central)\s*/, '')}
                             <span style={{ fontSize: '10px', float: 'right', opacity: 0.6 }}>
                               {mesh.side !== 'Central' ? mesh.side[0] : ''}
                             </span>
@@ -1653,7 +2377,7 @@ ${data.clinical}
                         whiteSpace: 'nowrap'
                       }}
                     >
-                      {mesh.name.replace(/(Left|Right|Central)\s*/, '')} 
+                      {mesh.name.replace(/(Left|Right|Central)\s*/, '')}
                       <span style={{ fontSize: '10px', float: 'right', opacity: 0.6 }}>
                         {mesh.side !== 'Central' ? mesh.side[0] : ''}
                       </span>
@@ -1666,169 +2390,425 @@ ${data.clinical}
         </div>
 
         {/* Bottom Half: System Animations Controls */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: '#f8fafc' }}>
-          <div style={{ 
-            padding: '12px 20px', 
-            borderBottom: '1px solid #e2e8f0', 
-            background: '#f1f5f9', 
-            fontSize: '10px', 
-            fontWeight: '700', 
-            textTransform: 'uppercase', 
-            color: '#94a3b8', 
-            letterSpacing: '0.05em' 
-          }}>
-            System Animations
+        <div style={{ 
+          flex: animationsExpanded ? 1 : '0 0 auto', 
+          display: 'flex', 
+          flexDirection: 'column', 
+          overflow: 'hidden', 
+          background: '#f1f5f9',
+          borderTop: '1px solid #cbd5e1'
+        }}>
+          <div 
+            onClick={() => setAnimationsExpanded(!animationsExpanded)}
+            style={{
+              padding: '10px 20px',
+              borderBottom: animationsExpanded ? '1px solid #e2e8f0' : 'none',
+              background: '#e2e8f0',
+              fontSize: '10px',
+              fontWeight: '700',
+              textTransform: 'uppercase',
+              color: '#94a3b8',
+              letterSpacing: '0.05em',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+              userSelect: 'none'
+            }}
+          >
+            <span>System Animations</span>
+            {animationsExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
           </div>
-          
-          <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
-            {(showHeart || selectedSystem === "Heart") ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                <div style={{ fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>
-                  Heart Beat Animation
-                </div>
-                <div style={{ fontSize: '11px', color: '#64748b', lineHeight: '1.4' }}>
-                  Simulates a biologically accurate, elastic cardiac cycle (atrial systole followed by ventricular contraction with elastic recoil jiggles) on the isolated heart model.
-                </div>
-                
-                {/* Play/Pause Button */}
-                <button
-                  onClick={() => setHeartbeatActive(!heartbeatActive)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '8px',
-                    padding: '10px 16px',
-                    fontSize: '12px',
-                    fontWeight: '600',
-                    borderRadius: '6px',
-                    border: 'none',
-                    background: heartbeatActive ? '#ef4444' : '#3b82f6',
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                    transition: 'background 0.2s',
-                    boxShadow: '0 2px 4px rgba(0, 0, 0, 0.05)'
-                  }}
-                >
-                  {heartbeatActive ? <Pause size={14} /> : <Play size={14} />}
-                  {heartbeatActive ? 'Pause Heartbeat' : 'Start Heartbeat'}
-                </button>
 
-                {/* BPM Slider */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: '600', color: '#475569' }}>
-                    <span>Heart Rate</span>
-                    <span style={{ color: '#3b82f6' }}>{heartbeatBpm} BPM</span>
+          {animationsExpanded && (
+            <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
+              {(showHeart || selectedSystem === "Heart") ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>
+                    Heart Beat Animation
                   </div>
-                  <input
-                    type="range"
-                    min="40"
-                    max="180"
-                    value={heartbeatBpm}
-                    onChange={(e) => setHeartbeatBpm(parseInt(e.target.value))}
-                    style={{ width: '100%', accentColor: '#3b82f6', cursor: 'pointer' }}
-                  />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: '#94a3b8' }}>
-                    <span>40 (Bradycardia)</span>
-                    <span>72 (Normal)</span>
-                    <span>180 (Tachycardia)</span>
+                  <div style={{ fontSize: '11px', color: '#64748b', lineHeight: '1.4' }}>
+                    Simulates a biologically accurate, elastic cardiac cycle (atrial systole followed by ventricular contraction with elastic recoil jiggles) on the isolated heart model.
+                  </div>
+
+                  {/* Play/Pause Button */}
+                  <button
+                    onClick={() => setHeartbeatActive(!heartbeatActive)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      padding: '10px 16px',
+                      fontSize: '13px',
+                      fontWeight: '700',
+                      borderRadius: '8px',
+                      border: 'none',
+                      background: heartbeatActive ? '#ef4444' : '#3b82f6',
+                      color: '#ffffff',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                      boxShadow: heartbeatActive ? '0 4px 6px rgba(239, 68, 68, 0.2)' : '0 4px 6px rgba(59, 130, 246, 0.2)'
+                    }}
+                    onMouseOver={(e) => {
+                      e.currentTarget.style.transform = 'translateY(-1px)';
+                    }}
+                    onMouseOut={(e) => {
+                      e.currentTarget.style.transform = 'none';
+                    }}
+                  >
+                    {heartbeatActive ? <Pause size={14} fill="#ffffff" /> : <Play size={14} fill="#ffffff" />}
+                    <span>{heartbeatActive ? 'Stop Animation' : 'Start Animation'}</span>
+                  </button>
+
+                  {/* Heart Rate controls */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', opacity: heartbeatActive ? 1.0 : 0.5 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#475569', fontWeight: '600' }}>
+                      <span>Heart Rate (BPM)</span>
+                      <span>{heartbeatBpm} BPM</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="40"
+                      max="180"
+                      value={heartbeatBpm}
+                      disabled={!heartbeatActive}
+                      onChange={(e) => setHeartbeatBpm(parseInt(e.target.value))}
+                      style={{ width: '100%', accentColor: '#3b82f6', cursor: heartbeatActive ? 'pointer' : 'default' }}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: '#94a3b8', fontWeight: '700' }}>
+                      <span>40 BPM (Slow)</span>
+                      <span>180 BPM (Fast)</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div style={{ 
-                display: 'flex', 
-                flexDirection: 'column', 
-                alignItems: 'center', 
-                justifyContent: 'center', 
-                height: '100%', 
-                textAlign: 'center', 
-                color: '#94a3b8', 
-                padding: '20px', 
-                gap: '8px' 
-              }}>
-                <span style={{ fontSize: '28px' }}>🎬</span>
-                <span style={{ fontSize: '13px', fontWeight: '600', color: '#64748b' }}>No Active Animations</span>
-                <span style={{ fontSize: '11px', color: '#94a3b8', maxWidth: '200px', lineHeight: '1.4' }}>
-                  Select the 'Heart' system or enable 'Heart Only' layer to show heartbeat controls.
-                </span>
-              </div>
-            )}
-          </div>
+              ) : (
+                <div style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  height: '100%',
+                  textAlign: 'center',
+                  color: '#94a3b8',
+                  padding: '20px',
+                  gap: '8px'
+                }}>
+                  <span style={{ fontSize: '28px' }}>🎬</span>
+                  <span style={{ fontSize: '13px', fontWeight: '600', color: '#64748b' }}>No Active Animations</span>
+                  <span style={{ fontSize: '11px', color: '#94a3b8', maxWidth: '200px', lineHeight: '1.4' }}>
+                    Select the 'Heart' system or enable 'Heart Only' layer to show heartbeat controls.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
       {/* SETTINGS DRAWER MODAL */}
       {showSettings && (
-        <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', background: 'rgba(15, 23, 42, 0.3)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ background: '#ffffff', width: '90%', maxWidth: '420px', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)' }}>
-            <h3 style={{ margin: '0 0 10px 0', fontSize: '18px', fontWeight: '700', color: '#0f172a' }}>Gemini Tutor Settings</h3>
-            <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
-              Enter your Gemini API Key to enable general reasoning and anatomical queries. The key is stored locally in your browser.
-            </p>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '20px' }}>
-              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Gemini API Key</label>
-              <input
-                type="password"
-                value={settingsKeyInput}
-                onChange={(e) => setSettingsKeyInput(e.target.value)}
-                placeholder="AIzaSy..."
-                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-color 0.2s', outline: 'none' }}
-                onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-                onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
-              />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+        <div style={{ 
+          position: 'fixed', 
+          top: 0, 
+          left: 0, 
+          width: '100vw', 
+          height: '100vh', 
+          background: 'rgba(15, 23, 42, 0.4)', 
+          zIndex: 2000, 
+          display: 'flex', 
+          alignItems: 'center', 
+          justifyContent: 'center',
+          backdropFilter: 'blur(8px)',
+          WebkitBackdropFilter: 'blur(8px)'
+        }}>
+          <div style={{ 
+            background: '#ffffff', 
+            width: '90%', 
+            maxWidth: '800px', 
+            height: '80dvh', 
+            maxHeight: '550px',
+            borderRadius: '16px', 
+            border: '1px solid #e2e8f0', 
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+            display: 'flex',
+            overflow: 'hidden',
+            transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+          }}>
+            {/* Modal Left Sidebar */}
+            <div style={{
+              width: '220px',
+              minWidth: '220px',
+              background: '#f8fafc',
+              borderRight: '1px solid #e2e8f0',
+              padding: '24px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              boxSizing: 'border-box'
+            }}>
+              <div style={{ 
+                fontSize: '10px', 
+                fontWeight: '700', 
+                textTransform: 'uppercase', 
+                color: '#94a3b8', 
+                letterSpacing: '0.05em',
+                paddingLeft: '12px',
+                marginBottom: '12px'
+              }}>
+                Settings
+              </div>
+ 
+              {/* General Settings Tab button */}
               <button
-                onClick={() => setShowSettings(false)}
-                style={{ padding: '8px 14px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#475569', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  handleSaveApiKey(settingsKeyInput);
+                onClick={() => setSettingsTab('general')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: settingsTab === 'general' ? '#eff6ff' : 'transparent',
+                  color: settingsTab === 'general' ? '#3b82f6' : '#475569',
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  transition: 'all 0.2s'
                 }}
-                style={{ padding: '8px 14px', border: 'none', background: '#3b82f6', color: '#ffffff', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
               >
-                Save Settings
+                <Settings size={16} />
+                <span>General</span>
               </button>
+ 
+              {/* Profile Settings Tab button */}
+              <button
+                onClick={() => setSettingsTab('profile')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: settingsTab === 'profile' ? '#eff6ff' : 'transparent',
+                  color: settingsTab === 'profile' ? '#3b82f6' : '#475569',
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  transition: 'all 0.2s'
+                }}
+              >
+                <User size={16} />
+                <span>Profile & APIs</span>
+              </button>
+            </div>
+ 
+            {/* Modal Right Content Panel */}
+            <div style={{
+              flex: 1,
+              padding: '32px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              boxSizing: 'border-box',
+              background: '#ffffff'
+            }}>
+              {/* Tab Contents */}
+              <div style={{ flex: 1, overflowY: 'auto' }}>
+                {settingsTab === 'general' && (
+                  <div>
+                    <h3 style={{ margin: '0 0 8px 0', fontSize: '20px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' }}>
+                      General Settings
+                    </h3>
+                    <p style={{ margin: '0 0 24px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
+                      Configure SOMA's appearance and workspace options.
+                    </p>
+ 
+                    {/* Workspace Auto-Collapse Settings */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: '700', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
+                        Workspace Settings
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                        <input
+                          type="checkbox"
+                          checked={autoCollapseSidebars}
+                          onChange={(e) => setAutoCollapseSidebars(e.target.checked)}
+                          style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                        />
+                        <span style={{ fontWeight: '600', color: '#0f172a' }}>Auto-collapse sidebars in exploded view</span>
+                      </label>
+                      <p style={{ margin: 0, fontSize: '12px', color: '#64748b', lineHeight: '1.4', paddingLeft: '26px' }}>
+                        Automatically collapses the left chat panel and right SOMA Explorer when 4 or more model layers are exploded.
+                      </p>
+                    </div>
+                  </div>
+                )}
+ 
+                {settingsTab === 'profile' && (
+                  <div>
+                    <h3 style={{ margin: '0 0 8px 0', fontSize: '20px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' }}>
+                      Profile & API Keys
+                    </h3>
+                    <p style={{ margin: '0 0 24px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
+                      Manage your API keys and profile integrations for Gemini Reasoning Tutor.
+                    </p>
+ 
+                    {/* Gemini Key Input */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '24px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: '700', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
+                        Gemini API Key
+                      </label>
+                      <input
+                        type="password"
+                        value={settingsKeyInput}
+                        onChange={(e) => setSettingsKeyInput(e.target.value)}
+                        placeholder="AIzaSy..."
+                        style={{ 
+                          padding: '10px 12px', 
+                          fontSize: '13px', 
+                          border: '1px solid #cbd5e1', 
+                          borderRadius: '8px', 
+                          width: '100%', 
+                          boxSizing: 'border-box', 
+                          outline: 'none',
+                          background: '#ffffff',
+                          color: '#0f172a',
+                          transition: 'border-color 0.2s'
+                        }}
+                        onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+                        onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
+                      />
+                      <span style={{ fontSize: '11px', color: '#64748b', lineHeight: '1.3' }}>
+                        Stored locally in your browser. If empty, SOMA defaults to keyless Puter AI routing.
+                      </span>
+                    </div>
+ 
+                    {/* Puter profile */}
+                    <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '20px' }}>
+                      <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: '700', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
+                        Puter Account Profile
+                      </h4>
+                      {loadingPuterAuth ? (
+                        <p style={{ fontSize: '12px', color: '#64748b' }}>Checking authentication...</p>
+                      ) : puterSignedIn ? (
+                        <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: '#3b82f6', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '800', fontSize: '14px' }}>
+                              {puterUser?.username?.charAt(0).toUpperCase() || 'U'}
+                            </div>
+                            <div>
+                              <p style={{ margin: 0, fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>@{puterUser?.username || 'User'}</p>
+                              <p style={{ margin: 0, fontSize: '11px', color: '#64748b' }}>Connected via Puter.js</p>
+                            </div>
+                          </div>
+                          <button
+                            onClick={handlePuterSignOut}
+                            style={{ 
+                              padding: '8px 12px', 
+                              fontSize: '12px', 
+                              fontWeight: '600', 
+                              color: '#dc2626', 
+                              background: '#fef2f2', 
+                              border: '1px solid rgba(220, 38, 38, 0.2)', 
+                              borderRadius: '8px', 
+                              cursor: 'pointer', 
+                              width: '100%',
+                              transition: 'all 0.2s'
+                            }}
+                            onMouseOver={(e) => e.currentTarget.style.background = '#fee2e2'}
+                            onMouseOut={(e) => e.currentTarget.style.background = '#fef2f2'}
+                          >
+                            Disconnect Profile
+                          </button>
+                        </div>
+                      ) : (
+                        <div>
+                          <p style={{ margin: '0 0 12px 0', fontSize: '12px', color: '#64748b', lineHeight: '1.4' }}>
+                            Authenticate with your Puter profile to get keyless, serverless AI tutoring instantly.
+                          </p>
+                          <button
+                            onClick={handlePuterSignIn}
+                            style={{ 
+                              padding: '10px 16px', 
+                              border: 'none', 
+                              background: '#3b82f6', 
+                              color: '#ffffff', 
+                              borderRadius: '8px', 
+                              fontSize: '13px', 
+                              fontWeight: '700', 
+                              cursor: 'pointer', 
+                              width: '100%', 
+                              display: 'flex', 
+                              alignItems: 'center', 
+                              justifyContent: 'center', 
+                              gap: '8px',
+                              transition: 'background 0.2s'
+                            }}
+                            onMouseOver={(e) => e.currentTarget.style.background = '#2563eb'}
+                            onMouseOut={(e) => e.currentTarget.style.background = '#3b82f6'}
+                          >
+                            <span>🔑</span> Connect Puter Profile
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+ 
+              {/* Action Buttons */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid #e2e8f0', paddingTop: '20px', marginTop: '12px' }}>
+                <button
+                  onClick={() => setShowSettings(false)}
+                  style={{ 
+                    padding: '10px 16px', 
+                    border: '1px solid #cbd5e1', 
+                    background: '#ffffff', 
+                    color: '#475569', 
+                    borderRadius: '8px', 
+                    fontSize: '13px', 
+                    fontWeight: '600',
+                    cursor: 'pointer',
+                    transition: 'background 0.2s'
+                  }}
+                  onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                  onMouseOut={(e) => e.currentTarget.style.background = '#ffffff'}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => {
+                    handleSaveApiKey(settingsKeyInput);
+                  }}
+                  style={{ 
+                    padding: '10px 20px', 
+                    border: 'none', 
+                    background: '#3b82f6', 
+                    color: '#ffffff', 
+                    borderRadius: '8px', 
+                    fontSize: '13px', 
+                    fontWeight: '700', 
+                    cursor: 'pointer',
+                    transition: 'background 0.2s'
+                  }}
+                  onMouseOver={(e) => e.currentTarget.style.background = '#2563eb'}
+                  onMouseOut={(e) => e.currentTarget.style.background = '#3b82f6'}
+                >
+                  Save Settings
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Desktop Sidebar Toggle Button - Static position on the right side of the screen */}
-      {!isMobile && (
-        <button
-          onClick={() => setSidebarOpen(!sidebarOpen)}
-          title={sidebarOpen ? "Collapse Explorer" : "Expand Explorer"}
-          style={{
-            position: 'absolute',
-            top: '19px',
-            right: '16px',
-            zIndex: 999, // Set zIndex to 999 to guarantee clickability above canvas/sidebar
-            border: 'none',
-            background: '#ffffff',
-            cursor: 'pointer',
-            padding: '6px',
-            borderRadius: '6px',
-            color: sidebarOpen ? '#3b82f6' : '#64748b',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.05)',
-            border: '1px solid #e2e8f0',
-            transition: 'all 0.2s'
-          }}
-          onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
-          onMouseOut={(e) => e.currentTarget.style.background = '#ffffff'}
-        >
-          <PanelRight size={18} />
-        </button>
-      )}
+      {/* Desktop Sidebar Toggle Button removed - Integrated into SOMA Left Header */}
     </div>
   );
 }
