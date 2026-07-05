@@ -62,8 +62,114 @@ function App() {
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
   const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsKeyInput, setSettingsKeyInput] = useState('');
-  const [settingsOpenaiKeyInput, setSettingsOpenaiKeyInput] = useState('');
+  const [settingsKeyInput, setSettingsKeyInput] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
+  const [settingsOpenaiKeyInput, setSettingsOpenaiKeyInput] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
+  const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('soma_selected_model') || 'openai/gpt-4o-mini');
+  const [chatSessions, setChatSessions] = useState(() => {
+    const saved = localStorage.getItem('soma_chat_sessions');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (err) {
+        console.error("Failed to parse chat sessions:", err);
+      }
+    }
+    return [
+      {
+        id: 'default',
+        title: 'Welcome Session',
+        timestamp: new Date().toLocaleDateString(),
+        messages: [
+          {
+            role: 'ai',
+            text: "### Welcome to SOMA\nI am your biological anatomy tutor. \n\n* **Select a region** directly on the 3D model in the center to examine it.\n* **Browse systems** using the explorer on the right (toggle with the sidebar arrow icon in the top header).\n* **Ask a question** about any anatomical area in the input below.\n\n*Note: To enable full conversational AI, click the gear icon in SOMA Explorer to set your Gemini API Key.*"
+          }
+        ]
+      }
+    ];
+  });
+  const [currentSessionId, setCurrentSessionId] = useState('default');
+  
+  const currentSession = chatSessions.find(s => s.id === currentSessionId) || chatSessions[0];
+  const messages = currentSession ? currentSession.messages : [];
+  
+  const updateMessages = (newMsgs) => {
+    setChatSessions(prev => {
+      let updated;
+      if (currentSessionId === 'default' && newMsgs.length > 1) {
+        const newId = Date.now().toString();
+        setCurrentSessionId(newId);
+        const firstUserMsg = newMsgs.find(m => m.role === 'user');
+        const titleText = firstUserMsg ? (firstUserMsg.text.length > 25 ? firstUserMsg.text.slice(0, 25) + '...' : firstUserMsg.text) : 'Anatomy Discussion';
+        
+        const newSession = {
+          id: newId,
+          title: titleText,
+          timestamp: new Date().toLocaleDateString(),
+          messages: newMsgs
+        };
+        updated = [newSession, ...prev.filter(s => s.id !== 'default')];
+      } else {
+        updated = prev.map(s => {
+          if (s.id === currentSessionId) {
+            return { ...s, messages: newMsgs };
+          }
+          return s;
+        });
+      }
+      localStorage.setItem('soma_chat_sessions', JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const handleNewChat = () => {
+    const hasDefault = chatSessions.some(s => s.id === 'default');
+    if (!hasDefault) {
+      const defaultSession = {
+        id: 'default',
+        title: 'Welcome Session',
+        timestamp: new Date().toLocaleDateString(),
+        messages: [
+          {
+            role: 'ai',
+            text: "### Welcome to SOMA\nI am your biological anatomy tutor. \n\n* **Select a region** directly on the 3D model in the center to examine it.\n* **Browse systems** using the explorer on the right (toggle with the sidebar arrow icon in the top header).\n* **Ask a question** about any anatomical area in the input below.\n\n*Note: To enable full conversational AI, click the gear icon in SOMA Explorer to set your Gemini API Key.*"
+          }
+        ]
+      };
+      setChatSessions(prev => {
+        const updated = [defaultSession, ...prev];
+        localStorage.setItem('soma_chat_sessions', JSON.stringify(updated));
+        return updated;
+      });
+    }
+    setCurrentSessionId('default');
+  };
+
+  const handleDeleteSession = (sessionId, e) => {
+    e.stopPropagation();
+    setChatSessions(prev => {
+      let updated = prev.filter(s => s.id !== sessionId);
+      if (updated.length === 0) {
+        const defaultSession = {
+          id: 'default',
+          title: 'Welcome Session',
+          timestamp: new Date().toLocaleDateString(),
+          messages: [
+            {
+              role: 'ai',
+              text: "### Welcome to SOMA\nI am your biological anatomy tutor. \n\n* **Select a region** directly on the 3D model in the center to examine it.\n* **Browse systems** using the explorer on the right (toggle with the sidebar arrow icon in the top header).\n* **Ask a question** about any anatomical area in the input below.\n\n*Note: To enable full conversational AI, click the gear icon in SOMA Explorer to set your Gemini API Key.*"
+            }
+          ]
+        };
+        updated = [defaultSession];
+        setCurrentSessionId('default');
+      } else if (currentSessionId === sessionId) {
+        setCurrentSessionId(updated[0].id);
+      }
+      localStorage.setItem('soma_chat_sessions', JSON.stringify(updated));
+      return updated;
+    });
+  };
   const [puterUser, setPuterUser] = useState(null);
   const [puterSignedIn, setPuterSignedIn] = useState(false);
   const [loadingPuterAuth, setLoadingPuterAuth] = useState(false);
@@ -414,12 +520,7 @@ function App() {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const [messages, setMessages] = useState([
-    {
-      role: 'ai',
-      text: "### Welcome to SOMA\nI am your biological anatomy tutor. \n\n* **Select a region** directly on the 3D model in the center to examine it.\n* **Browse systems** using the explorer on the right (toggle with the sidebar arrow icon in the top header).\n* **Ask a question** about any anatomical area in the input below.\n\n*Note: To enable full conversational AI, click the gear icon in SOMA Explorer to set your Gemini API Key.*"
-    }
-  ]);
+  const setMessages = updateMessages;
 
   const messagesEndRef = useRef(null);
 
@@ -569,7 +670,7 @@ function App() {
     if (apiKey || openaiApiKey || (typeof window !== 'undefined' && window.puter)) {
       // ONLINE MODE: Call Gemini or OpenAI
       try {
-        const response = await askGeminiTutor(newMessages, apiKey, openaiApiKey, activeOrgan);
+        const response = await askGeminiTutor(newMessages, apiKey, openaiApiKey, selectedModel, activeOrgan);
 
         setMessages([
           ...newMessages,
@@ -1192,29 +1293,55 @@ ${data.clinical}
             <h2 style={{ margin: 0, fontSize: '38px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.03em', lineHeight: '1', whiteSpace: 'nowrap' }}>SOMA</h2>
             
             {/* Toggle Button next to logo */}
-            <button
-              onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}
-              title={leftSidebarOpen ? "Collapse Chat" : "Expand Chat"}
-              style={{
-                border: 'none',
-                background: 'none',
-                cursor: 'pointer',
-                padding: '4px',
-                borderRadius: '6px',
-                color: leftSidebarOpen ? '#3b82f6' : '#64748b',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.2s',
-                marginBottom: '2px',
-                height: '24px',
-                width: '24px'
-              }}
-              onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
-              onMouseOut={(e) => e.currentTarget.style.background = 'none'}
-            >
-              <MessageSquare size={16} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <button
+                onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}
+                title={leftSidebarOpen ? "Collapse Chat" : "Expand Chat"}
+                style={{
+                  border: 'none',
+                  background: 'none',
+                  cursor: 'pointer',
+                  padding: '4px',
+                  borderRadius: '6px',
+                  color: leftSidebarOpen ? '#3b82f6' : '#64748b',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.2s',
+                  marginBottom: '2px',
+                  height: '24px',
+                  width: '24px'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                onMouseOut={(e) => e.currentTarget.style.background = 'none'}
+              >
+                <MessageSquare size={16} />
+              </button>
+              
+              <button
+                onClick={handleNewChat}
+                title="Start New Chat Session"
+                style={{
+                  border: 'none',
+                  background: 'none',
+                  cursor: 'pointer',
+                  padding: '4px',
+                  borderRadius: '6px',
+                  color: '#64748b',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.2s',
+                  marginBottom: '2px',
+                  height: '24px',
+                  width: '24px'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                onMouseOut={(e) => e.currentTarget.style.background = 'none'}
+              >
+                <span style={{ fontSize: '18px', fontWeight: 'bold', lineHeight: 1 }}>＋</span>
+              </button>
+            </div>
           </div>
           
           {/* Desktop: Inline Region Info - rendered outside SOMA logo column! */}
@@ -1884,6 +2011,16 @@ ${data.clinical}
               <button
                 onClick={(e) => {
                   e.stopPropagation();
+                  handleNewChat();
+                }}
+                title="Start New Chat Session"
+                style={{ border: 'none', background: '#f1f5f9', cursor: 'pointer', padding: '6px 10px', borderRadius: '6px', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '700', gap: '4px' }}
+              >
+                <span>＋</span> New Chat
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
                   setSidebarOpen(true);
                 }}
                 title="Expand Sidebar"
@@ -2529,32 +2666,10 @@ ${data.clinical}
           backdropFilter: 'blur(8px)',
           WebkitBackdropFilter: 'blur(8px)'
         }}>
-          <div style={{ 
-            background: '#ffffff', 
-            width: '90%', 
-            maxWidth: '800px', 
-            height: '80dvh', 
-            maxHeight: '550px',
-            borderRadius: '16px', 
-            border: '1px solid #e2e8f0', 
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-            display: 'flex',
-            overflow: 'hidden',
-            transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
-          }}>
+          <div className="settings-modal-container">
             {/* Modal Left Sidebar */}
-            <div style={{
-              width: '220px',
-              minWidth: '220px',
-              background: '#f8fafc',
-              borderRight: '1px solid #e2e8f0',
-              padding: '24px 16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              boxSizing: 'border-box'
-            }}>
-              <div style={{ 
+            <div className="settings-sidebar">
+              <div className="settings-sidebar-header" style={{ 
                 fontSize: '10px', 
                 fontWeight: '700', 
                 textTransform: 'uppercase', 
@@ -2586,8 +2701,32 @@ ${data.clinical}
                   transition: 'all 0.2s'
                 }}
               >
-                <Settings size={16} />
-                <span>General</span>
+                <Settings size={16} style={{ flexShrink: 0 }} />
+                <span className="settings-sidebar-tab-text">General</span>
+              </button>
+
+              {/* Models Settings Tab button */}
+              <button
+                onClick={() => setSettingsTab('models')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: settingsTab === 'models' ? '#eff6ff' : 'transparent',
+                  color: settingsTab === 'models' ? '#3b82f6' : '#475569',
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  transition: 'all 0.2s'
+                }}
+              >
+                <Layers size={16} style={{ flexShrink: 0 }} />
+                <span className="settings-sidebar-tab-text">Models</span>
               </button>
  
               {/* Profile Settings Tab button */}
@@ -2610,8 +2749,32 @@ ${data.clinical}
                   transition: 'all 0.2s'
                 }}
               >
-                <User size={16} />
-                <span>Profile & APIs</span>
+                <User size={16} style={{ flexShrink: 0 }} />
+                <span className="settings-sidebar-tab-text">Profile & APIs</span>
+              </button>
+
+              {/* Chats Settings Tab button */}
+              <button
+                onClick={() => setSettingsTab('chats')}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  width: '100%',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: settingsTab === 'chats' ? '#eff6ff' : 'transparent',
+                  color: settingsTab === 'chats' ? '#3b82f6' : '#475569',
+                  fontSize: '13px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  transition: 'all 0.2s'
+                }}
+              >
+                <MessageSquare size={16} style={{ flexShrink: 0 }} />
+                <span className="settings-sidebar-tab-text">Chats</span>
               </button>
             </div>
  
@@ -2623,8 +2786,34 @@ ${data.clinical}
               flexDirection: 'column',
               justifyContent: 'space-between',
               boxSizing: 'border-box',
-              background: '#ffffff'
+              background: '#ffffff',
+              position: 'relative'
             }}>
+              {/* Floating Close Button */}
+              <button
+                onClick={() => setShowSettings(false)}
+                title="Close"
+                style={{
+                  position: 'absolute',
+                  top: '16px',
+                  right: '16px',
+                  border: 'none',
+                  background: 'none',
+                  cursor: 'pointer',
+                  padding: '6px',
+                  borderRadius: '6px',
+                  color: '#64748b',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.2s'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                onMouseOut={(e) => e.currentTarget.style.background = 'none'}
+              >
+                <X size={18} />
+              </button>
+
               {/* Tab Contents */}
               <div style={{ flex: 1, overflowY: 'auto' }}>
                 {settingsTab === 'general' && (
@@ -2645,7 +2834,10 @@ ${data.clinical}
                         <input
                           type="checkbox"
                           checked={autoCollapseSidebars}
-                          onChange={(e) => setAutoCollapseSidebars(e.target.checked)}
+                          onChange={(e) => {
+                            setAutoCollapseSidebars(e.target.checked);
+                            localStorage.setItem('soma_auto_collapse_sidebars', e.target.checked ? 'true' : 'false');
+                          }}
                           style={{ width: '16px', height: '16px', accentColor: '#3b82f6', cursor: 'pointer' }}
                         />
                         <span style={{ fontWeight: '600', color: '#0f172a' }}>Auto-collapse sidebars in exploded view</span>
@@ -2657,6 +2849,55 @@ ${data.clinical}
                   </div>
                 )}
  
+                {settingsTab === 'models' && (
+                  <div>
+                    <h3 style={{ margin: '0 0 8px 0', fontSize: '20px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' }}>
+                      AI Models
+                    </h3>
+                    <p style={{ margin: '0 0 24px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
+                      Select SOMA's default active AI model. If direct keys are configured for that model provider, direct API calls will be used; otherwise, keyless Puter AI routing is active.
+                    </p>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      <label style={{ fontSize: '12px', fontWeight: '700', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
+                        Active AI Model
+                      </label>
+                      <select
+                        value={selectedModel}
+                        onChange={(e) => {
+                          setSelectedModel(e.target.value);
+                          localStorage.setItem('soma_selected_model', e.target.value);
+                        }}
+                        style={{
+                          padding: '10px 12px',
+                          fontSize: '13px',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: '8px',
+                          background: '#ffffff',
+                          color: '#0f172a',
+                          outline: 'none',
+                          cursor: 'pointer',
+                          width: '100%',
+                          boxSizing: 'border-box'
+                        }}
+                      >
+                        <option value="openai/gpt-4o-mini">OpenAI GPT-4o Mini (Default Active)</option>
+                        <option value="openai/gpt-4o">OpenAI GPT-4o (Premium)</option>
+                        <option value="google/gemini-2.5-flash">Google Gemini 2.5 Flash</option>
+                        <option value="google/gemini-1.5-pro">Google Gemini 1.5 Pro</option>
+                        <option value="anthropic/claude-3-5-sonnet">Anthropic Claude 3.5 Sonnet</option>
+                        <option value="meta/llama-3-70b-instruct">Meta Llama 3 70B</option>
+                      </select>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '12px', background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                        <span style={{ fontSize: '16px' }}>⚡</span>
+                        <span style={{ fontSize: '12px', color: '#64748b', lineHeight: '1.4' }}>
+                          Currently Active: <strong>{selectedModel}</strong>. Swapping models requires no retraining; SOMA's biological RAG context is injected dynamically at prompt time.
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {settingsTab === 'profile' && (
                   <div>
                     <h3 style={{ margin: '0 0 8px 0', fontSize: '20px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' }}>
@@ -2674,7 +2915,11 @@ ${data.clinical}
                       <input
                         type="password"
                         value={settingsKeyInput}
-                        onChange={(e) => setSettingsKeyInput(e.target.value)}
+                        onChange={(e) => {
+                          setSettingsKeyInput(e.target.value);
+                          setApiKey(e.target.value);
+                          localStorage.setItem('soma_gemini_api_key', e.target.value);
+                        }}
                         placeholder="AIzaSy..."
                         style={{ 
                           padding: '10px 12px', 
@@ -2695,7 +2940,7 @@ ${data.clinical}
                         Stored locally in your browser. If empty, SOMA defaults to keyless Puter AI routing.
                       </span>
                     </div>
-
+ 
                     {/* OpenAI Key Input */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '24px' }}>
                       <label style={{ fontSize: '12px', fontWeight: '700', color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
@@ -2704,7 +2949,11 @@ ${data.clinical}
                       <input
                         type="password"
                         value={settingsOpenaiKeyInput}
-                        onChange={(e) => setSettingsOpenaiKeyInput(e.target.value)}
+                        onChange={(e) => {
+                          setSettingsOpenaiKeyInput(e.target.value);
+                          setOpenaiApiKey(e.target.value);
+                          localStorage.setItem('soma_openai_api_key', e.target.value);
+                        }}
                         placeholder="sk-proj-..."
                         style={{ 
                           padding: '10px 12px', 
@@ -2797,52 +3046,147 @@ ${data.clinical}
                     </div>
                   </div>
                 )}
-              </div>
- 
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', borderTop: '1px solid #e2e8f0', paddingTop: '20px', marginTop: '12px' }}>
-                <button
-                  onClick={() => setShowSettings(false)}
-                  style={{ 
-                    padding: '10px 16px', 
-                    border: '1px solid #cbd5e1', 
-                    background: '#ffffff', 
-                    color: '#475569', 
-                    borderRadius: '8px', 
-                    fontSize: '13px', 
-                    fontWeight: '600',
-                    cursor: 'pointer',
-                    transition: 'background 0.2s'
-                  }}
-                  onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                  onMouseOut={(e) => e.currentTarget.style.background = '#ffffff'}
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => {
-                    handleSaveApiKeys(settingsKeyInput, settingsOpenaiKeyInput);
-                  }}
-                  style={{ 
-                    padding: '10px 20px', 
-                    border: 'none', 
-                    background: '#3b82f6', 
-                    color: '#ffffff', 
-                    borderRadius: '8px', 
-                    fontSize: '13px', 
-                    fontWeight: '700', 
-                    cursor: 'pointer',
-                    transition: 'background 0.2s'
-                  }}
-                  onMouseOver={(e) => e.currentTarget.style.background = '#2563eb'}
-                  onMouseOut={(e) => e.currentTarget.style.background = '#3b82f6'}
-                >
-                  Save Settings
-                </button>
-              </div>
+
+                {settingsTab === 'chats' && (() => {
+                  const todayStr = new Date().toLocaleDateString();
+                  const yesterday = new Date();
+                  yesterday.setDate(yesterday.getDate() - 1);
+                  const yesterdayStr = yesterday.toLocaleDateString();
+                  
+                  const groups = {
+                    "Today": [],
+                    "Yesterday": [],
+                    "Earlier": []
+                  };
+                  
+                  chatSessions.forEach(session => {
+                    if (session.timestamp === todayStr) {
+                      groups["Today"].push(session);
+                    } else if (session.timestamp === yesterdayStr) {
+                      groups["Yesterday"].push(session);
+                    } else {
+                      groups["Earlier"].push(session);
+                    }
+                  });
+                  
+                  return (
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                        <h3 style={{ margin: 0, fontSize: '20px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' }}>
+                          Chat History
+                        </h3>
+                        <button
+                          onClick={() => {
+                            handleNewChat();
+                            setShowSettings(false);
+                          }}
+                          style={{
+                            padding: '6px 12px',
+                            fontSize: '12px',
+                            fontWeight: '700',
+                            background: '#eff6ff',
+                            color: '#3b82f6',
+                            border: 'none',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            transition: 'background 0.2s'
+                          }}
+                          onMouseOver={(e) => e.currentTarget.style.background = '#dbeafe'}
+                          onMouseOut={(e) => e.currentTarget.style.background = '#eff6ff'}
+                        >
+                          ＋ New Chat
+                        </button>
+                      </div>
+                      <p style={{ margin: '0 0 20px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
+                        Restore or delete your previous conversational tutoring sessions.
+                      </p>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                        {Object.entries(groups).map(([dayLabel, sessions]) => {
+                          if (sessions.length === 0) return null;
+                          return (
+                            <div key={dayLabel} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              <span style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#94a3b8', letterSpacing: '0.05em', paddingLeft: '8px' }}>
+                                {dayLabel}
+                              </span>
+                              {sessions.map(session => {
+                                const isCurrent = session.id === currentSessionId;
+                                return (
+                                  <div
+                                    key={session.id}
+                                    onClick={() => {
+                                      setCurrentSessionId(session.id);
+                                      setShowSettings(false);
+                                    }}
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'space-between',
+                                      padding: '10px 14px',
+                                      background: isCurrent ? '#eff6ff' : '#f8fafc',
+                                      border: '1px solid',
+                                      borderColor: isCurrent ? '#3b82f6' : '#e2e8f0',
+                                      borderRadius: '8px',
+                                      cursor: 'pointer',
+                                      transition: 'all 0.2s',
+                                      userSelect: 'none'
+                                    }}
+                                    onMouseOver={(e) => {
+                                      if (!isCurrent) e.currentTarget.style.background = '#f1f5f9';
+                                    }}
+                                    onMouseOut={(e) => {
+                                      if (!isCurrent) e.currentTarget.style.background = '#f8fafc';
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', overflow: 'hidden', flex: 1 }}>
+                                      <MessageSquare size={14} style={{ color: isCurrent ? '#3b82f6' : '#64748b', flexShrink: 0 }} />
+                                      <span style={{ fontSize: '13px', fontWeight: '600', color: isCurrent ? '#1d4ed8' : '#334155', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {session.title}
+                                      </span>
+                                    </div>
+                                    <button
+                                      onClick={(e) => handleDeleteSession(session.id, e)}
+                                      style={{
+                                        border: 'none',
+                                        background: 'none',
+                                        cursor: 'pointer',
+                                        padding: '4px',
+                                        borderRadius: '4px',
+                                        color: '#94a3b8',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        transition: 'all 0.2s',
+                                        flexShrink: 0
+                                      }}
+                                      onMouseOver={(e) => {
+                                        e.currentTarget.style.background = '#fee2e2';
+                                        e.currentTarget.style.color = '#dc2626';
+                                      }}
+                                      onMouseOut={(e) => {
+                                        e.currentTarget.style.background = 'none';
+                                        e.currentTarget.style.color = '#94a3b8';
+                                      }}
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
             </div>
           </div>
         </div>
+      </div>
       )}
 
       {/* Desktop Sidebar Toggle Button removed - Integrated into SOMA Left Header */}

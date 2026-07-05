@@ -101,7 +101,7 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
   return '';
 }
 
-export async function askGeminiTutor(messageHistory, apiKey, openaiApiKey, selectedNodeName = null) {
+export async function askGeminiTutor(messageHistory, apiKey, openaiApiKey, selectedModel, selectedNodeName = null) {
   // System instruction to guide the model
   const baseSystemInstruction = `You are a formal, professional, and highly educational 3D Human Anatomy Tutor. 
 Your goal is to explain anatomical structures, functions, and clinical significance clearly, concisely, and formally.
@@ -183,6 +183,8 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
         role: msg.role === 'assistant' ? 'assistant' : msg.role,
         content: msg.content
       }));
+      
+      const openAiModel = selectedModel.startsWith('openai/') ? selectedModel.replace('openai/', '') : 'gpt-4o-mini';
 
       const response = await fetch(url, {
         method: 'POST',
@@ -191,7 +193,7 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
           'Authorization': `Bearer ${openaiApiKey}`
         },
         body: JSON.stringify({
-          model: 'gpt-4o-mini',
+          model: openAiModel,
           messages: openAiFormatMessages,
           temperature: 0.3,
           max_tokens: 1000
@@ -229,8 +231,8 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
           }
         }
         
-        // Call the AI chat function using openai/gpt-4o-mini via Puter API
-        const response = await window.puter.ai.chat(apiMessages, { model: 'openai/gpt-4o-mini' });
+        // Call the AI chat function using the user's selected model via Puter API
+        const response = await window.puter.ai.chat(apiMessages, { model: selectedModel });
         const rawText = response?.message?.content || response?.toString() || '';
         
         if (!rawText) {
@@ -270,7 +272,8 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
     lastUserMsg.parts[0].text += contextPrompt;
   }
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+  const geminiModel = selectedModel.startsWith('google/') ? selectedModel.replace('google/', '') : 'gemini-2.5-flash';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
 
   const response = await fetch(url, {
     method: 'POST',
