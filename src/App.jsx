@@ -1971,9 +1971,11 @@ ${data.clinical}
                   lineHeight: '1.5'
                 }}
               >
-                <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px', opacity: 0.7, color: isAi ? '#64748b' : '#dbeafe' }}>
-                  {isAi ? 'Anatomy Tutor' : 'You'}
-                </div>
+                {!isAi && (
+                  <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px', opacity: 0.7, color: '#dbeafe' }}>
+                    You
+                  </div>
+                )}
                 {/* Basic rendering of simple markdown bullets and headers */}
                 <div style={{ whiteSpace: 'pre-line' }}>
                   {m.text.split('\n').map((line, idx) => {
@@ -2033,7 +2035,7 @@ ${data.clinical}
           {isPending && (
             <div style={{ alignSelf: 'flex-start', background: '#f8fafc', border: '1px solid #e2e8f0', color: '#64748b', padding: '12px 16px', borderRadius: '12px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <RefreshCw size={14} className="animate-spin" style={{ animation: 'spin 1s linear infinite' }} />
-              <span>Tutor is thinking...</span>
+              <span>SOMA is thinking...</span>
             </div>
           )}
           <div ref={messagesEndRef} />
