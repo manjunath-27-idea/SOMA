@@ -2666,20 +2666,46 @@ ${data.clinical}
           backdropFilter: 'blur(8px)',
           WebkitBackdropFilter: 'blur(8px)'
         }}>
-          <div className="settings-modal-container">
+          <div style={{ 
+            background: '#ffffff', 
+            width: isMobile ? '95%' : '90%', 
+            maxWidth: '800px', 
+            height: isMobile ? '90dvh' : '80dvh', 
+            maxHeight: isMobile ? 'none' : '550px',
+            borderRadius: '16px', 
+            border: '1px solid #e2e8f0', 
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+            display: 'flex',
+            overflow: 'hidden',
+            transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)'
+          }}>
             {/* Modal Left Sidebar */}
-            <div className="settings-sidebar">
-              <div className="settings-sidebar-header" style={{ 
-                fontSize: '10px', 
-                fontWeight: '700', 
-                textTransform: 'uppercase', 
-                color: '#94a3b8', 
-                letterSpacing: '0.05em',
-                paddingLeft: '12px',
-                marginBottom: '12px'
-              }}>
-                Settings
-              </div>
+            <div style={{
+              width: isMobile ? '64px' : '220px',
+              minWidth: isMobile ? '64px' : '220px',
+              background: '#f8fafc',
+              borderRight: '1px solid #e2e8f0',
+              padding: isMobile ? '24px 8px' : '24px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: isMobile ? 'center' : 'stretch',
+              gap: '6px',
+              boxSizing: 'border-box',
+              transition: 'all 0.2s ease-in-out'
+            }}>
+              {!isMobile && (
+                <div style={{ 
+                  fontSize: '10px', 
+                  fontWeight: '700', 
+                  textTransform: 'uppercase', 
+                  color: '#94a3b8', 
+                  letterSpacing: '0.05em',
+                  paddingLeft: '12px',
+                  marginBottom: '12px'
+                }}>
+                  Settings
+                </div>
+              )}
  
               {/* General Settings Tab button */}
               <button
@@ -2687,6 +2713,7 @@ ${data.clinical}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: isMobile ? 'center' : 'flex-start',
                   gap: '10px',
                   width: '100%',
                   padding: '10px 12px',
@@ -2697,12 +2724,12 @@ ${data.clinical}
                   fontSize: '13px',
                   fontWeight: '600',
                   cursor: 'pointer',
-                  textAlign: 'left',
+                  textAlign: isMobile ? 'center' : 'left',
                   transition: 'all 0.2s'
                 }}
               >
                 <Settings size={16} style={{ flexShrink: 0 }} />
-                <span className="settings-sidebar-tab-text">General</span>
+                {!isMobile && <span>General</span>}
               </button>
 
               {/* Models Settings Tab button */}
@@ -2711,6 +2738,7 @@ ${data.clinical}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: isMobile ? 'center' : 'flex-start',
                   gap: '10px',
                   width: '100%',
                   padding: '10px 12px',
@@ -2721,12 +2749,12 @@ ${data.clinical}
                   fontSize: '13px',
                   fontWeight: '600',
                   cursor: 'pointer',
-                  textAlign: 'left',
+                  textAlign: isMobile ? 'center' : 'left',
                   transition: 'all 0.2s'
                 }}
               >
                 <Layers size={16} style={{ flexShrink: 0 }} />
-                <span className="settings-sidebar-tab-text">Models</span>
+                {!isMobile && <span>Models</span>}
               </button>
  
               {/* Profile Settings Tab button */}
@@ -2735,6 +2763,7 @@ ${data.clinical}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: isMobile ? 'center' : 'flex-start',
                   gap: '10px',
                   width: '100%',
                   padding: '10px 12px',
@@ -2745,12 +2774,12 @@ ${data.clinical}
                   fontSize: '13px',
                   fontWeight: '600',
                   cursor: 'pointer',
-                  textAlign: 'left',
+                  textAlign: isMobile ? 'center' : 'left',
                   transition: 'all 0.2s'
                 }}
               >
                 <User size={16} style={{ flexShrink: 0 }} />
-                <span className="settings-sidebar-tab-text">Profile & APIs</span>
+                {!isMobile && <span>Profile & APIs</span>}
               </button>
 
               {/* Chats Settings Tab button */}
@@ -2759,6 +2788,7 @@ ${data.clinical}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: isMobile ? 'center' : 'flex-start',
                   gap: '10px',
                   width: '100%',
                   padding: '10px 12px',
@@ -2769,12 +2799,12 @@ ${data.clinical}
                   fontSize: '13px',
                   fontWeight: '600',
                   cursor: 'pointer',
-                  textAlign: 'left',
+                  textAlign: isMobile ? 'center' : 'left',
                   transition: 'all 0.2s'
                 }}
               >
                 <MessageSquare size={16} style={{ flexShrink: 0 }} />
-                <span className="settings-sidebar-tab-text">Chats</span>
+                {!isMobile && <span>Chats</span>}
               </button>
             </div>
  
