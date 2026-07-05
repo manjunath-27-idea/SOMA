@@ -8,6 +8,17 @@ Additionally, we updated SOMA's mobile layout behaviors:
 - **Frameless Side Arrow Navigation:** Removed circular card borders, shadows, and background fills from the mobile left/right arrow buttons, leaving clean, floating frameless icons with larger chevron shapes for a premium look.
 - **Unified Layer Info Overlay:** Integrated the active carousel layer information ("Layer X of Y" label and the model layer name) directly into SOMA's top-left floating info panel when the exploded layers mode is active.
 
+We also updated SOMA's Cognitive layer and API routing to resolve the Puter AI integration:
+- **Correct Puter Response Parsing:** Updated the Puter AI chat client callback inside [src/GeminiService.js](file:///c:/Users/91849/AntiGravityProjects\SOMA\src\GeminiService.js) to correctly retrieve the AI response from the resolved promise's `.message.content` field, rather than treating the response object itself as a raw string.
+- **Upgraded Keyless Model:** Configured SOMA to load `openai/gpt-4o-mini` as SOMA's default model in Puter's keyless fallback mode. It is exceptionally fast, highly accurate, and bypasses regional API key boundaries.
+- **Added Direct OpenAI API Route:** Designed and implemented a dedicated **OpenAI API Key** input field in the settings modal. When configured, SOMA bypasses Puter/Gemini routing and communicates directly with OpenAI's `gpt-4o-mini` API endpoint.
+- **Dynamic Configuration Sync:** Updated save callbacks to sync both API keys across the local browser storage context dynamically.
+
+Finally, we integrated SOMA's anatomical database:
+- **Extracted Texts Integration:** Copied over **6,013 detailed anatomical text description files** containing biological operations, systemic integrations, and clinical records for human systems from the Blender project directory into SOMA's `public/extracted_texts/` folder.
+- **Anatomical Database Indexer:** Created a Node.js scanner script (`scratch/build_text_index.js`) that indexed all **3,826 unique anatomy description files** to build a lightweight, fast-lookup search index JSON (`public/extracted_texts/file_index.json`).
+- **Client-Side RAG Engine:** Built a client-side Retrieval-Augmented Generation (RAG) search engine. When a user asks a query or checkmarks/selects a 3D mesh, SOMA normalized the region name or query terms, references the index, fetches the matched text files asynchronously, and appends the biological records as context dynamically inside the LLM prompt.
+
 ## Verification Details
 
 1. **Active File Detection**: 
