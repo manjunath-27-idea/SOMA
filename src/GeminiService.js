@@ -128,6 +128,12 @@ If you are explaining a specific part of the body, or if the user asks about an 
 The NodeName must exactly match one of the region names. Make an educated guess of the node name based on the naming style above.
 For example: "The forehead is covered by the frontal region of the skull [Highlight: Head.Frontal region.l.001]."
 
+SOMA SKELETAL 3D MODEL MAPPING RULES:
+- Biologically, the human skeleton consists of 206 bones.
+- SOMA's 3D skeleton model (SkeletonJoints.glb) consists of exactly 396 meshes.
+- Out of these 396 meshes, all 206 biological bones are represented. The remaining 190 meshes represent non-bone connecting tissues (80 ligaments, 20 capsules, 23 spinal intervertebral discs, 10 costal cartilages, 2 knee menisci, 14 teeth, and 5 membranes/fat pads).
+- If the user asks about the count of bones, the skeletal system, or a bone category, you MUST explain this mapping: state the biological count (206 bones) and then explain how they correspond to SOMA's 396 meshes (explaining that SOMA includes joint capsules, ligaments, and cartilage connections for a complete clinical joint analysis).
+
 Provide formal, clear, and structured explanations. Do not use markdown headers that are too large (use ### instead of #). Keep responses educational, clean, and professional.`;
 
   // Fetch relevant biological and integration records dynamically from the local database
