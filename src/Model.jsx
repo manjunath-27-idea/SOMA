@@ -8,6 +8,21 @@ import { cardioAnatomyData } from './CardioAnatomyData';
 const GLB_CDN_URL = 'https://cdn.jsdelivr.net/gh/manjunath-27-idea/SOMA@main/public';
 const getGlbUrl = (path) => {
   const cleanPath = path.replace(/^\.\//, '');
+  
+  // Cardiovascular_system.glb is ~57MB, which exceeds jsDelivr's 50MB file size limit and results in a 403 error.
+  // Therefore, we must always load it locally/relatively across all environments.
+  if (cleanPath === 'Cardiovascular_system.glb') {
+    return `./${cleanPath}`;
+  }
+  
+  // If running locally, load assets directly from the local public folder to bypass CDN size limits (jsDelivr 403s on >50MB files)
+  if (typeof window !== 'undefined' && 
+      (window.location.hostname === 'localhost' || 
+       window.location.hostname === '127.0.0.1' || 
+       window.location.hostname.startsWith('192.168.') || 
+       window.location.hostname.startsWith('10.'))) {
+    return `./${cleanPath}`;
+  }
   return `${GLB_CDN_URL}/${cleanPath}`;
 };
 

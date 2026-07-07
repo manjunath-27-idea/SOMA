@@ -466,6 +466,7 @@ function App() {
 
     if (sys === "Cardiovascular") {
       setShowCardio(true);
+      setShowHeart(true);
     } else if (sys === "Heart") {
       setShowHeart(true);
       setShowCardio(true);
@@ -2358,21 +2359,20 @@ ${data.clinical}
                 checked={showCardio}
                 onChange={(e) => {
                   setShowCardio(e.target.checked);
-                  if (!e.target.checked) {
-                    setShowHeart(false);
+                  if (e.target.checked) {
+                    setShowHeart(true);
                   }
                 }}
                 style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
               />
               <span>Cardiovascular</span>
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: showCardio ? 'pointer' : 'default', userSelect: 'none', marginLeft: '20px', opacity: showCardio ? 1.0 : 0.5 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none', marginLeft: '20px' }}>
               <input
                 type="checkbox"
                 checked={showHeart}
-                disabled={!showCardio}
                 onChange={(e) => setShowHeart(e.target.checked)}
-                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: showCardio ? 'pointer' : 'default' }}
+                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
               />
               <span>Heart</span>
             </label>
