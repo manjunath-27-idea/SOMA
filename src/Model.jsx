@@ -1014,15 +1014,38 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
     }
 
     // 2. Individual layer offsets and local rotations
+    let currentLevel = 0;
     const activeLayers = [];
-    if (showBody) activeLayers.push({ id: 'body', ref: bodyGroupRef });
-    if (showSkeleton) activeLayers.push({ id: 'skeleton', ref: skeletonGroupRef });
-    if (showCardio) activeLayers.push({ id: 'cardio', ref: cardioGroupRef });
-    if (showHeart) activeLayers.push({ id: 'heart', ref: heartGroupRef });
-    if (showNervous) activeLayers.push({ id: 'nervous', ref: nervousGroupRef });
-    if (showVisceral) activeLayers.push({ id: 'visceral', ref: visceralGroupRef });
+    if (showBody) {
+      activeLayers.push({ id: 'body', ref: bodyGroupRef, level: currentLevel });
+      currentLevel++;
+    }
+    if (showSkeleton) {
+      activeLayers.push({ id: 'skeleton', ref: skeletonGroupRef, level: currentLevel });
+      currentLevel++;
+    }
+    let hasCardioOrHeart = false;
+    if (showCardio) {
+      activeLayers.push({ id: 'cardio', ref: cardioGroupRef, level: currentLevel });
+      hasCardioOrHeart = true;
+    }
+    if (showHeart) {
+      activeLayers.push({ id: 'heart', ref: heartGroupRef, level: currentLevel });
+      hasCardioOrHeart = true;
+    }
+    if (hasCardioOrHeart) {
+      currentLevel++;
+    }
+    if (showNervous) {
+      activeLayers.push({ id: 'nervous', ref: nervousGroupRef, level: currentLevel });
+      currentLevel++;
+    }
+    if (showVisceral) {
+      activeLayers.push({ id: 'visceral', ref: visceralGroupRef, level: currentLevel });
+      currentLevel++;
+    }
 
-    const N = activeLayers.length;
+    const N = currentLevel;
     // Calculate spacing dynamically based on viewport width to never exceed screen bounds
     const targetWidth = state.viewport.width * 0.8;
     const calculatedSpacing = N > 1 ? (targetWidth - 1.0) / (N - 1) : 1.6;
@@ -1031,11 +1054,11 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
     // Use a single synchronized clock time for unison rotation
     const rotationY = state.clock.getElapsedTime() * 0.3;
 
-    activeLayers.forEach((layer, i) => {
+    activeLayers.forEach((layer) => {
       if (layer.ref.current) {
         if (isExploded) {
-          // Separate them in order along X-axis (or carousel slider on mobile)
-          const targetX = isMobile ? (i - activeExplodedLayerIndex) * 4.0 : (i - (N - 1) / 2) * spacing;
+          // Separate them in order along X-axis using their level
+          const targetX = isMobile ? (layer.level - activeExplodedLayerIndex) * 4.0 : (layer.level - (N - 1) / 2) * spacing;
           layer.ref.current.position.x += (targetX - layer.ref.current.position.x) * 0.1;
           layer.ref.current.position.y = 0;
           layer.ref.current.position.z = 0;

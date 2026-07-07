@@ -347,7 +347,17 @@ function App() {
   const [heartbeatBpm, setHeartbeatBpm] = useState(72);
   const [blenderTexts, setBlenderTexts] = useState(null);
 
-  const activeLayersCount = [showBody, showSkeleton, showCardio, showHeart, showNervous, showVisceral].filter(Boolean).length;
+  const activeExplodedLayers = [
+    showBody && { id: 'body', name: 'Body Mesh' },
+    showSkeleton && { id: 'skeleton', name: 'Skeleton' },
+    showCardio && showHeart ? { id: 'cardio_heart', name: 'Cardiovascular System & Heart' } : null,
+    showCardio && !showHeart ? { id: 'cardio', name: 'Cardiovascular System' } : null,
+    !showCardio && showHeart ? { id: 'heart', name: 'Heart' } : null,
+    showNervous && { id: 'nervous', name: 'Nervous System' },
+    showVisceral && { id: 'visceral', name: 'Visceral System' }
+  ].filter(Boolean);
+
+  const activeLayersCount = activeExplodedLayers.length;
   const isMultipleModelsActive = activeLayersCount >= 2;
 
   // Collapse side menus automatically if 4 or more model layers are exploded
@@ -367,7 +377,7 @@ function App() {
 
   // Clamp activeExplodedLayerIndex to be in-bounds if active layers change
   useEffect(() => {
-    const N = [showBody, showSkeleton, showCardio, showHeart, showNervous, showVisceral].filter(Boolean).length;
+    const N = activeExplodedLayers.length;
     if (activeExplodedLayerIndex >= N) {
       setActiveExplodedLayerIndex(Math.max(0, N - 1));
     }
@@ -552,8 +562,8 @@ function App() {
     const data = anatomyData[organId] || skeletonAnatomyData[organId] || cardioAnatomyData[organId] || heartAnatomyData[organId] || nervousAnatomyData[organId] || visceralAnatomyData[organId];
     if (data) {
       setInput(`/${data.name}`);
-      setMessages((prev) => [
-        ...prev,
+      setMessages([
+        ...messages,
         {
           role: 'system',
           text: `Selected: **${data.name}** (${data.system} System)`
@@ -1136,15 +1146,6 @@ ${data.clinical}
     }
     return <span key={idx}>{content}<br /></span>;
   };
-
-  const activeExplodedLayers = [
-    showBody && { id: 'body', name: 'Body Mesh' },
-    showSkeleton && { id: 'skeleton', name: 'Skeleton' },
-    showCardio && { id: 'cardio', name: 'Cardiovascular System' },
-    showHeart && { id: 'heart', name: 'Heart' },
-    showNervous && { id: 'nervous', name: 'Nervous System' },
-    showVisceral && { id: 'visceral', name: 'Visceral System' }
-  ].filter(Boolean);
 
   return (
     <div style={isMobile ? {
