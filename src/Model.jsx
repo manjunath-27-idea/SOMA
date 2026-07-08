@@ -1,8 +1,53 @@
-import { useRef, useEffect, useState } from 'react';
-import { useGLTF } from '@react-three/drei';
+import { useRef, useEffect, useState, Suspense } from 'react';
+import { useGLTF, Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { cardioAnatomyData } from './CardioAnatomyData';
+
+function ModelSpinner({ isAppLoaded }) {
+  if (!isAppLoaded) return null;
+  return (
+    <Html center>
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'rgba(255, 255, 255, 0.85)',
+        backdropFilter: 'blur(8px)',
+        padding: '12px 16px',
+        borderRadius: '12px',
+        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.08)',
+        border: '1px solid rgba(226, 232, 240, 0.8)',
+        gap: '10px',
+        whiteSpace: 'nowrap',
+        pointerEvents: 'none',
+        userSelect: 'none',
+        transform: 'scale(0.8)'
+      }}>
+        <div style={{
+          width: '16px',
+          height: '16px',
+          border: '2px solid #e2e8f0',
+          borderTopColor: '#3b82f6',
+          borderRadius: '50%',
+          animation: 'spin 0.8s linear infinite'
+        }} />
+        <span style={{
+          fontSize: '12px',
+          fontWeight: '600',
+          color: '#475569',
+          fontFamily: 'sans-serif'
+        }}>Loading 3D asset...</span>
+        <style>{`
+          @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+          }
+        `}</style>
+      </div>
+    </Html>
+  );
+}
 
 const getGlbUrl = (path) => {
   // Always load GLB assets relatively from the local server/origin to ensure reliability,
@@ -991,7 +1036,7 @@ function HeartModel({ showHeart, ...props }) {
 }
 
 // 7. Main Model Renderer (Manages shared rotation, scales, position, and renders sub-models on-demand)
-export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = false, showCardio = false, showHeart = false, showNervous = false, showVisceral = false, heartbeatActive = false, heartbeatBpm = 72, isExploded = false, isMobile = false, activeExplodedLayerIndex = 0 }) {
+export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = false, showCardio = false, showHeart = false, showNervous = false, showVisceral = false, heartbeatActive = false, heartbeatBpm = 72, isExploded = false, isMobile = false, activeExplodedLayerIndex = 0, isAppLoaded = false }) {
   const [hoveredMeshName, setHoveredMeshName] = useState(null);
   const modelRef = useRef();
   const bodyGroupRef = useRef();
@@ -1000,6 +1045,19 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
   const heartGroupRef = useRef();
   const nervousGroupRef = useRef();
   const visceralGroupRef = useRef();
+
+  // Background preloading of heavy 3D assets to make toggling them lag-free
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      console.log("SOMA: Background preloading heavy 3D assets...");
+      useGLTF.preload(getGlbUrl('./Cardiovascular_system.glb'));
+      useGLTF.preload(getGlbUrl('./Heart.glb'));
+      useGLTF.preload(getGlbUrl('./Nervous_system.glb?v=3'));
+      useGLTF.preload(getGlbUrl('./Visceral_systems.glb'));
+      useGLTF.preload(getGlbUrl('./human_model.glb'));
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, []);
 
   useFrame((state, delta) => {
     // 1. Global rotation if NOT exploded and no active selected organ
@@ -1089,79 +1147,91 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
   return (
     <group ref={modelRef} scale={1.4} position={[0, -1.2, 0]}>
       <group ref={bodyGroupRef}>
-        <BodyModel
-          showBody={showBody}
-          activeOrgan={activeOrgan}
-          hoveredOrgan={hoveredOrgan}
-          hoveredMeshName={hoveredMeshName}
-          setHoveredMeshName={setHoveredMeshName}
-          onSelectOrgan={onSelectOrgan}
-          onHoverOrgan={onHoverOrgan}
-          highlightedOrgans={highlightedOrgans}
-        />
+        <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
+          <BodyModel
+            showBody={showBody}
+            activeOrgan={activeOrgan}
+            hoveredOrgan={hoveredOrgan}
+            hoveredMeshName={hoveredMeshName}
+            setHoveredMeshName={setHoveredMeshName}
+            onSelectOrgan={onSelectOrgan}
+            onHoverOrgan={onHoverOrgan}
+            highlightedOrgans={highlightedOrgans}
+          />
+        </Suspense>
       </group>
       <group ref={skeletonGroupRef}>
-        <SkeletonModel
-          showSkeleton={showSkeleton}
-          activeOrgan={activeOrgan}
-          hoveredOrgan={hoveredOrgan}
-          hoveredMeshName={hoveredMeshName}
-          setHoveredMeshName={setHoveredMeshName}
-          onSelectOrgan={onSelectOrgan}
-          onHoverOrgan={onHoverOrgan}
-          highlightedOrgans={highlightedOrgans}
-        />
+        <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
+          <SkeletonModel
+            showSkeleton={showSkeleton}
+            activeOrgan={activeOrgan}
+            hoveredOrgan={hoveredOrgan}
+            hoveredMeshName={hoveredMeshName}
+            setHoveredMeshName={setHoveredMeshName}
+            onSelectOrgan={onSelectOrgan}
+            onHoverOrgan={onHoverOrgan}
+            highlightedOrgans={highlightedOrgans}
+          />
+        </Suspense>
       </group>
       <group ref={cardioGroupRef}>
-        <CardioModel
-          showCardio={showCardio}
-          activeOrgan={activeOrgan}
-          hoveredOrgan={hoveredOrgan}
-          hoveredMeshName={hoveredMeshName}
-          setHoveredMeshName={setHoveredMeshName}
-          onSelectOrgan={onSelectOrgan}
-          onHoverOrgan={onHoverOrgan}
-          highlightedOrgans={highlightedOrgans}
-        />
+        <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
+          <CardioModel
+            showCardio={showCardio}
+            activeOrgan={activeOrgan}
+            hoveredOrgan={hoveredOrgan}
+            hoveredMeshName={hoveredMeshName}
+            setHoveredMeshName={setHoveredMeshName}
+            onSelectOrgan={onSelectOrgan}
+            onHoverOrgan={onHoverOrgan}
+            highlightedOrgans={highlightedOrgans}
+          />
+        </Suspense>
       </group>
       <group ref={heartGroupRef}>
-        <HeartModel
-          showHeart={showHeart}
-          showCardio={showCardio}
-          activeOrgan={activeOrgan}
-          hoveredOrgan={hoveredOrgan}
-          hoveredMeshName={hoveredMeshName}
-          setHoveredMeshName={setHoveredMeshName}
-          onSelectOrgan={onSelectOrgan}
-          onHoverOrgan={onHoverOrgan}
-          highlightedOrgans={highlightedOrgans}
-          heartbeatActive={heartbeatActive}
-          heartbeatBpm={heartbeatBpm}
-        />
+        <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
+          <HeartModel
+            showHeart={showHeart}
+            showCardio={showCardio}
+            activeOrgan={activeOrgan}
+            hoveredOrgan={hoveredOrgan}
+            hoveredMeshName={hoveredMeshName}
+            setHoveredMeshName={setHoveredMeshName}
+            onSelectOrgan={onSelectOrgan}
+            onHoverOrgan={onHoverOrgan}
+            highlightedOrgans={highlightedOrgans}
+            heartbeatActive={heartbeatActive}
+            heartbeatBpm={heartbeatBpm}
+          />
+        </Suspense>
       </group>
       <group ref={nervousGroupRef}>
-        <NervousModel
-          showNervous={showNervous}
-          activeOrgan={activeOrgan}
-          hoveredOrgan={hoveredOrgan}
-          hoveredMeshName={hoveredMeshName}
-          setHoveredMeshName={setHoveredMeshName}
-          onSelectOrgan={onSelectOrgan}
-          onHoverOrgan={onHoverOrgan}
-          highlightedOrgans={highlightedOrgans}
-        />
+        <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
+          <NervousModel
+            showNervous={showNervous}
+            activeOrgan={activeOrgan}
+            hoveredOrgan={hoveredOrgan}
+            hoveredMeshName={hoveredMeshName}
+            setHoveredMeshName={setHoveredMeshName}
+            onSelectOrgan={onSelectOrgan}
+            onHoverOrgan={onHoverOrgan}
+            highlightedOrgans={highlightedOrgans}
+          />
+        </Suspense>
       </group>
       <group ref={visceralGroupRef}>
-        <VisceralModel
-          showVisceral={showVisceral}
-          activeOrgan={activeOrgan}
-          hoveredOrgan={hoveredOrgan}
-          hoveredMeshName={hoveredMeshName}
-          setHoveredMeshName={setHoveredMeshName}
-          onSelectOrgan={onSelectOrgan}
-          onHoverOrgan={onHoverOrgan}
-          highlightedOrgans={highlightedOrgans}
-        />
+        <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
+          <VisceralModel
+            showVisceral={showVisceral}
+            activeOrgan={activeOrgan}
+            hoveredOrgan={hoveredOrgan}
+            hoveredMeshName={hoveredMeshName}
+            setHoveredMeshName={setHoveredMeshName}
+            onSelectOrgan={onSelectOrgan}
+            onHoverOrgan={onHoverOrgan}
+            highlightedOrgans={highlightedOrgans}
+          />
+        </Suspense>
       </group>
     </group>
   );

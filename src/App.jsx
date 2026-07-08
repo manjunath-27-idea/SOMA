@@ -3,6 +3,7 @@ import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, useProgress } from '@react-three/drei';
 import { Model } from './Model';
 import { CameraControls } from './CameraControls';
+import { ErrorBoundary } from './ErrorBoundary';
 import { anatomyData, systems } from './AnatomyData';
 import { skeletonAnatomyData } from './SkeletonAnatomyData';
 import { cardioAnatomyData } from './CardioAnatomyData';
@@ -1745,48 +1746,51 @@ ${data.clinical}
             </>
           )}
 
-          <Canvas
-            camera={{ position: [0, 0, isMobile ? 5.5 : 4.5], fov: 45, near: 0.1, far: 20 }}
-            style={{ background: '#ffffff' }}
-          >
-            <color attach="background" args={['#ffffff']} />
+          <ErrorBoundary>
+            <Canvas
+              camera={{ position: [0, 0, isMobile ? 5.5 : 4.5], fov: 45, near: 0.1, far: 20 }}
+              style={{ background: '#ffffff' }}
+            >
+              <color attach="background" args={['#ffffff']} />
 
-            {/* Elegant Studio Lighting */}
-            <ambientLight intensity={1.2} color="#ffffff" />
-            <CameraLight />
-            <directionalLight position={[-5, 5, -5]} intensity={0.4} color="#e2e8f0" />
-            <pointLight position={[0, -3, 2]} intensity={0.6} color="#ffffff" />
+              {/* Elegant Studio Lighting */}
+              <ambientLight intensity={1.2} color="#ffffff" />
+              <CameraLight />
+              <directionalLight position={[-5, 5, -5]} intensity={0.4} color="#e2e8f0" />
+              <pointLight position={[0, -3, 2]} intensity={0.6} color="#ffffff" />
 
-            <Model
-              activeOrgan={activeOrgan}
-              hoveredOrgan={hoveredOrgan}
-              onSelectOrgan={handleSelectOrgan}
-              onHoverOrgan={setHoveredOrgan}
-              highlightedOrgans={highlightedOrgans}
-              showBody={showBody}
-              showSkeleton={showSkeleton}
-              showCardio={showCardio}
-              showHeart={showHeart}
-              showNervous={showNervous}
-              showVisceral={showVisceral}
-              heartbeatActive={heartbeatActive}
-              heartbeatBpm={heartbeatBpm}
-              isExploded={isExploded}
-              isMobile={isMobile}
-              activeExplodedLayerIndex={activeExplodedLayerIndex}
-            />
+              <Model
+                activeOrgan={activeOrgan}
+                hoveredOrgan={hoveredOrgan}
+                onSelectOrgan={handleSelectOrgan}
+                onHoverOrgan={setHoveredOrgan}
+                highlightedOrgans={highlightedOrgans}
+                showBody={showBody}
+                showSkeleton={showSkeleton}
+                showCardio={showCardio}
+                showHeart={showHeart}
+                showNervous={showNervous}
+                showVisceral={showVisceral}
+                heartbeatActive={heartbeatActive}
+                heartbeatBpm={heartbeatBpm}
+                isExploded={isExploded}
+                isMobile={isMobile}
+                activeExplodedLayerIndex={activeExplodedLayerIndex}
+                isAppLoaded={!showLoader}
+              />
 
-            <CameraControls
-              activeOrgan={activeOrgan}
-              highlightedOrgans={highlightedOrgans}
-              zoomToWholeTour={tourActive && !manualFocus}
-              tourRegions={tourRegions}
-              showHeart={showHeart}
-              showCardio={showCardio}
-              showNervous={showNervous}
-            />
-            <OrbitControls makeDefault enableDamping dampingFactor={0.05} />
-          </Canvas>
+              <CameraControls
+                activeOrgan={activeOrgan}
+                highlightedOrgans={highlightedOrgans}
+                zoomToWholeTour={tourActive && !manualFocus}
+                tourRegions={tourRegions}
+                showHeart={showHeart}
+                showCardio={showCardio}
+                showNervous={showNervous}
+              />
+              <OrbitControls makeDefault enableDamping dampingFactor={0.05} />
+            </Canvas>
+          </ErrorBoundary>
 
           {/* Glassmorphic Tour Controls Overlay */}
           {tourActive && tourRegions.length > 0 && tourRegions[tourIndex] && (
