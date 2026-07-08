@@ -4,26 +4,12 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { cardioAnatomyData } from './CardioAnatomyData';
 
-// CDN Configuration for fast loading of large 3D models from GitHub repository via jsDelivr
-const GLB_CDN_URL = 'https://cdn.jsdelivr.net/gh/manjunath-27-idea/SOMA@main/public';
 const getGlbUrl = (path) => {
+  // Always load GLB assets relatively from the local server/origin to ensure reliability,
+  // speed, and support for large files across both development (localhost) and production (GitHub Pages).
+  // This bypasses third-party CDN size limits (jsDelivr 403s on >50MB files) and cache delay issues.
   const cleanPath = path.replace(/^\.\//, '');
-  
-  // Cardiovascular_system.glb is ~57MB, which exceeds jsDelivr's 50MB file size limit and results in a 403 error.
-  // Therefore, we must always load it locally/relatively across all environments.
-  if (cleanPath === 'Cardiovascular_system.glb') {
-    return `./${cleanPath}`;
-  }
-  
-  // If running locally, load assets directly from the local public folder to bypass CDN size limits (jsDelivr 403s on >50MB files)
-  if (typeof window !== 'undefined' && 
-      (window.location.hostname === 'localhost' || 
-       window.location.hostname === '127.0.0.1' || 
-       window.location.hostname.startsWith('192.168.') || 
-       window.location.hostname.startsWith('10.'))) {
-    return `./${cleanPath}`;
-  }
-  return `${GLB_CDN_URL}/${cleanPath}`;
+  return `./${cleanPath}`;
 };
 
 // Shared Helpers
