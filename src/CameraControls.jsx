@@ -76,6 +76,22 @@ export function CameraControls({ activeOrgan, highlightedOrgans = [], zoomToWhol
 
     // Traverse the scene to locate the target meshes
     let targetMeshes = [];
+    const getAnatomicalName = (object) => {
+      if (!object) return '';
+      let name = object.name || '';
+      let temp = object.parent;
+      while (temp && temp.name && temp.name !== 'Scene') {
+        const parentName = temp.name;
+        if (parentName.startsWith('Arm.') || parentName.startsWith('Leg.') || parentName.startsWith('Head.') || parentName.includes('.')) {
+          if (parentName.split('.').length > 1) {
+            name = parentName;
+            break;
+          }
+        }
+        temp = temp.parent;
+      }
+      return name;
+    };
     const normalizeMeshName = (name) => {
       if (!name) return '';
       return name.replace(/\.\d+$/, '').replace(/[\._][gjt](\b|[\._]|$)/i, '').trim().toLowerCase();
@@ -90,9 +106,10 @@ export function CameraControls({ activeOrgan, highlightedOrgans = [], zoomToWhol
     };
     scene.traverse((child) => {
       if (child.isMesh && child.visible) {
-        const cleanChild = normalizeMeshName(child.name);
+        const anatomicalName = getAnatomicalName(child);
+        const cleanChild = normalizeMeshName(anatomicalName);
         const cleanActive = normalizeMeshName(activeOrgan);
-        if (activeOrgan && (cleanChild === cleanActive || shareParent(child.name, activeOrgan))) {
+        if (activeOrgan && (cleanChild === cleanActive || shareParent(anatomicalName, activeOrgan))) {
           targetMeshes.push(child);
         } else if (!activeOrgan && highlightedOrgans && highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild)) {
           targetMeshes.push(child);

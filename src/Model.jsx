@@ -58,6 +58,23 @@ const getGlbUrl = (path) => {
 };
 
 // Shared Helpers
+const getAnatomicalName = (object) => {
+  if (!object) return '';
+  let name = object.name || '';
+  let temp = object.parent;
+  while (temp && temp.name && temp.name !== 'Scene') {
+    const parentName = temp.name;
+    if (parentName.startsWith('Arm.') || parentName.startsWith('Leg.') || parentName.startsWith('Head.') || parentName.includes('.')) {
+      if (parentName.split('.').length > 1) {
+        name = parentName;
+        break;
+      }
+    }
+    temp = temp.parent;
+  }
+  return name;
+};
+
 const normalizeMeshName = (name) => {
   if (!name) return '';
   return name.replace(/\.\d+$/, '').replace(/[\._][gjt](\b|[\._]|$)/i, '').trim().toLowerCase();
@@ -75,7 +92,7 @@ const shareParentRegion = (name1, name2) => {
 const handlePointerMove = (e, setHoveredMeshName, onHoverOrgan) => {
   e.stopPropagation();
   if (e.face && e.object && e.object.isMesh) {
-    const meshName = e.object.name;
+    const meshName = getAnatomicalName(e.object);
     setHoveredMeshName(meshName);
     if (onHoverOrgan) onHoverOrgan(meshName);
   }
@@ -90,7 +107,7 @@ const handlePointerOut = (e, setHoveredMeshName, onHoverOrgan) => {
 const handlePointerClick = (e, onSelectOrgan) => {
   e.stopPropagation();
   if (e.object && e.object.isMesh) {
-    const meshName = e.object.name;
+    const meshName = getAnatomicalName(e.object);
     if (onSelectOrgan) {
       onSelectOrgan(meshName);
     }
@@ -124,9 +141,10 @@ function SkeletonModel({ showSkeleton, activeOrgan, hoveredOrgan, hoveredMeshNam
     if (skeleton && skeleton.scene) {
       skeleton.scene.traverse((child) => {
         if (child.isMesh) {
-          const cleanChild = normalizeMeshName(child.name);
-          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const anatomicalName = getAnatomicalName(child);
+          const cleanChild = normalizeMeshName(anatomicalName);
+          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(anatomicalName, activeOrgan);
+          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
 
           if (isSelected) {
             child.material.color.set('#3b82f6');
@@ -215,9 +233,10 @@ function BodyModel({ showBody, activeOrgan, hoveredOrgan, hoveredMeshName, setHo
         }
 
         if (child.isMesh) {
-          const cleanChild = normalizeMeshName(child.name);
-          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const anatomicalName = getAnatomicalName(child);
+          const cleanChild = normalizeMeshName(anatomicalName);
+          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(anatomicalName, activeOrgan);
+          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`body_${child.name}`);
 
           if (isSelected) {
@@ -332,9 +351,10 @@ function CardioModel({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName, s
             return;
           }
 
-          const cleanChild = normalizeMeshName(child.name);
-          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const anatomicalName = getAnatomicalName(child);
+          const cleanChild = normalizeMeshName(anatomicalName);
+          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(anatomicalName, activeOrgan);
+          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`cardio_${child.name}`);
 
           if (isSelected) {
@@ -449,9 +469,10 @@ function NervousModel({ showNervous, activeOrgan, hoveredOrgan, hoveredMeshName,
     if (nervous && nervous.scene) {
       nervous.scene.traverse((child) => {
         if (child.isMesh) {
-          const cleanChild = normalizeMeshName(child.name);
-          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const anatomicalName = getAnatomicalName(child);
+          const cleanChild = normalizeMeshName(anatomicalName);
+          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(anatomicalName, activeOrgan);
+          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`nervous_${child.name}`);
 
           if (isSelected) {
@@ -547,9 +568,10 @@ function VisceralModel({ showVisceral, activeOrgan, hoveredOrgan, hoveredMeshNam
     if (visceral && visceral.scene) {
       visceral.scene.traverse((child) => {
         if (child.isMesh) {
-          const cleanChild = normalizeMeshName(child.name);
-          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const anatomicalName = getAnatomicalName(child);
+          const cleanChild = normalizeMeshName(anatomicalName);
+          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(anatomicalName, activeOrgan);
+          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`visceral_${child.name}`);
 
           if (isSelected) {
@@ -966,9 +988,10 @@ function HeartPrimitive({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName
     if (heart && heart.scene) {
       heart.scene.traverse((child) => {
         if (child.isMesh) {
-          const cleanChild = normalizeMeshName(child.name);
-          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const anatomicalName = getAnatomicalName(child);
+          const cleanChild = normalizeMeshName(anatomicalName);
+          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(anatomicalName, activeOrgan);
+          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`heart_${child.uuid}`);
 
           if (isSelected) {
