@@ -69,7 +69,13 @@ function App() {
     const saved = localStorage.getItem('soma_chat_sessions');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.map(s => ({
+            ...s,
+            messages: Array.isArray(s.messages) ? s.messages : []
+          }));
+        }
       } catch (err) {
         console.error("Failed to parse chat sessions:", err);
       }
@@ -91,7 +97,7 @@ function App() {
   const [currentSessionId, setCurrentSessionId] = useState('default');
   
   const currentSession = chatSessions.find(s => s.id === currentSessionId) || chatSessions[0];
-  const messages = currentSession ? currentSession.messages : [];
+  const messages = (currentSession && Array.isArray(currentSession.messages)) ? currentSession.messages : [];
   
   const updateMessages = (newMsgs) => {
     setChatSessions(prev => {
@@ -549,9 +555,16 @@ function App() {
     setShowSettings(false);
   };
 
+  // Helper to normalize organ IDs by stripping glTF/Blender technical suffixes
+  const getDatabaseKey = (name) => {
+    if (!name) return '';
+    return name.replace(/\.\d+$/, '').replace(/[\._][gjt](\b|[\._]|$)/i, '').trim();
+  };
+
   // Selects an organ and updates active states
   const handleSelectOrgan = (organId) => {
-    setActiveOrgan(organId);
+    const cleanId = getDatabaseKey(organId);
+    setActiveOrgan(cleanId);
     setHighlightedOrgans([]); // Clear any bulk highlights when focusing a single organ
     if (tourActive) {
       setTourPlaying(false);
@@ -559,7 +572,7 @@ function App() {
     }
 
     // If the organ exists in our database, add a clean informational note in the chat
-    const data = anatomyData[organId] || skeletonAnatomyData[organId] || cardioAnatomyData[organId] || heartAnatomyData[organId] || nervousAnatomyData[organId] || visceralAnatomyData[organId];
+    const data = anatomyData[cleanId] || skeletonAnatomyData[cleanId] || cardioAnatomyData[cleanId] || heartAnatomyData[cleanId] || nervousAnatomyData[cleanId] || visceralAnatomyData[cleanId];
     if (data) {
       setInput(`/${data.name}`);
       setMessages([
