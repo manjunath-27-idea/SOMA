@@ -352,7 +352,6 @@ function App() {
   const [showVisceral, setShowVisceral] = useState(false);
   const [heartbeatActive, setHeartbeatActive] = useState(false);
   const [heartbeatBpm, setHeartbeatBpm] = useState(72);
-  const [blenderTexts, setBlenderTexts] = useState(null);
 
   const activeExplodedLayers = [
     showBody && { id: 'body', name: 'Body Mesh' },
@@ -407,12 +406,7 @@ function App() {
     }
   }, [active, progress]);
 
-  useEffect(() => {
-    fetch('./blender_texts.json')
-      .then(res => res.json())
-      .then(data => setBlenderTexts(data))
-      .catch(err => console.error('Failed to load Blender texts:', err));
-  }, []);
+
 
   const [tourActive, setTourActive] = useState(false);
   const [tourRegions, setTourRegions] = useState([]);
@@ -890,22 +884,7 @@ function App() {
       setActiveOrgan(bestMatchKey);
       setHighlightedOrgans([bestMatchKey]); // Highlight the organ
 
-      // Look up detailed Blender description
-      let detailedNotes = '';
-      const parts = bestMatchKey.split('.');
-      if (parts.length >= 2) {
-        const regionName = parts[1];
-        if (blenderTexts) {
-          let text = blenderTexts[regionName];
-          if (!text) {
-            const key = Object.keys(blenderTexts).find(k => k.toLowerCase() === regionName.toLowerCase());
-            if (key) text = blenderTexts[key];
-          }
-          if (text) {
-            detailedNotes = text.trim();
-          }
-        }
-      }
+
 
       let responseText = '';
       if (isClinical) {
@@ -945,11 +924,7 @@ ${data.clinical}
 `;
       }
 
-      if (detailedNotes) {
-        // Strip duplicate header titles from Blender notes if they are parenthesized
-        const cleanedNotes = detailedNotes.replace(/^\([^)]+\)\s*/gi, '');
-        responseText += `\n\n**Detailed Structure & Anatomy (from Blender):**\n${cleanedNotes}`;
-      }
+
 
       responseText += `\n\n*Note: Running in offline lookup mode. Configure a Gemini API key in settings for interactive tutoring.*`;
 
@@ -1094,31 +1069,7 @@ ${data.clinical}
     }
   ) : null;
 
-  // Extract region/bone name and match it with Blender text descriptions
-  const getDetailedDesc = () => {
-    if (!activeOrgan) return null;
-    if (!blenderTexts) return null;
-    let regionName = activeOrgan;
 
-    // 1. strip suffixes like .l or .r first
-    regionName = regionName.replace(/[\._][lr](?=\b|[\._]|$)/i, '');
-    // 2. strip trailing numbers
-    regionName = regionName.replace(/[\._\s]?\d+[\._\s\d]*$/, '');
-
-    // 3. Then split by dot (category prefix)
-    const parts = regionName.split('.');
-    if (parts.length >= 2) {
-      regionName = parts[1];
-    }
-
-    let text = blenderTexts[regionName];
-    if (!text) {
-      const key = Object.keys(blenderTexts).find(k => k.toLowerCase() === regionName.toLowerCase());
-      if (key) text = blenderTexts[key];
-    }
-    return text;
-  };
-  const detailedDesc = getDetailedDesc();
 
   const renderLineWithClickableSlashCommands = (line, idx, isListItem = false) => {
     const regex = /(\/[a-zA-Z0-9.()_-]+(?:\s[a-zA-Z0-9.()_-]+)*)/g;
