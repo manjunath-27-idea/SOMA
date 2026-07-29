@@ -77,16 +77,29 @@ const getAnatomicalName = (object) => {
 
 const normalizeMeshName = (name) => {
   if (!name) return '';
-  return name.replace(/\.\d+$/, '').replace(/[\._][gjt](\b|[\._]|$)/i, '').trim().toLowerCase();
+  let clean = name.toLowerCase().trim();
+  
+  // Strip trailing .g, .j, .t helper suffixes
+  clean = clean.replace(/[._][gjt](\b|[._]|$)/i, '');
+  
+  // 1. Strip system prefix at the start
+  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+  
+  // 2. Strip side suffixes like l/r separated by dot, space, underscore, or attached directly
+  clean = clean.replace(/[._\s][lr](\b|[._\s]|$)/i, '');
+  clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon)[lr]$/i, '$1');
+  
+  // 3. Strip trailing numerical suffixes like .001, _2
+  clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
+  clean = clean.replace(/(\D)\d+$/, '$1');
+  
+  // Replace underscores and dots with spaces and trim
+  return clean.replace(/[._]/g, ' ').trim();
 };
 
 const shareParentRegion = (name1, name2) => {
   if (!name1 || !name2) return false;
-  const clean1 = normalizeMeshName(name1);
-  const clean2 = normalizeMeshName(name2);
-  const base1 = clean1.split('.')[0];
-  const base2 = clean2.split('.')[0];
-  return base1 === base2;
+  return normalizeMeshName(name1) === normalizeMeshName(name2);
 };
 
 const handlePointerMove = (e, setHoveredMeshName, onHoverOrgan) => {
@@ -301,10 +314,21 @@ function BodyModel({ showBody, activeOrgan, hoveredOrgan, hoveredMeshName, setHo
 }
 
 // 3. Cardiovascular Model (Lazy-loaded)
-function CardioModel({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
+function CardioModel({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans, enableFlowlines = false }) {
   if (!showCardio) return null;
   const cardio = useGLTF(getGlbUrl('./Cardiovascular_system.glb'));
   const originalMaterialsRef = useRef(new Map());
+
+  const uniformsRef = useRef({
+    uTime: { value: 0 },
+    uEnableFlow: { value: 0.0 },
+    uFlowColor: { value: new THREE.Color('#93c5fd') } // Sleek cyan-blue pulse
+  });
+
+  useFrame((state) => {
+    uniformsRef.current.uTime.value = state.clock.getElapsedTime();
+    uniformsRef.current.uEnableFlow.value = enableFlowlines ? 1.0 : 0.0;
+  });
 
   useEffect(() => {
     if (cardio && cardio.scene) {
@@ -321,6 +345,42 @@ function CardioModel({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName, s
             const originalMat = child.material;
             const clonedMat = originalMat.clone();
             clonedMat.side = THREE.FrontSide;
+
+            // Inject shader code to create glowing flowlines on top of PBR rendering
+            clonedMat.onBeforeCompile = (shader) => {
+              shader.uniforms.uTime = uniformsRef.current.uTime;
+              shader.uniforms.uEnableFlow = uniformsRef.current.uEnableFlow;
+              shader.uniforms.uFlowColor = uniformsRef.current.uFlowColor;
+
+              shader.vertexShader = shader.vertexShader.replace(
+                '#include <common>',
+                `#include <common>
+                 varying vec3 vLocalPosition;`
+              );
+              shader.vertexShader = shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                 vLocalPosition = position;`
+              );
+
+              shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <common>',
+                `#include <common>
+                 varying vec3 vLocalPosition;
+                 uniform float uTime;
+                 uniform float uEnableFlow;
+                 uniform vec3 uFlowColor;`
+              );
+              shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <dithering_fragment>',
+                `#include <dithering_fragment>
+                 if (uEnableFlow > 0.5) {
+                   float wave = sin(vLocalPosition.y * 15.0 - uTime * 4.0) * 0.5 + 0.5;
+                   float pulse = pow(wave, 12.0);
+                   gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlowColor, pulse * 0.9);
+                 }`
+              );
+            };
 
             originalMaterialsRef.current.set(cacheKey, {
               color: clonedMat.color.clone(),
@@ -412,10 +472,21 @@ function CardioModel({ showCardio, activeOrgan, hoveredOrgan, hoveredMeshName, s
 }
 
 // 4. Nervous Model (Lazy-loaded)
-function NervousModel({ showNervous, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
+function NervousModel({ showNervous, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans, enableFlowlines = false }) {
   if (!showNervous) return null;
   const nervous = useGLTF(getGlbUrl('./Nervous_system.glb?v=3'));
   const originalMaterialsRef = useRef(new Map());
+
+  const uniformsRef = useRef({
+    uTime: { value: 0 },
+    uEnableFlow: { value: 0.0 },
+    uFlowColor: { value: new THREE.Color('#fbbf24') } // Electric amber/yellow pulse
+  });
+
+  useFrame((state) => {
+    uniformsRef.current.uTime.value = state.clock.getElapsedTime();
+    uniformsRef.current.uEnableFlow.value = enableFlowlines ? 1.0 : 0.0;
+  });
 
   useEffect(() => {
     if (nervous && nervous.scene) {
@@ -445,6 +516,42 @@ function NervousModel({ showNervous, activeOrgan, hoveredOrgan, hoveredMeshName,
               clonedMat.transparent = true;
               clonedMat.opacity = 0.4;
             }
+
+            // Inject shader code to create glowing flowlines on top of PBR rendering
+            clonedMat.onBeforeCompile = (shader) => {
+              shader.uniforms.uTime = uniformsRef.current.uTime;
+              shader.uniforms.uEnableFlow = uniformsRef.current.uEnableFlow;
+              shader.uniforms.uFlowColor = uniformsRef.current.uFlowColor;
+
+              shader.vertexShader = shader.vertexShader.replace(
+                '#include <common>',
+                `#include <common>
+                 varying vec3 vLocalPosition;`
+              );
+              shader.vertexShader = shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                 vLocalPosition = position;`
+              );
+
+              shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <common>',
+                `#include <common>
+                 varying vec3 vLocalPosition;
+                 uniform float uTime;
+                 uniform float uEnableFlow;
+                 uniform vec3 uFlowColor;`
+              );
+              shader.fragmentShader = shader.fragmentShader.replace(
+                '#include <dithering_fragment>',
+                `#include <dithering_fragment>
+                 if (uEnableFlow > 0.5) {
+                   float wave = sin(vLocalPosition.y * 12.0 - uTime * 3.5) * 0.5 + 0.5;
+                   float pulse = pow(wave, 12.0);
+                   gl_FragColor.rgb = mix(gl_FragColor.rgb, uFlowColor, pulse * 0.95);
+                 }`
+              );
+            };
 
             originalMaterialsRef.current.set(cacheKey, {
               color: clonedMat.color.clone(),
@@ -530,9 +637,10 @@ function NervousModel({ showNervous, activeOrgan, hoveredOrgan, hoveredMeshName,
 }
 
 // 5. Visceral Model (Lazy-loaded)
+// 5. Visceral Model (Lazy-loaded)
 function VisceralModel({ showVisceral, activeOrgan, hoveredOrgan, hoveredMeshName, setHoveredMeshName, onSelectOrgan, onHoverOrgan, highlightedOrgans }) {
   if (!showVisceral) return null;
-  const visceral = useGLTF(getGlbUrl('./Visceral_systems.glb'));
+  const visceral = useGLTF(getGlbUrl('./Visceral_systems.glb?v=6'));
   const originalMaterialsRef = useRef(new Map());
 
   useEffect(() => {
@@ -542,22 +650,49 @@ function VisceralModel({ showVisceral, activeOrgan, hoveredOrgan, hoveredMeshNam
           const cacheKey = `visceral_${child.name}`;
           if (!originalMaterialsRef.current.has(cacheKey)) {
             const originalMat = child.material;
-            const clonedMat = originalMat.clone();
-            clonedMat.side = THREE.FrontSide;
+            
+            if (Array.isArray(originalMat)) {
+              const clonedMats = originalMat.map(m => {
+                const cloned = m.clone();
+                cloned.side = THREE.FrontSide;
+                return cloned;
+              });
+              
+              originalMaterialsRef.current.set(cacheKey, {
+                isArray: true,
+                materials: clonedMats.map(clonedMat => ({
+                  color: clonedMat.color.clone(),
+                  map: clonedMat.map || null,
+                  normalMap: clonedMat.normalMap || null,
+                  bumpMap: clonedMat.bumpMap || null,
+                  roughnessMap: clonedMat.roughnessMap || null,
+                  metalnessMap: clonedMat.metalnessMap || null,
+                  roughness: clonedMat.roughness ?? 0.7,
+                  metalness: clonedMat.metalness ?? 0.1,
+                  opacity: clonedMat.opacity ?? 1.0,
+                  transparent: clonedMat.transparent ?? false
+                }))
+              });
+              child.material = clonedMats;
+            } else {
+              const clonedMat = originalMat.clone();
+              clonedMat.side = THREE.FrontSide;
 
-            originalMaterialsRef.current.set(cacheKey, {
-              color: clonedMat.color.clone(),
-              map: originalMat.map || null,
-              normalMap: originalMat.normalMap || null,
-              bumpMap: originalMat.bumpMap || null,
-              roughnessMap: originalMat.roughnessMap || null,
-              metalnessMap: originalMat.metalnessMap || null,
-              roughness: clonedMat.roughness ?? 0.7,
-              metalness: clonedMat.metalness ?? 0.1,
-              opacity: clonedMat.opacity ?? 1.0,
-              transparent: clonedMat.transparent ?? false
-            });
-            child.material = clonedMat;
+              originalMaterialsRef.current.set(cacheKey, {
+                isArray: false,
+                color: clonedMat.color.clone(),
+                map: originalMat.map || null,
+                normalMap: originalMat.normalMap || null,
+                bumpMap: originalMat.bumpMap || null,
+                roughnessMap: originalMat.roughnessMap || null,
+                metalnessMap: originalMat.metalnessMap || null,
+                roughness: clonedMat.roughness ?? 0.7,
+                metalness: clonedMat.metalness ?? 0.1,
+                opacity: clonedMat.opacity ?? 1.0,
+                transparent: clonedMat.transparent ?? false
+              });
+              child.material = clonedMat;
+            }
           }
         }
       });
@@ -574,44 +709,55 @@ function VisceralModel({ showVisceral, activeOrgan, hoveredOrgan, hoveredMeshNam
           const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`visceral_${child.name}`);
 
-          if (isSelected) {
-            child.material.color.set('#3b82f6');
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
-            child.material.opacity = 1.0;
-            child.material.transparent = false;
-            if ('roughness' in child.material) child.material.roughness = 0.4;
-            if ('metalness' in child.material) child.material.metalness = 0.2;
-            child.material.needsUpdate = true;
-          } else if (isHovered) {
-            child.material.color.set('#cbd5e1');
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
-            child.material.opacity = 0.95;
-            child.material.transparent = true;
-            if ('roughness' in child.material) child.material.roughness = 0.6;
-            if ('metalness' in child.material) child.material.metalness = 0.1;
-            child.material.needsUpdate = true;
-          } else {
-            if (orig) {
-              child.material.color.copy(orig.color);
-              child.material.map = orig.map;
-              child.material.normalMap = orig.normalMap;
-              child.material.bumpMap = orig.bumpMap;
-              child.material.roughnessMap = orig.roughnessMap;
-              child.material.metalnessMap = orig.metalnessMap;
-              child.material.opacity = orig.opacity;
-              child.material.transparent = orig.transparent;
-              if ('roughness' in child.material) child.material.roughness = orig.roughness;
-              if ('metalness' in child.material) child.material.metalness = orig.metalness;
-              child.material.needsUpdate = true;
+          const applyStyle = (mat, origMatInfo) => {
+            if (isSelected) {
+              mat.color.set('#3b82f6');
+              mat.map = null;
+              mat.normalMap = null;
+              mat.bumpMap = null;
+              mat.roughnessMap = null;
+              mat.metalnessMap = null;
+              mat.opacity = 1.0;
+              mat.transparent = false;
+              if ('roughness' in mat) mat.roughness = 0.4;
+              if ('metalness' in mat) mat.metalness = 0.2;
+              mat.needsUpdate = true;
+            } else if (isHovered) {
+              mat.color.set('#cbd5e1');
+              mat.map = null;
+              mat.normalMap = null;
+              mat.bumpMap = null;
+              mat.roughnessMap = null;
+              mat.metalnessMap = null;
+              mat.opacity = 0.95;
+              mat.transparent = true;
+              if ('roughness' in mat) mat.roughness = 0.6;
+              if ('metalness' in mat) mat.metalness = 0.1;
+              mat.needsUpdate = true;
+            } else {
+              if (origMatInfo) {
+                mat.color.copy(origMatInfo.color);
+                mat.map = origMatInfo.map;
+                mat.normalMap = origMatInfo.normalMap;
+                mat.bumpMap = origMatInfo.bumpMap;
+                mat.roughnessMap = origMatInfo.roughnessMap;
+                mat.metalnessMap = origMatInfo.metalnessMap;
+                mat.opacity = origMatInfo.opacity;
+                mat.transparent = origMatInfo.transparent;
+                if ('roughness' in mat) mat.roughness = origMatInfo.roughness;
+                if ('metalness' in mat) mat.metalness = origMatInfo.metalness;
+                mat.needsUpdate = true;
+              }
             }
+          };
+
+          if (Array.isArray(child.material)) {
+            child.material.forEach((mat, idx) => {
+              const origMatInfo = orig && orig.isArray ? orig.materials[idx] : null;
+              applyStyle(mat, origMatInfo);
+            });
+          } else {
+            applyStyle(child.material, orig);
           }
         }
       });
@@ -1059,7 +1205,7 @@ function HeartModel({ showHeart, ...props }) {
 }
 
 // 7. Main Model Renderer (Manages shared rotation, scales, position, and renders sub-models on-demand)
-export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = false, showCardio = false, showHeart = false, showNervous = false, showVisceral = false, heartbeatActive = false, heartbeatBpm = 72, isExploded = false, isMobile = false, activeExplodedLayerIndex = 0, isAppLoaded = false }) {
+export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = false, showCardio = false, showHeart = false, showNervous = false, showVisceral = false, heartbeatActive = false, heartbeatBpm = 72, isExploded = false, isMobile = false, activeExplodedLayerIndex = 0, isAppLoaded = false, enableFlowlines = false }) {
   const [hoveredMeshName, setHoveredMeshName] = useState(null);
   const modelRef = useRef();
   const bodyGroupRef = useRef();
@@ -1069,6 +1215,44 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
   const nervousGroupRef = useRef();
   const visceralGroupRef = useRef();
 
+  const getIsLayerActive = (layerId) => {
+    if (!isMobile || !isExploded) return true;
+    
+    let currentLevel = 0;
+    let myLevel = -1;
+    
+    if (showBody) {
+      if (layerId === 'body') myLevel = currentLevel;
+      currentLevel++;
+    }
+    if (showSkeleton) {
+      if (layerId === 'skeleton') myLevel = currentLevel;
+      currentLevel++;
+    }
+    let hasCardioOrHeart = false;
+    if (showCardio) {
+      if (layerId === 'cardio') myLevel = currentLevel;
+      hasCardioOrHeart = true;
+    }
+    if (showHeart) {
+      if (layerId === 'heart') myLevel = currentLevel;
+      hasCardioOrHeart = true;
+    }
+    if (hasCardioOrHeart) {
+      currentLevel++;
+    }
+    if (showNervous) {
+      if (layerId === 'nervous') myLevel = currentLevel;
+      currentLevel++;
+    }
+    if (showVisceral) {
+      if (layerId === 'visceral') myLevel = currentLevel;
+      currentLevel++;
+    }
+    
+    return myLevel === activeExplodedLayerIndex;
+  };
+
   // Background preloading of heavy 3D assets to make toggling them lag-free
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -1076,7 +1260,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
       useGLTF.preload(getGlbUrl('./Cardiovascular_system.glb'));
       useGLTF.preload(getGlbUrl('./Heart.glb'));
       useGLTF.preload(getGlbUrl('./Nervous_system.glb?v=3'));
-      useGLTF.preload(getGlbUrl('./Visceral_systems.glb'));
+      useGLTF.preload(getGlbUrl('./Visceral_systems.glb?v=6'));
       useGLTF.preload(getGlbUrl('./human_model.glb'));
     }, 2000);
     return () => clearTimeout(timer);
@@ -1169,7 +1353,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
 
   return (
     <group ref={modelRef} scale={1.4} position={[0, -1.2, 0]}>
-      <group ref={bodyGroupRef}>
+      <group ref={bodyGroupRef} visible={getIsLayerActive('body')}>
         <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
           <BodyModel
             showBody={showBody}
@@ -1183,7 +1367,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           />
         </Suspense>
       </group>
-      <group ref={skeletonGroupRef}>
+      <group ref={skeletonGroupRef} visible={getIsLayerActive('skeleton')}>
         <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
           <SkeletonModel
             showSkeleton={showSkeleton}
@@ -1197,7 +1381,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           />
         </Suspense>
       </group>
-      <group ref={cardioGroupRef}>
+      <group ref={cardioGroupRef} visible={getIsLayerActive('cardio')}>
         <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
           <CardioModel
             showCardio={showCardio}
@@ -1208,10 +1392,11 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             onSelectOrgan={onSelectOrgan}
             onHoverOrgan={onHoverOrgan}
             highlightedOrgans={highlightedOrgans}
+            enableFlowlines={enableFlowlines}
           />
         </Suspense>
       </group>
-      <group ref={heartGroupRef}>
+      <group ref={heartGroupRef} visible={getIsLayerActive('heart')}>
         <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
           <HeartModel
             showHeart={showHeart}
@@ -1228,7 +1413,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           />
         </Suspense>
       </group>
-      <group ref={nervousGroupRef}>
+      <group ref={nervousGroupRef} visible={getIsLayerActive('nervous')}>
         <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
           <NervousModel
             showNervous={showNervous}
@@ -1239,10 +1424,11 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             onSelectOrgan={onSelectOrgan}
             onHoverOrgan={onHoverOrgan}
             highlightedOrgans={highlightedOrgans}
+            enableFlowlines={enableFlowlines}
           />
         </Suspense>
       </group>
-      <group ref={visceralGroupRef}>
+      <group ref={visceralGroupRef} visible={getIsLayerActive('visceral')}>
         <Suspense fallback={<ModelSpinner isAppLoaded={isAppLoaded} />}>
           <VisceralModel
             showVisceral={showVisceral}

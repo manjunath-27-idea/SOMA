@@ -1,8 +1,20 @@
-import React, { useEffect, useRef } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
-export function CameraControls({ activeOrgan, highlightedOrgans = [], zoomToWholeTour = false, tourRegions = [], showHeart = false, showCardio = false }) {
+export function CameraControls({ 
+  activeOrgan, 
+  highlightedOrgans = [], 
+  zoomToWholeTour = false, 
+  tourRegions = [], 
+  showHeart = false, 
+  showCardio = false, 
+  showNervous = false,
+  showSkeleton = false,
+  showVisceral = false,
+  showBody = true,
+  isExploded = false 
+}) {
   const { camera, scene, controls } = useThree();
   
   // Track target positions for interpolation
@@ -12,16 +24,15 @@ export function CameraControls({ activeOrgan, highlightedOrgans = [], zoomToWhol
   // Count remaining transition frames
   const framesRemaining = useRef(0);
 
-  useEffect(() => {
-    // Start/restart the transition animation (60 frames, approx. 1 second at 60fps)
-    framesRemaining.current = 60;
+  // Flag to schedule checking scene graph for lazy-loaded / mounting meshes
+  const needsTargetSearch = useRef(false);
 
+  const updateCameraTargets = useCallback(() => {
     if (zoomToWholeTour && tourRegions.length > 0) {
-      // Zoom out to show all regions in the tour combined (e.g. the entire arm/head system)
       let targetMeshes = [];
       const allKeys = tourRegions.flatMap(r => r.keys);
       scene.traverse((child) => {
-        if (child.isMesh && child.visible && allKeys.includes(child.name)) {
+        if (child.isMesh && allKeys.includes(child.name)) {
           targetMeshes.push(child);
         }
       });
@@ -43,35 +54,24 @@ export function CameraControls({ activeOrgan, highlightedOrgans = [], zoomToWhol
         const size = new THREE.Vector3();
         combinedBox.getSize(size);
         
-        // Determine camera distance based on box size
         const maxDim = Math.max(size.x, size.y, size.z);
         const fovRad = camera.fov * (Math.PI / 180);
         let distance = Math.abs(maxDim / Math.sin(fovRad / 2));
 
-        // Center on vertical axis
         targetLookAt.current.set(0, center.y, 0);
         distance = Math.max(distance * 1.2, 1.2);
         targetPos.current.set(0, center.y + 0.1, distance);
-      }
-      return;
-    }
-
-    const isHeartModelMesh = (child) => {
-      let temp = child;
-      while (temp) {
-        if (temp.name === 'heart-group') return true;
-        temp = temp.parent;
+        return true;
       }
       return false;
-    };
+    }
 
     if (!activeOrgan && (!highlightedOrgans || highlightedOrgans.length === 0)) {
       // Default camera state: Reset back to viewing the entire body
-      // On mobile, zoom out slightly (z = 5.5) to prevent vertical clipping on narrow screens
       const defaultZ = (typeof window !== 'undefined' && window.innerWidth < 768) ? 5.5 : 4.5;
       targetPos.current.set(0, 0, defaultZ);
       targetLookAt.current.set(0, -0.2, 0);
-      return;
+      return true;
     }
 
     // Traverse the scene to locate the target meshes
@@ -94,18 +94,32 @@ export function CameraControls({ activeOrgan, highlightedOrgans = [], zoomToWhol
     };
     const normalizeMeshName = (name) => {
       if (!name) return '';
-      return name.replace(/\.\d+$/, '').replace(/[\._][gjt](\b|[\._]|$)/i, '').trim().toLowerCase();
+      let clean = name.toLowerCase().trim();
+      
+      // Strip trailing .g, .j, .t helper suffixes
+      clean = clean.replace(/[._][gjt](\b|[._]|$)/i, '');
+      
+      // 1. Strip system prefix at the start
+      clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+      
+      // 2. Strip side suffixes like l/r separated by dot, space, underscore, or attached directly
+      clean = clean.replace(/[._\s][lr](\b|[._\s]|$)/i, '');
+      clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon)[lr]$/i, '$1');
+      
+      // 3. Strip trailing numerical suffixes like .001, _2
+      clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
+      clean = clean.replace(/(\D)\d+$/, '$1');
+      
+      // Replace underscores and dots with spaces and trim
+      return clean.replace(/[._]/g, ' ').trim();
     };
     const shareParent = (name1, name2) => {
       if (!name1 || !name2) return false;
-      const clean1 = normalizeMeshName(name1);
-      const clean2 = normalizeMeshName(name2);
-      const base1 = clean1.split('.')[0];
-      const base2 = clean2.split('.')[0];
-      return base1 === base2;
+      return normalizeMeshName(name1) === normalizeMeshName(name2);
     };
+
     scene.traverse((child) => {
-      if (child.isMesh && child.visible) {
+      if (child.isMesh) { // Search meshes even if not currently visible to handle pending mounts
         const anatomicalName = getAnatomicalName(child);
         const cleanChild = normalizeMeshName(anatomicalName);
         const cleanActive = normalizeMeshName(activeOrgan);
@@ -169,21 +183,30 @@ export function CameraControls({ activeOrgan, highlightedOrgans = [], zoomToWhol
 
       if (activeOrgan) {
         // Single organ zoom
-        targetLookAt.current.copy(center);
-        const isHeart = isHeartMesh(activeOrgan);
-        const multiplier = isHeart ? 0.75 : 1.5;
-        distance = Math.max(distance * multiplier, isHeart ? 0.35 : 0.6);
-        
-        // Determine the direction vector from the body center axis to the mesh center in the horizontal X-Z plane
-        const dir = new THREE.Vector3(0, 0, 1);
-        const horizontalDist = Math.sqrt(center.x * center.x + center.z * center.z);
-        if (horizontalDist > 0.05) {
-          dir.set(center.x, 0, center.z).normalize();
-        }
+        if (isExploded) {
+          // In exploded view, keep camera centered horizontally to avoid shifting models on X-axis
+          targetLookAt.current.set(0, center.y, 0);
+          const isHeart = isHeartMesh(activeOrgan);
+          const multiplier = isHeart ? 0.75 : 1.4;
+          distance = Math.max(distance * multiplier, isHeart ? 0.35 : 0.6);
+          targetPos.current.set(0, center.y + 0.1, distance * 1.15);
+        } else {
+          targetLookAt.current.copy(center);
+          const isHeart = isHeartMesh(activeOrgan);
+          const multiplier = isHeart ? 0.75 : 1.5;
+          distance = Math.max(distance * multiplier, isHeart ? 0.35 : 0.6);
+          
+          // Determine the direction vector from the body center axis to the mesh center in the horizontal X-Z plane
+          const dir = new THREE.Vector3(0, 0, 1);
+          const horizontalDist = Math.sqrt(center.x * center.x + center.z * center.z);
+          if (horizontalDist > 0.05) {
+            dir.set(center.x, 0, center.z).normalize();
+          }
 
-        // Position the camera along the direction vector from the mesh center
-        targetPos.current.copy(center).addScaledVector(dir, distance);
-        targetPos.current.y += maxDim * 0.2;
+          // Position the camera along the direction vector from the mesh center
+          targetPos.current.copy(center).addScaledVector(dir, distance);
+          targetPos.current.y += maxDim * 0.2;
+        }
       } else {
         // Multiple organs (system) zoom
         const isHeartSystem = highlightedOrgans.length > 0 && highlightedOrgans.every(name => isHeartMesh(name));
@@ -200,10 +223,48 @@ export function CameraControls({ activeOrgan, highlightedOrgans = [], zoomToWhol
           targetPos.current.set(0, center.y + 0.1, distance);
         }
       }
+      return true;
     }
-  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, showHeart, showCardio]);
+    return false;
+  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, isExploded]);
+
+  useEffect(() => {
+    // Attempt camera focus calculation immediately
+    const found = updateCameraTargets();
+    if (found) {
+      framesRemaining.current = 60;
+      needsTargetSearch.current = false;
+    } else {
+      // Mesh might not be mounted in the scene graph yet due to system layer toggling
+      needsTargetSearch.current = true;
+    }
+  }, [
+    activeOrgan, 
+    highlightedOrgans, 
+    zoomToWholeTour, 
+    tourRegions, 
+    scene, 
+    camera, 
+    showHeart, 
+    showCardio, 
+    showNervous,
+    showSkeleton,
+    showVisceral,
+    showBody,
+    isExploded,
+    updateCameraTargets
+  ]);
 
   useFrame(() => {
+    // Retrying search dynamically inside the render loop until meshes are loaded & matched
+    if (needsTargetSearch.current) {
+      const found = updateCameraTargets();
+      if (found) {
+        framesRemaining.current = 60;
+        needsTargetSearch.current = false;
+      }
+    }
+
     // Only lerp the camera position and target during the transition window
     if (framesRemaining.current > 0) {
       // Smoothly interpolate the camera position (lerp)

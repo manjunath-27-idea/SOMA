@@ -1,6 +1,7 @@
 /**
  * Service to interact with the Google Gemini API directly from the client side.
  */
+import { create, insert, search } from '@orama/orama';
 
 // Helper to sanitize and extract highlight tags from the AI text response
 export function parseAiResponse(text) {
@@ -13,8 +14,8 @@ export function parseAiResponse(text) {
     activeHighlight = match[1].trim();
   }
   
-  // Clean the text by removing all highlight tags from the user-facing message
-  const cleanedText = text.replace(/\[Highlight:\s*[a-zA-Z0-9.\s()_-]+\]/gi, '').trim();
+  // Convert [Highlight: NodeName] to [HighlightNode:NodeName] in the text instead of removing it
+  const cleanedText = text.replace(/\[Highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi, '[HighlightNode:$1]').trim();
   
   return {
     text: cleanedText,
@@ -23,6 +24,8 @@ export function parseAiResponse(text) {
 }
 
 let fileIndexCache = null;
+let oramaDb = null;
+let isOramaInitializing = false;
 
 async function loadFileIndex() {
   if (fileIndexCache) return fileIndexCache;
@@ -38,17 +41,79 @@ async function loadFileIndex() {
   return null;
 }
 
+async function initOrama(index) {
+  if (oramaDb) return oramaDb;
+  if (isOramaInitializing) {
+    while (!oramaDb) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return oramaDb;
+  }
+  isOramaInitializing = true;
+  try {
+    const db = await create({
+      schema: {
+        key: 'string',
+        path: 'string',
+        displayName: 'string'
+      }
+    });
+
+    const entries = Object.entries(index).map(([key, path]) => ({
+      key,
+      path,
+      displayName: key.replace(/_/g, ' ')
+    }));
+
+    for (const entry of entries) {
+      await insert(db, entry);
+    }
+
+    oramaDb = db;
+    console.log(`SOMA: Orama search engine initialized with ${entries.length} terms.`);
+    return oramaDb;
+  } catch (err) {
+    console.error("SOMA: Failed to initialize Orama database:", err);
+    isOramaInitializing = false;
+    return null;
+  }
+}
+
+// Simple TF-IDF / keyword density score for context paragraph sharding
+function scoreParagraph(pText, query) {
+  if (!query) return 0;
+  // Clean query and tokenize into search terms
+  const terms = query.toLowerCase()
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(t => t.length > 2); // Only match terms with length > 2
+
+  let score = 0;
+  const pLower = pText.toLowerCase();
+  for (const term of terms) {
+    if (pLower.includes(term)) {
+      score += 10; // term existence bonus
+      const regex = new RegExp(term.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g');
+      const matches = pLower.match(regex);
+      if (matches) {
+        score += matches.length * 2; // term frequency bonus
+      }
+    }
+  }
+  return score;
+}
+
 async function retrieveAnatomicalContext(userText, selectedNodeName) {
   const index = await loadFileIndex();
   if (!index) return '';
 
+  const db = await initOrama(index);
   const matchedPaths = new Set();
   const matchedNames = [];
 
-  // Helper to normalize strings for comparison
   const normalize = (str) => str.toLowerCase().replace(/[\s_()+-]+/g, '_');
 
-  // 1. Match selected node
+  // 1. Match selected node (exact lookup)
   if (selectedNodeName) {
     const parts = selectedNodeName.split('.');
     if (parts.length >= 2) {
@@ -61,38 +126,79 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
     }
   }
 
-  // 2. Scan user prompt text for anatomical key matches
-  const normalizedText = normalize(userText);
-  
-  // Sort keys by length descending to match longest phrases first (e.g. "abdominal aorta" before "abdomen")
-  const keysSorted = Object.keys(index).sort((a, b) => b.length - a.length);
-  
-  // Limit max retrieved documents to 3 to keep prompt size small and focus context
-  let docsCount = matchedPaths.size;
-  for (const key of keysSorted) {
-    if (docsCount >= 3) break;
-    if (normalizedText.includes(key)) {
-      const path = index[key];
-      if (!matchedPaths.has(path)) {
-        matchedPaths.add(path);
-        matchedNames.push(key.replace(/_/g, ' '));
-        docsCount++;
+  // 2. Scan and match user query terms using Orama Search
+  if (db && userText && userText.trim().length > 0) {
+    try {
+      const searchResults = await search(db, {
+        term: userText,
+        properties: ['key', 'displayName'],
+        limit: 5,
+        tolerance: 1 // Match queries with up to 1 typo
+      });
+
+      if (searchResults && searchResults.hits) {
+        for (const hit of searchResults.hits) {
+          const doc = hit.document;
+          if (doc && doc.path && !matchedPaths.has(doc.path)) {
+            matchedPaths.add(doc.path);
+            matchedNames.push(doc.displayName);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("SOMA: Orama search failed, falling back to basic matching:", err);
+      // Fallback to basic string containment
+      const normalizedText = normalize(userText);
+      const keysSorted = Object.keys(index).sort((a, b) => b.length - a.length);
+      let docsCount = matchedPaths.size;
+      for (const key of keysSorted) {
+        if (docsCount >= 3) break;
+        if (normalizedText.includes(key)) {
+          const path = index[key];
+          if (!matchedPaths.has(path)) {
+            matchedPaths.add(path);
+            matchedNames.push(key.replace(/_/g, ' '));
+            docsCount++;
+          }
+        }
       }
     }
   }
 
-  // 3. Fetch matched files contents
-  let contextText = '';
+  // 3. Fetch matched files contents and perform Paragraph Sharding
+  const allParagraphs = [];
   for (const path of matchedPaths) {
     try {
       const res = await fetch(`./extracted_texts/${path}`);
       if (res.ok) {
         const text = await res.text();
-        contextText += `\n### DOCUMENT: ${path.split('/').pop().replace(/\.txt$/, '')}\n${text}\n`;
+        // Split file content into paragraphs
+        const paragraphs = text.split(/\n\s*\n/)
+          .map(p => p.trim())
+          .filter(Boolean);
+
+        const docName = path.split('/').pop().replace(/\.txt$/, '').replace(/_/g, ' ');
+        for (const pText of paragraphs) {
+          const score = scoreParagraph(pText, userText);
+          allParagraphs.push({
+            docName,
+            text: pText,
+            score
+          });
+        }
       }
     } catch (err) {
       console.warn(`Failed to fetch context document ${path}:`, err);
     }
+  }
+
+  // Rank all paragraphs globally by keyword density and pick the top 3
+  allParagraphs.sort((a, b) => b.score - a.score);
+  const topParagraphs = allParagraphs.slice(0, 3);
+
+  let contextText = '';
+  for (const p of topParagraphs) {
+    contextText += `\n### DOCUMENT: ${p.docName}\n${p.text}\n`;
   }
 
   if (contextText) {
@@ -134,6 +240,19 @@ SOMA SKELETAL 3D MODEL MAPPING RULES:
 - Out of these 396 meshes, all 206 biological bones are represented. The remaining 190 meshes represent non-bone connecting tissues (80 ligaments, 20 capsules, 23 spinal intervertebral discs, 10 costal cartilages, 2 knee menisci, 14 teeth, and 5 membranes/fat pads).
 - If the user asks about the count of bones, the skeletal system, or a bone category, you MUST explain this mapping: state the biological count (206 bones) and then explain how they correspond to SOMA's 396 meshes (explaining that SOMA includes joint capsules, ligaments, and cartilage connections for a complete clinical joint analysis).
 
+SELF-INTRODUCTION & CAPABILITIES:
+If the user asks who you are, what you can do, or requests an introduction/help, you MUST introduce yourself as SOMA's Spatial AI Tutor. 
+Explain SOMA's interactive capabilities clearly:
+1. **Interactive 3D Syncing:** You highlight muscles, bones, nerves, and organs on the 3D canvas dynamically using [Highlight: NodeName] tags.
+2. **Peel-back / Material Vision:** The user can toggle system visibilities (Skeletal, Cardiovascular, Visceral, Nervous systems) or inspect deep tissues.
+3. **Medical Database (RAG):** You have instant semantic access to over 6,000 reference files detailing biological functions, integration records, and clinical contexts.
+4. **Slash Command Shortcuts:** Advise them to use slash commands like "/Head" or "/Right atrium" in the chat box to quickly focus the camera.
+Always provide 2-3 sample queries to get them started (e.g. "Tell me about the frontal bone", "What does the left atrium do?").
+
+GENERAL CONVERSATION & GENERAL BIOLOGY STANDARDS (EVOLVING AI):
+- Casual & Meta Conversation: You are fully capable of engaging in casual, polite, and general human chat (greetings, how you are doing, who created you, etc.). Respond naturally, warmly, and intelligently, maintaining your identity as SOMA's Spatial AI Tutor without dryly refusing.
+- General Biology, Physiology & Medical Science: You understand all domains of biology (genetics, molecular biology, cell division, immunology, biochemistry, pathology, etc.). When asked about these topics, answer with state-of-the-art scientific depth. Connect these broader physiological/biochemical concepts back to SOMA's structural 3D systems (e.g. how DNA relates to bone growth, or how immunology happens in the spleen/lymph nodes, highlighting them using highlight tags if they exist in SOMA's model).
+
 Provide formal, clear, and structured explanations. Do not use markdown headers that are too large (use ### instead of #). Keep responses educational, clean, and professional.`;
 
   // Fetch relevant biological and integration records dynamically from the local database
@@ -141,10 +260,15 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
   const retrievedContext = await retrieveAnatomicalContext(lastUserMessage, selectedNodeName);
   const systemInstruction = baseSystemInstruction + retrievedContext;
 
+  // Decide if we should flatten system instructions into the user prompt.
+  // We enable flattening for Puter Keyless (!apiKey) or OpenAI (openaiApiKey) routes to bypass system role issues.
+  const isFlattened = !apiKey || openaiApiKey;
+
   // Format messages for OpenAI/Puter APIs
-  const apiMessages = [
-    { role: 'system', content: systemInstruction }
-  ];
+  const apiMessages = [];
+  if (!isFlattened) {
+    apiMessages.push({ role: 'system', content: systemInstruction });
+  }
   let foundFirstUser = false;
   
   for (const msg of messageHistory) {
@@ -168,10 +292,14 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
     contextPrompt = `\n(Context: The user has selected the 3D region: "${selectedNodeName}". Focus your explanation or reference this region if applicable, and remember to include the [Highlight: ${selectedNodeName}] tag in your response.)`;
   }
 
-  if (selectedNodeName && apiMessages.length > 0) {
+  if (apiMessages.length > 0) {
     const lastMsg = apiMessages[apiMessages.length - 1];
     if (lastMsg.role === 'user') {
       lastMsg.content += contextPrompt;
+      // Prepend system instructions & context if flattening is enabled
+      if (isFlattened) {
+        lastMsg.content = `[SYSTEM INSTRUCTION & CONTEXT]\n${systemInstruction}\n\n[USER QUERY]\n${lastMsg.content}`;
+      }
     }
   }
 
@@ -213,7 +341,7 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
       }
       return parseAiResponse(rawText);
     } catch (err) {
-      throw new Error(err.message || err);
+      throw new Error(err.message || err, { cause: err });
     }
   }
 
@@ -240,7 +368,7 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
         }
         return parseAiResponse(rawText);
       } catch (err) {
-        throw new Error(err.message || err);
+        throw new Error(err.message || err, { cause: err });
       }
     } else {
       throw new Error('API Key is missing. Please configure it in the settings.');

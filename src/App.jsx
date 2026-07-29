@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, useProgress } from '@react-three/drei';
 import { Model } from './Model';
@@ -57,6 +57,44 @@ import { Send, Settings, RefreshCw, Layers, MessageSquare, Info, AlertCircle, He
 
 function App() {
   const [input, setInput] = useState('');
+  const regionNameToIdMap = useMemo(() => {
+    const map = {};
+    const blacklist = new Set(['left', 'right', 'head', 'arm', 'leg', 'back', 'neck', 'hand', 'foot', 'body', 'chest', 'skin', 'bone']);
+    const processData = (dataObj) => {
+      if (!dataObj) return;
+      Object.entries(dataObj).forEach(([key, val]) => {
+        if (!val || !val.name) return;
+        const fullName = val.name.toLowerCase().trim();
+        if (fullName && !blacklist.has(fullName)) {
+          map[fullName] = key;
+        }
+        // Also map cleaned name without Left/Right/Central prefix
+        const cleanName = val.name.replace(/(Left|Right|Central)\s*/i, '').toLowerCase().trim();
+        if (cleanName && cleanName.length > 3 && !blacklist.has(cleanName)) {
+          map[cleanName] = key;
+        }
+      });
+    };
+    processData(anatomyData);
+    processData(skeletonAnatomyData);
+    processData(cardioAnatomyData);
+    processData(heartAnatomyData);
+    processData(nervousAnatomyData);
+    processData(visceralAnatomyData);
+    return map;
+  }, []);
+
+  const regionNamesRegex = useMemo(() => {
+    const names = Object.keys(regionNameToIdMap);
+    if (names.length === 0) return null;
+    // Sort by length descending to match longer multi-word names first
+    names.sort((a, b) => b.length - a.length);
+    // Escape regex characters
+    const escaped = names.map(name => name.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
+    // Join with OR (|) and wrap in word boundaries \b
+    return new RegExp(`\\b(${escaped.join('|')})\\b`, 'gi');
+  }, [regionNameToIdMap]);
+
   const [activeOrgan, setActiveOrgan] = useState(null);
   const [hoveredOrgan, setHoveredOrgan] = useState(null);
   const [highlightedOrgans, setHighlightedOrgans] = useState([]);
@@ -96,6 +134,15 @@ function App() {
     ];
   });
   const [currentSessionId, setCurrentSessionId] = useState('default');
+  
+  const [chatFontSize, setChatFontSize] = useState(() => {
+    const saved = localStorage.getItem('soma_chat_font_size');
+    return saved ? parseInt(saved, 10) : 13; // Default is 13px (was 13px in styles)
+  });
+
+  useEffect(() => {
+    localStorage.setItem('soma_chat_font_size', chatFontSize);
+  }, [chatFontSize]);
   
   const currentSession = chatSessions.find(s => s.id === currentSessionId) || chatSessions[0];
   const messages = (currentSession && Array.isArray(currentSession.messages)) ? currentSession.messages : [];
@@ -341,6 +388,43 @@ function App() {
   const [settingsTab, setSettingsTab] = useState('general');
   const [autoCollapseSidebars, setAutoCollapseSidebars] = useState(true);
   const [activeExplodedLayerIndex, setActiveExplodedLayerIndex] = useState(0);
+  const [enableFlowlines, setEnableFlowlines] = useState(true);
+
+  const touchStartX = useRef(null);
+  const touchStartY = useRef(null);
+
+  const handleTouchStart = (e) => {
+    if (!isMobile || !isExploded) return;
+    const touch = e.touches[0];
+    touchStartX.current = touch.clientX;
+    touchStartY.current = touch.clientY;
+  };
+
+  const handleTouchEnd = (e) => {
+    if (!isMobile || !isExploded || touchStartX.current === null || touchStartY.current === null) return;
+    
+    const touch = e.changedTouches[0];
+    const diffX = touch.clientX - touchStartX.current;
+    const diffY = touch.clientY - touchStartY.current;
+    
+    const threshold = 60;
+    if (Math.abs(diffX) > Math.abs(diffY) * 1.5 && Math.abs(diffX) > threshold) {
+      if (diffX > 0) {
+        // Swipe Right -> Previous layer
+        setActiveExplodedLayerIndex((prev) => 
+          prev > 0 ? prev - 1 : activeExplodedLayers.length - 1
+        );
+      } else {
+        // Swipe Left -> Next layer
+        setActiveExplodedLayerIndex((prev) => 
+          prev < activeExplodedLayers.length - 1 ? prev + 1 : 0
+        );
+      }
+    }
+    
+    touchStartX.current = null;
+    touchStartY.current = null;
+  };
 
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
   const [chatExpanded, setChatExpanded] = useState(false);
@@ -564,6 +648,29 @@ function App() {
     if (tourActive) {
       setTourPlaying(false);
       setManualFocus(true);
+    }
+
+    // Enable corresponding system layer visibility layers automatically if inactive
+    if (skeletonAnatomyData[cleanId]) {
+      setShowSkeleton(true);
+      const system = skeletonAnatomyData[cleanId].system;
+      if (system) setSelectedSystem(system);
+    } else if (cardioAnatomyData[cleanId]) {
+      setShowCardio(true);
+      setSelectedSystem("Cardiovascular");
+    } else if (heartAnatomyData[cleanId]) {
+      setShowHeart(true);
+      setSelectedSystem("Heart");
+    } else if (nervousAnatomyData && nervousAnatomyData[cleanId]) {
+      setShowNervous(true);
+      setSelectedSystem("Nervous");
+    } else if (visceralAnatomyData && visceralAnatomyData[cleanId]) {
+      setShowVisceral(true);
+      setSelectedSystem("Visceral");
+    } else if (anatomyData[cleanId]) {
+      setShowBody(true);
+      const system = anatomyData[cleanId].system;
+      if (system) setSelectedSystem(system);
     }
 
     // If the organ exists in our database, add a clean informational note in the chat
@@ -1025,13 +1132,19 @@ ${data.clinical}
   const cleanDisplayName = (name) => {
     if (!name) return '';
     let clean = name;
+    
     // Strip trailing .g, .j, .t helper suffixes
-    clean = clean.replace(/[\._][gjt](?=\b|[\._]|$)/i, '');
-    // 1. Strip l/r sides separated by dot or underscore
-    clean = clean.replace(/[\._][lr](?=\b|[\._]|$)/i, '');
-    // 2. Strip trailing numerical suffixes like .001, _2, 001_2, .001_2
-    clean = clean.replace(/[\._\s]?\d+[\._\s\d]*$/, '');
-    // 3. Strip digits attached directly to word ends, e.g. region001 -> region
+    clean = clean.replace(/[._][gjt](?=\b|[._]|$)/i, '');
+    
+    // 1. Strip system prefix at the start (e.g. "Head.Temporal bone" -> "Temporal bone", "headtemporal bone" -> "temporal bone")
+    clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+    
+    // 2. Strip side suffixes like l/r separated by dot, space, underscore, or attached directly to common anatomical terms
+    clean = clean.replace(/[._\s][lr](?=\b|[._\s]|$)/i, '');
+    clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon)[lr]$/i, '$1');
+    
+    // 3. Strip trailing numerical suffixes like .001, _2, 001_2, .001_2
+    clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
     clean = clean.replace(/(\D)\d+$/, '$1');
 
     const parts = clean.split('.');
@@ -1072,7 +1185,7 @@ ${data.clinical}
 
 
   const renderLineWithClickableSlashCommands = (line, idx, isListItem = false) => {
-    const regex = /(\/[a-zA-Z0-9.()_-]+(?:\s[a-zA-Z0-9.()_-]+)*)/g;
+    const regex = /(\/[a-zA-Z0-9.()_-]+(?:\s[a-zA-Z0-9.()_-]+)*|\[HighlightNode:[a-zA-Z0-9.\s()_-]+\])/g;
     const parts = line.split(regex);
 
     const content = parts.map((part, pIdx) => {
@@ -1089,7 +1202,7 @@ ${data.clinical}
               color: '#2563eb',
               borderRadius: '4px',
               padding: '2px 6px',
-              fontSize: '11px',
+              fontSize: `${Math.max(10, chatFontSize - 2)}px`,
               fontWeight: '600',
               cursor: 'pointer',
               margin: '0 2px',
@@ -1102,7 +1215,67 @@ ${data.clinical}
             {part}
           </button>
         );
+      } else if (part.startsWith('[HighlightNode:') && part.endsWith(']')) {
+        const organId = part.substring(15, part.length - 1);
+        const displayName = cleanDisplayName(organId);
+        return (
+          <span
+            key={pIdx}
+            onClick={() => handleSelectOrgan(organId)}
+            style={{
+              fontWeight: '700',
+              fontStyle: 'italic',
+              color: '#000000',
+              cursor: 'pointer',
+              textDecoration: 'underline',
+              margin: '0 2px',
+              display: 'inline-block',
+              transition: 'opacity 0.2s'
+            }}
+            onMouseOver={(e) => e.currentTarget.style.opacity = '0.7'}
+            onMouseOut={(e) => e.currentTarget.style.opacity = '1'}
+          >
+            {displayName}
+          </span>
+        );
       }
+
+      // Automatically match and hyperlink anatomical region names in raw text
+      if (regionNamesRegex && part.trim()) {
+        const textParts = part.split(regionNamesRegex);
+        return (
+          <span key={pIdx}>
+            {textParts.map((tPart, tIdx) => {
+              const lower = tPart.toLowerCase().trim();
+              const matchedId = regionNameToIdMap[lower];
+              if (matchedId) {
+                return (
+                  <span
+                    key={`${pIdx}-${tIdx}`}
+                    onClick={() => handleSelectOrgan(matchedId)}
+                    style={{
+                      fontWeight: '700',
+                      fontStyle: 'italic',
+                      color: '#000000',
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                      margin: '0 2px',
+                      display: 'inline-block',
+                      transition: 'opacity 0.2s'
+                    }}
+                    onMouseOver={(e) => e.currentTarget.style.opacity = '0.7'}
+                    onMouseOut={(e) => e.currentTarget.style.opacity = '1'}
+                  >
+                    {tPart}
+                  </span>
+                );
+              }
+              return tPart;
+            })}
+          </span>
+        );
+      }
+
       return part;
     });
 
@@ -1633,7 +1806,11 @@ ${data.clinical}
         )}
 
         {/* 3D Canvas */}
-        <div style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+        <div 
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          style={{ flex: 1, width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}
+        >
           {/* Mobile Exploded View Layer Carousel Navigation Buttons */}
           {isMobile && isExploded && activeExplodedLayers.length > 0 && (
             <>
@@ -1728,6 +1905,7 @@ ${data.clinical}
                 isMobile={isMobile}
                 activeExplodedLayerIndex={activeExplodedLayerIndex}
                 isAppLoaded={!showLoader}
+                enableFlowlines={enableFlowlines}
               />
 
               <CameraControls
@@ -1738,6 +1916,10 @@ ${data.clinical}
                 showHeart={showHeart}
                 showCardio={showCardio}
                 showNervous={showNervous}
+                showSkeleton={showSkeleton}
+                showVisceral={showVisceral}
+                showBody={showBody}
+                isExploded={isExploded}
               />
               <OrbitControls makeDefault enableDamping dampingFactor={0.05} />
             </Canvas>
@@ -2074,12 +2256,12 @@ ${data.clinical}
                   padding: '12px 16px',
                   borderRadius: '12px',
                   border: isAi ? '1px solid #e2e8f0' : 'none',
-                  fontSize: '13px',
+                  fontSize: `${chatFontSize}px`,
                   lineHeight: '1.5'
                 }}
               >
                 {!isAi && (
-                  <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px', opacity: 0.7, color: '#dbeafe' }}>
+                  <div style={{ fontSize: `${Math.max(9, chatFontSize - 3)}px`, fontWeight: '700', textTransform: 'uppercase', marginBottom: '4px', opacity: 0.7, color: '#dbeafe' }}>
                     You
                   </div>
                 )}
@@ -2087,7 +2269,7 @@ ${data.clinical}
                 <div style={{ whiteSpace: 'pre-line' }}>
                   {m.text.split('\n').map((line, idx) => {
                     if (line.startsWith('### ')) {
-                      return <h4 key={idx} style={{ margin: '8px 0 4px 0', fontSize: '14px', fontWeight: '700' }}>{line.replace('### ', '')}</h4>;
+                      return <h4 key={idx} style={{ margin: '8px 0 4px 0', fontSize: `${chatFontSize + 1}px`, fontWeight: '700' }}>{line.replace('### ', '')}</h4>;
                     }
                     if (line.startsWith('* ')) {
                       return renderLineWithClickableSlashCommands(line.replace('* ', ''), idx, true);
@@ -3070,6 +3252,51 @@ ${data.clinical}
                   
                   return (
                     <div>
+                      {/* Chat Appearance Settings */}
+                      <div style={{ 
+                        background: '#f8fafc', 
+                        padding: '16px', 
+                        borderRadius: '12px', 
+                        border: '1px solid #e2e8f0', 
+                        marginBottom: '24px' 
+                      }}>
+                        <h4 style={{ margin: '0 0 4px 0', fontSize: '14px', fontWeight: '700', color: '#1e293b' }}>
+                          Chat Appearance
+                        </h4>
+                        <p style={{ margin: '0 0 16px 0', fontSize: '12px', color: '#64748b', lineHeight: '1.4' }}>
+                          Adjust the text size of messages in SOMA's chat boxes.
+                        </p>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            Text Font Size
+                          </span>
+                          <input
+                            type="range"
+                            min="12"
+                            max="20"
+                            value={chatFontSize}
+                            onChange={(e) => setChatFontSize(parseInt(e.target.value, 10))}
+                            style={{ 
+                              flex: 1,
+                              cursor: 'pointer',
+                              accentColor: '#3b82f6'
+                            }}
+                          />
+                          <span style={{ 
+                            fontSize: '13px', 
+                            fontWeight: '700', 
+                            color: '#1d4ed8', 
+                            background: '#eff6ff', 
+                            padding: '4px 8px', 
+                            borderRadius: '6px',
+                            minWidth: '42px',
+                            textAlign: 'center'
+                          }}>
+                            {chatFontSize}px
+                          </span>
+                        </div>
+                      </div>
+
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                         <h3 style={{ margin: 0, fontSize: '20px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.02em' }}>
                           Chat History
