@@ -10,7 +10,6 @@ import { heartAnatomyData } from './HeartAnatomyData';
 import { nervousAnatomyData } from './NervousAnatomyData';
 import { visceralAnatomyData } from './VisceralAnatomyData';
 import { getOrganNode } from './AnatomicalOntology';
-import { SpatialInteractionManager, FloatingHudTooltip } from './SpatialInteraction';
 
 const allSystems = [...systems, "Cardiovascular", "Heart", "Nervous", "Visceral"];
 
@@ -1326,13 +1325,6 @@ ${data.clinical}
               showCardio={showCardio}
               showNervous={showNervous}
             />
-            <SpatialInteractionManager
-              hoveredOrgan={hoveredOrgan}
-              activeOrgan={activeOrgan}
-              onHoverOrgan={setHoveredOrgan}
-              onSelectOrgan={handleSelectOrgan}
-              onUpdateTooltipPosition={setTooltipData}
-            />
 
             <OrbitControls
               makeDefault
@@ -1344,9 +1336,6 @@ ${data.clinical}
               maxDistance={12.0}
             />
           </Canvas>
-
-          {/* Floating 2D HUD Tooltip Overlay */}
-          <FloatingHudTooltip tooltipData={tooltipData} />
 
           {/* Glassmorphic Tour Controls Overlay */}
           {tourActive && tourRegions.length > 0 && tourRegions[tourIndex] && (
