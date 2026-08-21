@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
+import { getOrganNode, computeBranchCentroid } from './AnatomicalOntology';
 
 const getAnatomicalName = (object) => {
   if (!object) return '';
