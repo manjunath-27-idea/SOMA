@@ -302,6 +302,26 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             const isLens = meshOrMatName.includes('lens');
             const isSclera = meshOrMatName.includes('sclera') || meshOrMatName.includes('eyeball') || meshOrMatName.includes('globe');
 
+            const isNervousStructure = meshOrMatName.includes('nerve') || 
+                                       meshOrMatName.includes('olfactory') || 
+                                       meshOrMatName.includes('bulb') || 
+                                       meshOrMatName.includes('tract') || 
+                                       meshOrMatName.includes('spinal') || 
+                                       meshOrMatName.includes('cranial') || 
+                                       meshOrMatName.includes('chiasm') || 
+                                       meshOrMatName.includes('plexus') || 
+                                       meshOrMatName.includes('ganglion') || 
+                                       meshOrMatName.includes('root') || 
+                                       meshOrMatName.includes('cord') || 
+                                       meshOrMatName.includes('nervous');
+
+            const isBrainStructure = meshOrMatName.includes('brain') || 
+                                     meshOrMatName.includes('cerebrum') || 
+                                     meshOrMatName.includes('cerebellum') || 
+                                     meshOrMatName.includes('stem') || 
+                                     meshOrMatName.includes('thalamus') || 
+                                     meshOrMatName.includes('lobe');
+
             if (isCornea) {
               // Real Human Cornea: Crystal-clear glass dome with wet specular highlight
               clonedMat.color.set('#ffffff');
@@ -327,11 +347,17 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               if (!originalMat.map) clonedMat.color.set('#f8fafc');
               clonedMat.roughness = 0.15;
               clonedMat.metalness = 0.0;
-            } else if (isPlainWhite && (meshOrMatName.includes('nerve') || meshOrMatName.includes('spinal') || meshOrMatName.includes('ganglion') || meshOrMatName.includes('plexus'))) {
-              clonedMat.color.set('#facc15'); // Warm golden yellow accent for untextured nerve fibers
+            } else if (isBrainStructure) {
+              if (isPlainWhite) clonedMat.color.set('#f472b6'); // Soft brain pink
+              else if (originalMat.color) clonedMat.color.copy(originalMat.color);
+              clonedMat.roughness = 0.55;
+              clonedMat.metalness = 0.05;
+            } else if (isNervousStructure || isPlainWhite) {
+              // Bright anatomical gold/yellow for all nerves, olfactory bulbs/tracts, spinal cord
+              clonedMat.color.set('#facc15');
               clonedMat.roughness = 0.35;
+              clonedMat.metalness = 0.1;
             } else if (originalMat.color) {
-              // Preserve original GLTF authored color for brain matter & other structures
               clonedMat.color.copy(originalMat.color);
             }
 
@@ -748,7 +774,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           const orig = originalMaterialsRef.current.get(`nervous_${child.name}`);
 
           if (isSelected) {
-            child.material.color.set('#3b82f6');
+            child.material.color.set('#2563eb');
             child.material.map = null;
             child.material.normalMap = null;
             child.material.bumpMap = null;
@@ -760,7 +786,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             if ('metalness' in child.material) child.material.metalness = 0.2;
             child.material.needsUpdate = true;
           } else if (isHovered) {
-            child.material.color.set('#cbd5e1');
+            child.material.color.set('#60a5fa'); // Luminous vivid blue hover glow
             child.material.map = null;
             child.material.normalMap = null;
             child.material.bumpMap = null;
@@ -768,7 +794,60 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             child.material.metalnessMap = null;
             child.material.opacity = 0.95;
             child.material.transparent = true;
-            if ('roughness' in child.material) child.material.roughness = 0.6;
+            if ('roughness' in child.material) child.material.roughness = 0.5;
+            if ('metalness' in child.material) child.material.metalness = 0.1;
+            child.material.needsUpdate = true;
+          } else {
+            if (orig) {
+              child.material.color.copy(orig.color);
+              child.material.map = orig.map;
+              child.material.normalMap = orig.normalMap;
+              child.material.bumpMap = orig.bumpMap;
+              child.material.roughnessMap = orig.roughnessMap;
+              child.material.metalnessMap = orig.metalnessMap;
+              child.material.opacity = orig.opacity;
+              child.material.transparent = orig.transparent;
+              if ('roughness' in child.material) child.material.roughness = orig.roughness;
+              if ('metalness' in child.material) child.material.metalness = orig.metalness;
+              if ('depthWrite' in child.material && orig.depthWrite !== undefined) child.material.depthWrite = orig.depthWrite;
+              if ('side' in child.material && orig.side !== undefined) child.material.side = orig.side;
+              child.material.needsUpdate = true;
+            }
+          }
+        }
+      });
+    }
+
+    // 6. Update Visceral scene materials
+    if (visceral && visceral.scene) {
+      visceral.scene.traverse((child) => {
+        if (child.isMesh) {
+          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
+          const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const orig = originalMaterialsRef.current.get(`visceral_${child.name}`);
+
+          if (isSelected) {
+            child.material.color.set('#2563eb');
+            child.material.map = null;
+            child.material.normalMap = null;
+            child.material.bumpMap = null;
+            child.material.roughnessMap = null;
+            child.material.metalnessMap = null;
+            child.material.opacity = 1.0;
+            child.material.transparent = false;
+            if ('roughness' in child.material) child.material.roughness = 0.4;
+            if ('metalness' in child.material) child.material.metalness = 0.2;
+            child.material.needsUpdate = true;
+          } else if (isHovered) {
+            child.material.color.set('#60a5fa'); // Luminous vivid blue hover glow
+            child.material.map = null;
+            child.material.normalMap = null;
+            child.material.bumpMap = null;
+            child.material.roughnessMap = null;
+            child.material.metalnessMap = null;
+            child.material.opacity = 0.95;
+            child.material.transparent = true;
+            if ('roughness' in child.material) child.material.roughness = 0.5;
             if ('metalness' in child.material) child.material.metalness = 0.1;
             child.material.needsUpdate = true;
           } else {
