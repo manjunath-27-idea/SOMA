@@ -257,11 +257,18 @@ function App() {
 
     if (sys === "Cardiovascular") {
       setShowCardio(true);
+      setShowHeart(true);
+      setShowBody(false);
+      setShowSkeleton(false);
+      setShowNervous(false);
+      setShowVisceral(false);
     } else if (sys === "Heart") {
       setShowHeart(true);
       setShowCardio(true);
       setShowBody(false);
       setShowSkeleton(false);
+      setShowNervous(false);
+      setShowVisceral(false);
     } else if (sys === "Nervous") {
       setShowNervous(true);
       setShowHeart(false);

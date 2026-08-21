@@ -230,19 +230,23 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             const clonedMat = originalMat.clone();
             clonedMat.side = THREE.FrontSide;
 
-            // Programmatically apply PBR colors to default white materials
-            if (originalMat.name) {
-              const matName = originalMat.name.toLowerCase();
-              if (matName === 'artery') {
-                clonedMat.color.set('#dc2626'); // Bright oxygenated red
-              } else if (matName === 'vein') {
-                clonedMat.color.set('#2563eb'); // Deoxygenated blue
-              } else if (matName === 'ligament' || matName === 'cartilage') {
-                clonedMat.color.set('#f1f5f9'); // Off-white/cream for valves
-                clonedMat.roughness = 0.3;
-              } else if (matName === 'trapezius') {
-                clonedMat.color.set('#cc2929'); // Dark crimson for muscle myocardium
-              }
+            // Programmatically apply anatomical PBR colors based on mesh name & material name
+            const meshOrMatName = `${child.name} ${originalMat.name || ''}`.toLowerCase();
+            if (meshOrMatName.includes('vein') || meshOrMatName.includes('vena') || meshOrMatName.includes('jugular') || meshOrMatName.includes('saphenous') || meshOrMatName.includes('cava')) {
+              clonedMat.color.set('#2563eb'); // Deoxygenated royal blue for veins
+              clonedMat.roughness = 0.35;
+              clonedMat.metalness = 0.1;
+            } else if (meshOrMatName.includes('artery') || meshOrMatName.includes('aorta') || meshOrMatName.includes('carotid') || meshOrMatName.includes('subclavian') || meshOrMatName.includes('iliac') || meshOrMatName.includes('femoral') || meshOrMatName.includes('brachial')) {
+              clonedMat.color.set('#dc2626'); // Oxygenated crimson red for arteries
+              clonedMat.roughness = 0.35;
+              clonedMat.metalness = 0.1;
+            } else if (meshOrMatName.includes('ligament') || meshOrMatName.includes('cartilage') || meshOrMatName.includes('valve')) {
+              clonedMat.color.set('#f1f5f9'); // Off-white/cream for valves
+              clonedMat.roughness = 0.3;
+            } else {
+              clonedMat.color.set('#dc2626'); // Default vascular crimson red
+              clonedMat.roughness = 0.35;
+              clonedMat.metalness = 0.1;
             }
 
             originalMaterialsRef.current.set(cacheKey, {
@@ -253,7 +257,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               bumpMap: originalMat.bumpMap || null,
               roughnessMap: originalMat.roughnessMap || null,
               metalnessMap: originalMat.metalnessMap || null,
-              roughness: clonedMat.roughness ?? 0.7,
+              roughness: clonedMat.roughness ?? 0.35,
               metalness: clonedMat.metalness ?? 0.1,
               opacity: originalMat.opacity ?? 1.0,
               transparent: originalMat.transparent ?? false
@@ -277,28 +281,29 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             const clonedMat = originalMat.clone();
             clonedMat.side = THREE.FrontSide;
 
-            // Programmatically apply colors to default white materials
-            if (originalMat.name) {
-              const matName = originalMat.name.toLowerCase();
-              if (matName.includes('nerve')) {
-                clonedMat.color.set('#facc15'); // Bright yellow for nerves
-                clonedMat.roughness = 0.3;
-              } else if (matName.includes('brain') || matName.includes('cerebrum') || matName.includes('cerebellum') || matName.includes('lobe')) {
-                clonedMat.color.set('#fda4af'); // Soft pinkish grey for brain matter
-                clonedMat.roughness = 0.6;
-              } else if (matName.includes('eye') || matName.includes('cornea') || matName.includes('iris') || matName.includes('lens')) {
-                if (matName.includes('cornea')) {
-                  clonedMat.color.set('#e2e8f0');
-                  clonedMat.transparent = true;
-                  clonedMat.opacity = 0.3;
-                } else if (matName.includes('iris')) {
-                  clonedMat.color.set('#3b82f6'); // Blue iris
-                } else if (matName.includes('lens')) {
-                  clonedMat.color.set('#93c5fd');
-                  clonedMat.transparent = true;
-                  clonedMat.opacity = 0.5;
-                }
+            // Programmatically apply anatomical colors based on mesh name & material name
+            const meshOrMatName = `${child.name} ${originalMat.name || ''}`.toLowerCase();
+            if (meshOrMatName.includes('brain') || meshOrMatName.includes('cerebrum') || meshOrMatName.includes('cerebellum') || meshOrMatName.includes('lobe') || meshOrMatName.includes('stem')) {
+              clonedMat.color.set('#f472b6'); // Soft brain pink/magenta
+              clonedMat.roughness = 0.55;
+              clonedMat.metalness = 0.05;
+            } else if (meshOrMatName.includes('eye') || meshOrMatName.includes('cornea') || meshOrMatName.includes('iris') || meshOrMatName.includes('lens')) {
+              if (meshOrMatName.includes('cornea')) {
+                clonedMat.color.set('#e2e8f0');
+                clonedMat.transparent = true;
+                clonedMat.opacity = 0.3;
+              } else if (meshOrMatName.includes('iris')) {
+                clonedMat.color.set('#3b82f6'); // Blue iris
+              } else if (meshOrMatName.includes('lens')) {
+                clonedMat.color.set('#93c5fd');
+                clonedMat.transparent = true;
+                clonedMat.opacity = 0.5;
               }
+            } else {
+              // Bright anatomical gold/yellow for all nerves, spinal cord, & branches
+              clonedMat.color.set('#eab308');
+              clonedMat.roughness = 0.35;
+              clonedMat.metalness = 0.1;
             }
 
             originalMaterialsRef.current.set(cacheKey, {
@@ -309,7 +314,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               bumpMap: originalMat.bumpMap || null,
               roughnessMap: originalMat.roughnessMap || null,
               metalnessMap: originalMat.metalnessMap || null,
-              roughness: clonedMat.roughness ?? 0.7,
+              roughness: clonedMat.roughness ?? 0.35,
               metalness: clonedMat.metalness ?? 0.1,
               opacity: originalMat.opacity ?? 1.0,
               transparent: originalMat.transparent ?? false
