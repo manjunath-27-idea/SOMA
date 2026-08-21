@@ -10,6 +10,7 @@ import { heartAnatomyData } from './HeartAnatomyData';
 import { nervousAnatomyData } from './NervousAnatomyData';
 import { visceralAnatomyData } from './VisceralAnatomyData';
 import { getOrganNode } from './AnatomicalOntology';
+import { SpatialInteractionManager, FloatingHudTooltip } from './SpatialInteraction';
 
 const allSystems = [...systems, "Cardiovascular", "Heart", "Nervous", "Visceral"];
 
@@ -92,6 +93,7 @@ function App() {
   const [activeOrgan, setActiveOrgan] = useState(null);
   const [hoveredOrgan, setHoveredOrgan] = useState(null);
   const [highlightedOrgans, setHighlightedOrgans] = useState([]);
+  const [tooltipData, setTooltipData] = useState({ visible: false, x: 0, y: 0, name: '', system: '', latinName: '' });
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
   const [showSettings, setShowSettings] = useState(false);
   const [settingsKeyInput, setSettingsKeyInput] = useState('');
@@ -1317,6 +1319,14 @@ ${data.clinical}
               showCardio={showCardio}
               showNervous={showNervous}
             />
+            <SpatialInteractionManager
+              hoveredOrgan={hoveredOrgan}
+              activeOrgan={activeOrgan}
+              onHoverOrgan={setHoveredOrgan}
+              onSelectOrgan={handleSelectOrgan}
+              onUpdateTooltipPosition={setTooltipData}
+            />
+
             <OrbitControls
               makeDefault
               enableDamping
@@ -1327,6 +1337,9 @@ ${data.clinical}
               maxDistance={12.0}
             />
           </Canvas>
+
+          {/* Floating 2D HUD Tooltip Overlay */}
+          <FloatingHudTooltip tooltipData={tooltipData} />
 
           {/* Glassmorphic Tour Controls Overlay */}
           {tourActive && tourRegions.length > 0 && tourRegions[tourIndex] && (
