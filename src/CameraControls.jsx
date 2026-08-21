@@ -78,6 +78,16 @@ const shareParent = (name1, name2) => {
   return normalizeMeshName(name1) === normalizeMeshName(name2);
 };
 
+export function cubicEaseInOut(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+export function calculateAutoFitDistance(maxDim, fovDegrees = 45, padding = 1.25) {
+  const fovRad = fovDegrees * (Math.PI / 180);
+  const dist = Math.abs(maxDim / Math.sin(fovRad / 2));
+  return Math.max(dist * padding, 0.35);
+}
+
 export function CameraControls({ 
   activeOrgan, 
   highlightedOrgans = [], 
@@ -99,6 +109,29 @@ export function CameraControls({
   // Track target positions for interpolation
   const targetPos = useRef(new THREE.Vector3(0, 0, 5));
   const targetLookAt = useRef(new THREE.Vector3(0, 0, 0));
+
+  // Spherical SLERP Camera Animation State
+  const isSlerpActive = useRef(false);
+  const slerpProgress = useRef(0);
+  const slerpDuration = useRef(1.0); // 1.0s (1000ms duration)
+  const startCamPos = useRef(new THREE.Vector3());
+  const startLookAt = useRef(new THREE.Vector3());
+
+  // Interrupt handler: user touch/drag gesture gracefully cancels automated transition without snapping
+  useEffect(() => {
+    if (!controls) return;
+    const handleGestureInterrupt = () => {
+      if (isSlerpActive.current) {
+        console.log("[CameraControls] User gesture interrupt detected. Gracefully yielding camera control.");
+        isSlerpActive.current = false;
+      }
+    };
+
+    controls.addEventListener('start', handleGestureInterrupt);
+    return () => {
+      controls.removeEventListener('start', handleGestureInterrupt);
+    };
+  }, [controls]);
 
   // Count remaining transition frames
   const framesRemaining = useRef(0);
@@ -288,6 +321,10 @@ export function CameraControls({
     // Attempt camera focus calculation immediately
     const found = updateCameraTargets();
     if (found) {
+      startCamPos.current.copy(camera.position);
+      if (controls) startLookAt.current.copy(controls.target);
+      slerpProgress.current = 0;
+      isSlerpActive.current = true;
       framesRemaining.current = 60;
       needsTargetSearch.current = false;
 
@@ -392,14 +429,45 @@ export function CameraControls({
       }
     }
 
-    // Only lerp the camera position and target during the transition window (framerate independent with delta)
-    if (framesRemaining.current > 0) {
+    // Spherical SLERP Camera Transition with cubic easing over 1.0s duration (800ms-1200ms window)
+    if (isSlerpActive.current && slerpProgress.current < 1.0) {
+      slerpProgress.current += delta / slerpDuration.current;
+      const t = Math.min(slerpProgress.current, 1.0);
+      const easedT = cubicEaseInOut(t);
+
+      // Interpolate lookAt target center
+      const currentLookAt = new THREE.Vector3().copy(startLookAt.current).lerp(targetLookAt.current, easedT);
+
+      // Direction vectors relative to center targets
+      const vStart = new THREE.Vector3().subVectors(startCamPos.current, startLookAt.current);
+      const vTarget = new THREE.Vector3().subVectors(targetPos.current, targetLookAt.current);
+
+      const rStart = vStart.length() > 0.0001 ? vStart.length() : 1.0;
+      const rTarget = vTarget.length() > 0.0001 ? vTarget.length() : 1.0;
+
+      const dirStart = vStart.clone().normalize();
+      const dirTarget = vTarget.clone().normalize();
+
+      const qStart = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dirStart);
+      const qTarget = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dirTarget);
+
+      const qCurrent = qStart.clone().slerp(qTarget, easedT);
+      const rCurrent = THREE.MathUtils.lerp(rStart, rTarget, easedT);
+
+      const currentOffset = new THREE.Vector3(0, 0, 1).applyQuaternion(qCurrent).multiplyScalar(rCurrent);
+      camera.position.copy(currentLookAt).add(currentOffset);
+
+      if (controls) {
+        controls.target.copy(currentLookAt);
+        controls.update();
+      }
+
+      if (t >= 1.0) {
+        isSlerpActive.current = false;
+      }
+    } else if (framesRemaining.current > 0) {
       const lerpFactor = 1.0 - Math.exp(-10.0 * Math.min(delta, 0.1));
-
-      // Smoothly interpolate the camera position (lerp)
       camera.position.lerp(targetPos.current, lerpFactor);
-
-      // Smoothly interpolate the orbit controls focus target
       if (controls) {
         controls.target.lerp(targetLookAt.current, lerpFactor);
         controls.update();
