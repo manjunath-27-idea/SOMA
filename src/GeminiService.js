@@ -3,29 +3,78 @@
  */
 import { create, insert, search } from '@orama/orama';
 
-// Helper to sanitize and extract highlight tags from the AI text response
+// Helper to sanitize and extract highlight & animation command tags from the AI text response
 export function parseAiResponse(text) {
-  const highlightRegex = /\[Highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi;
+  if (!text) return { text: '', highlight: null, animation: null, commands: [] };
+
+  const highlightRegex = /\[highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi;
+  const animateRegex = /\[animate:\s*([a-zA-Z0-9.\s()_-]+)\]/gi;
+  const legacyHighlightRegex = /\[Highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi;
+
   let match;
   let activeHighlight = null;
-  
-  // Find the last highlight tag in the response, or the first one
-  if ((match = highlightRegex.exec(text)) !== null) {
+  let activeAnimation = null;
+  const commands = [];
+
+  while ((match = highlightRegex.exec(text)) !== null) {
     activeHighlight = match[1].trim();
+    commands.push({ type: 'highlight', value: activeHighlight });
   }
-  
-  // Convert [Highlight: NodeName] to [HighlightNode:NodeName] in the text instead of removing it
-  const cleanedText = text.replace(/\[Highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi, '[HighlightNode:$1]').trim();
-  
+
+  while ((match = animateRegex.exec(text)) !== null) {
+    activeAnimation = match[1].trim();
+    commands.push({ type: 'animate', value: activeAnimation });
+  }
+
+  while ((match = legacyHighlightRegex.exec(text)) !== null) {
+    if (!activeHighlight) activeHighlight = match[1].trim();
+    commands.push({ type: 'highlight', value: match[1].trim() });
+  }
+
+  const cleanedText = text
+    .replace(/\[Highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi, '[HighlightNode:$1]')
+    .trim();
+
   return {
     text: cleanedText,
-    highlight: activeHighlight
+    highlight: activeHighlight,
+    animation: activeAnimation,
+    commands
   };
 }
 
 let fileIndexCache = null;
 let oramaDb = null;
 let isOramaInitializing = false;
+let anatomicalKeywords = null;
+
+function compileKeywords(index) {
+  const keywords = new Set();
+  const blacklist = new Set([
+    'left', 'right', 'head', 'arm', 'leg', 'back', 'neck', 'hand', 'foot', 'body', 'chest', 
+    'skin', 'bone', 'muscle', 'joint', 'ligament', 'vessel', 'artery', 'vein', 'nerve', 
+    'cartilage', 'disc', 'atrium', 'ventricle', 'arch', 'sinus', 'tract', 'lobe', 'organ', 
+    'tissue', 'tendon', 'system', 'part', 'region', 'area', 'upper', 'lower', 'medial', 
+    'lateral', 'anterior', 'posterior', 'superior', 'inferior', 'internal', 'external',
+    'deep', 'superficial', 'proximal', 'distal', 'middle'
+  ]);
+
+  Object.keys(index).forEach(key => {
+    let clean = key.toLowerCase().trim();
+    clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+    clean = clean.replace(/[._\s][lr](\b|[._\s]|$)/i, '');
+    clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon|canine|incisor|molar|premolar|tooth|teeth|concha|process)[lr]$/i, '$1');
+    clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
+
+    const parts = clean.split(/[._\s()]+/);
+    parts.forEach(part => {
+      if (part.length > 2 && !blacklist.has(part)) {
+        keywords.add(part);
+      }
+    });
+  });
+  return keywords;
+}
 
 async function loadFileIndex() {
   if (fileIndexCache) return fileIndexCache;
@@ -104,9 +153,41 @@ function scoreParagraph(pText, query) {
 }
 
 async function retrieveAnatomicalContext(userText, selectedNodeName) {
-  const index = await loadFileIndex();
-  if (!index) return '';
+  console.log(`[GeminiService] retrieveAnatomicalContext entry. userText: "${userText}", selectedNodeName: "${selectedNodeName}"`);
+  // Skip RAG retrieval for simple conversational greetings or very short chat phrases
+  const lowerQuery = (userText || '').toLowerCase().trim();
+  const greetings = ['hi', 'hello', 'hey', 'greetings', 'good morning', 'good afternoon', 'good evening', 'yo', 'sup', 'help', 'who are you', 'how are you', 'how is it going'];
+  if (greetings.includes(lowerQuery) || lowerQuery.length <= 2) {
+    console.log(`[GeminiService] Query is greeting or too short. Skipping context retrieval.`);
+    return '';
+  }
 
+  const index = await loadFileIndex();
+  if (!index) {
+    console.error(`[GeminiService] Failed to load file index. Skipping context retrieval.`);
+    return '';
+  }
+
+  if (!anatomicalKeywords) {
+    anatomicalKeywords = compileKeywords(index);
+    console.log(`[GeminiService] Anatomical keywords compiled. Total unique words: ${anatomicalKeywords.size}`);
+  }
+
+  // Tokenize query into words and check if it contains at least one anatomical term
+  const userWords = lowerQuery
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length > 2);
+
+  const isSlashCommand = lowerQuery.startsWith('/');
+  const hasAnatomyKeyword = isSlashCommand || userWords.some(w => anatomicalKeywords.has(w));
+
+  if (!hasAnatomyKeyword) {
+    console.log(`[GeminiService] Query classified as general conversation (no anatomical keywords matched). Skipping context retrieval.`);
+    return '';
+  }
+
+  console.log(`[GeminiService] Anatomical keyword match found or slash command active. Initializing Orama db...`);
   const db = await initOrama(index);
   const matchedPaths = new Set();
   const matchedNames = [];
@@ -122,6 +203,7 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
       if (index[key]) {
         matchedPaths.add(index[key]);
         matchedNames.push(regionName);
+        console.log(`[GeminiService] Match on selected node: "${regionName}" -> "${index[key]}"`);
       }
     }
   }
@@ -129,6 +211,7 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
   // 2. Scan and match user query terms using Orama Search
   if (db && userText && userText.trim().length > 0) {
     try {
+      console.log(`[GeminiService] Executing Orama search for query: "${userText}"`);
       const searchResults = await search(db, {
         term: userText,
         properties: ['key', 'displayName'],
@@ -137,28 +220,33 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
       });
 
       if (searchResults && searchResults.hits) {
+        console.log(`[GeminiService] Orama search returned ${searchResults.hits.length} hits.`);
         for (const hit of searchResults.hits) {
           const doc = hit.document;
           if (doc && doc.path && !matchedPaths.has(doc.path)) {
             matchedPaths.add(doc.path);
             matchedNames.push(doc.displayName);
+            console.log(`[GeminiService] Orama matched doc: "${doc.displayName}" -> "${doc.path}"`);
           }
         }
       }
     } catch (err) {
-      console.warn("SOMA: Orama search failed, falling back to basic matching:", err);
+      console.warn("[GeminiService] Orama search failed, falling back to basic matching:", err);
       // Fallback to basic string containment
-      const normalizedText = normalize(userText);
       const keysSorted = Object.keys(index).sort((a, b) => b.length - a.length);
       let docsCount = matchedPaths.size;
       for (const key of keysSorted) {
         if (docsCount >= 3) break;
-        if (normalizedText.includes(key)) {
+        const cleanedKey = key.replace(/_/g, ' ');
+        const escapedKey = cleanedKey.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+        const regex = new RegExp(`\\b${escapedKey}\\b`, 'i');
+        if (regex.test(userText)) {
           const path = index[key];
           if (!matchedPaths.has(path)) {
             matchedPaths.add(path);
-            matchedNames.push(key.replace(/_/g, ' '));
+            matchedNames.push(cleanedKey);
             docsCount++;
+            console.log(`[GeminiService] Basic regex fallback matched key: "${cleanedKey}" -> "${path}"`);
           }
         }
       }
@@ -167,6 +255,7 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
 
   // 3. Fetch matched files contents and perform Paragraph Sharding
   const allParagraphs = [];
+  console.log(`[GeminiService] Fetching content for matched paths:`, Array.from(matchedPaths));
   for (const path of matchedPaths) {
     try {
       const res = await fetch(`./extracted_texts/${path}`);
@@ -186,9 +275,11 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
             score
           });
         }
+      } else {
+        console.error(`[GeminiService] Failed to fetch context document ${path}. Status: ${res.status}`);
       }
     } catch (err) {
-      console.warn(`Failed to fetch context document ${path}:`, err);
+      console.warn(`[GeminiService] Failed to fetch context document ${path}:`, err);
     }
   }
 
@@ -233,6 +324,10 @@ CRITICAL REQUIREMENT:
 If you are explaining a specific part of the body, or if the user asks about an organ/region, you MUST include a highlight tag in your text in the format: [Highlight: NodeName]
 The NodeName must exactly match one of the region names. Make an educated guess of the node name based on the naming style above.
 For example: "The forehead is covered by the frontal region of the skull [Highlight: Head.Frontal region.l.001]."
+
+AI SIDE-SPECIFICITY AND SIDE LABELING RULE:
+- When explaining a specific side (Left or Right) of a bilateral organ, bone, vessel, or region, you MUST explicitly write "Left" or "Right" in your explanation text next to the region name (e.g., "the Left Kidney", "Nasal Bone L", or "the Right Lower Canine"). This allows SOMA to zoom the camera specifically to that side.
+- If explaining a concept or structure generally or in common, do not force side labels. SOMA will automatically highlight both left and right sides together.
 
 SOMA SKELETAL 3D MODEL MAPPING RULES:
 - Biologically, the human skeleton consists of 206 bones.
@@ -313,6 +408,7 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
       }));
       
       const openAiModel = selectedModel.startsWith('openai/') ? selectedModel.replace('openai/', '') : 'gpt-4o-mini';
+      console.log(`[GeminiService] Direct OpenAI route matched. Model: "${openAiModel}". Messages count: ${openAiFormatMessages.length}`);
 
       const response = await fetch(url, {
         method: 'POST',
@@ -331,16 +427,20 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));
         const errMsg = errData.error?.message || `HTTP error! status: ${response.status}`;
+        console.error(`[GeminiService] OpenAI API response error. Status: ${response.status}. Msg: ${errMsg}`);
         throw new Error(errMsg);
       }
 
       const data = await response.json();
       const rawText = data.choices?.[0]?.message?.content;
       if (!rawText) {
+        console.error(`[GeminiService] OpenAI API returned empty choices.`);
         throw new Error('Received empty response from the OpenAI API.');
       }
+      console.log(`[GeminiService] OpenAI API response received successfully. Response length: ${rawText.length} chars.`);
       return parseAiResponse(rawText);
     } catch (err) {
+      console.error(`[GeminiService] OpenAI API call failed:`, err);
       throw new Error(err.message || err, { cause: err });
     }
   }
@@ -349,28 +449,37 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
   if (!apiKey) {
     if (typeof window !== 'undefined' && window.puter) {
       try {
+        console.log(`[GeminiService] Puter Keyless route matched. Checking auth state...`);
         const signedIn = await window.puter.auth.isSignedIn();
+        console.log(`[GeminiService] Puter auth state: signedIn = ${signedIn}`);
         if (!signedIn) {
+          console.log(`[GeminiService] Puter user not signed in. Triggering signIn popup...`);
           // Trigger the Puter login popup
           await window.puter.auth.signIn();
           const nowSignedIn = await window.puter.auth.isSignedIn();
+          console.log(`[GeminiService] Puter auth state post-popup: signedIn = ${nowSignedIn}`);
           if (!nowSignedIn) {
             throw new Error('You must connect your Puter account to use keyless AI tutoring.');
           }
         }
         
+        console.log(`[GeminiService] Dispatching Puter AI chat query. Model: "${selectedModel}". Messages count: ${apiMessages.length}`);
         // Call the AI chat function using the user's selected model via Puter API
         const response = await window.puter.ai.chat(apiMessages, { model: selectedModel });
         const rawText = response?.message?.content || response?.toString() || '';
         
         if (!rawText) {
+          console.error(`[GeminiService] Puter AI returned empty response.`);
           throw new Error('Received empty response from Puter AI API.');
         }
+        console.log(`[GeminiService] Puter AI response received successfully. Response length: ${rawText.length} chars.`);
         return parseAiResponse(rawText);
       } catch (err) {
+        console.error(`[GeminiService] Puter keyless call failed:`, err);
         throw new Error(err.message || err, { cause: err });
       }
     } else {
+      console.error(`[GeminiService] API key missing and Puter.js environment is not available.`);
       throw new Error('API Key is missing. Please configure it in the settings.');
     }
   }
@@ -402,6 +511,7 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
 
   const geminiModel = selectedModel.startsWith('google/') ? selectedModel.replace('google/', '') : 'gemini-2.5-flash';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
+  console.log(`[GeminiService] Direct Gemini route matched. Model: "${geminiModel}". url: ${url}`);
 
   const response = await fetch(url, {
     method: 'POST',
@@ -423,6 +533,7 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
   if (!response.ok) {
     const errData = await response.json().catch(() => ({}));
     const errMsg = errData.error?.message || `HTTP error! status: ${response.status}`;
+    console.error(`[GeminiService] Gemini API response error. Status: ${response.status}. Msg: ${errMsg}`);
     throw new Error(errMsg);
   }
 
@@ -430,8 +541,10 @@ Provide formal, clear, and structured explanations. Do not use markdown headers 
   const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
   
   if (!rawText) {
+    console.error(`[GeminiService] Gemini API returned empty content Candidates.`);
     throw new Error('Received empty response from the Gemini API.');
   }
 
+  console.log(`[GeminiService] Gemini API response received successfully. Response length: ${rawText.length} chars.`);
   return parseAiResponse(rawText);
 }

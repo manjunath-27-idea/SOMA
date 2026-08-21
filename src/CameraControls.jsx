@@ -1,6 +1,81 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
+import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
+
+const getAnatomicalName = (object) => {
+  if (!object) return '';
+  const systems = ['skeleton', 'cardio', 'nervous', 'visceral', 'heart', 'body', 'head', 'arm', 'leg', 'neck', 'back', 'chest', 'abdomen', 'pelvis'];
+  const hasSystemPrefix = (name) => {
+    if (!name) return false;
+    const lower = name.toLowerCase();
+    const matchedSys = systems.find(sys => lower.startsWith(sys + '.'));
+    if (!matchedSys) return false;
+    const rest = lower.substring(matchedSys.length + 1);
+    const cleanRest = rest.replace(/[._\d]/g, '').replace(/\b[lr]\b/g, '').trim();
+    return cleanRest.length > 0;
+  };
+
+  // 1. If the object itself has a system prefix, use it
+  if (object.name && hasSystemPrefix(object.name)) {
+    return object.name;
+  }
+
+  // 2. Otherwise traverse up to find a parent that has a system prefix
+  let temp = object.parent;
+  while (temp && temp.name && temp.name !== 'Scene') {
+    if (hasSystemPrefix(temp.name)) {
+      return temp.name;
+    }
+    temp = temp.parent;
+  }
+
+  // 3. Fallback: check if the object name has a dot-split
+  if (object.name && object.name.includes('.') && object.name.split('.').length > 1) {
+    return object.name;
+  }
+
+  // 4. Fallback: check parents for a dot-split name
+  temp = object.parent;
+  while (temp && temp.name && temp.name !== 'Scene') {
+    const parentName = temp.name;
+    if (parentName.includes('.') && parentName.split('.').length > 1) {
+      return parentName;
+    }
+    temp = temp.parent;
+  }
+  return object.name || '';
+};
+
+const normalizeMeshName = (name) => {
+  if (!name) return '';
+  let clean = name.toLowerCase().trim();
+  
+  // Strip trailing .g, .j, .t helper suffixes
+  clean = clean.replace(/[._][gjt](?=\b|[._]|$)/i, '');
+  
+  // 1. Strip system prefix at the start
+  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+  
+  // 2. Strip side suffixes like l/r separated by dot, space, underscore, or attached directly
+  clean = clean.replace(/[._\s][lr](?=\b|[._\s]|$)/i, '');
+  clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon|canine|incisor|molar|premolar|tooth|teeth|concha|process)[lr]\b/i, '$1');
+  
+  // Strip left/right whole words
+  clean = clean.replace(/\b(left|right|l|r)\b/gi, '');
+  
+  // 3. Strip trailing numerical suffixes like .001, _2
+  clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
+  clean = clean.replace(/(\D)\d+$/, '$1');
+  
+  // Replace underscores and dots with spaces, replace multiple spaces, and trim
+  return clean.replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim();
+};
+
+const shareParent = (name1, name2) => {
+  if (!name1 || !name2) return false;
+  return normalizeMeshName(name1) === normalizeMeshName(name2);
+};
 
 export function CameraControls({ 
   activeOrgan, 
@@ -13,9 +88,12 @@ export function CameraControls({
   showSkeleton = false,
   showVisceral = false,
   showBody = true,
-  isExploded = false 
+  isExploded = false,
+  onCameraError,
+  onCameraSuccess
 }) {
   const { camera, scene, controls } = useThree();
+  const { active: loading } = useProgress();
   
   // Track target positions for interpolation
   const targetPos = useRef(new THREE.Vector3(0, 0, 5));
@@ -27,7 +105,12 @@ export function CameraControls({
   // Flag to schedule checking scene graph for lazy-loaded / mounting meshes
   const needsTargetSearch = useRef(false);
 
+  // Verification tracking refs
+  const retryCount = useRef(0);
+  const hasLoggedStatus = useRef(false);
+
   const updateCameraTargets = useCallback(() => {
+    console.log("[CameraControls] updateCameraTargets entry. zoomToWholeTour:", zoomToWholeTour, "activeOrgan:", activeOrgan, "highlightedOrgans count:", highlightedOrgans?.length);
     if (zoomToWholeTour && tourRegions.length > 0) {
       let targetMeshes = [];
       const allKeys = tourRegions.flatMap(r => r.keys);
@@ -36,6 +119,8 @@ export function CameraControls({
           targetMeshes.push(child);
         }
       });
+
+      console.log("[CameraControls] zoomToWholeTour traversal found meshes:", targetMeshes.length);
 
       if (targetMeshes.length > 0) {
         const combinedBox = new THREE.Box3();
@@ -61,6 +146,7 @@ export function CameraControls({
         targetLookAt.current.set(0, center.y, 0);
         distance = Math.max(distance * 1.2, 1.2);
         targetPos.current.set(0, center.y + 0.1, distance);
+        console.log("[CameraControls] zoomToWholeTour success. center:", center, "distance:", distance, "targetPos:", targetPos.current);
         return true;
       }
       return false;
@@ -71,52 +157,12 @@ export function CameraControls({
       const defaultZ = (typeof window !== 'undefined' && window.innerWidth < 768) ? 5.5 : 4.5;
       targetPos.current.set(0, 0, defaultZ);
       targetLookAt.current.set(0, -0.2, 0);
+      console.log("[CameraControls] Default camera reset. targetPos:", targetPos.current, "targetLookAt:", targetLookAt.current);
       return true;
     }
 
     // Traverse the scene to locate the target meshes
     let targetMeshes = [];
-    const getAnatomicalName = (object) => {
-      if (!object) return '';
-      let name = object.name || '';
-      let temp = object.parent;
-      while (temp && temp.name && temp.name !== 'Scene') {
-        const parentName = temp.name;
-        if (parentName.startsWith('Arm.') || parentName.startsWith('Leg.') || parentName.startsWith('Head.') || parentName.includes('.')) {
-          if (parentName.split('.').length > 1) {
-            name = parentName;
-            break;
-          }
-        }
-        temp = temp.parent;
-      }
-      return name;
-    };
-    const normalizeMeshName = (name) => {
-      if (!name) return '';
-      let clean = name.toLowerCase().trim();
-      
-      // Strip trailing .g, .j, .t helper suffixes
-      clean = clean.replace(/[._][gjt](\b|[._]|$)/i, '');
-      
-      // 1. Strip system prefix at the start
-      clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
-      
-      // 2. Strip side suffixes like l/r separated by dot, space, underscore, or attached directly
-      clean = clean.replace(/[._\s][lr](\b|[._\s]|$)/i, '');
-      clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon)[lr]$/i, '$1');
-      
-      // 3. Strip trailing numerical suffixes like .001, _2
-      clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
-      clean = clean.replace(/(\D)\d+$/, '$1');
-      
-      // Replace underscores and dots with spaces and trim
-      return clean.replace(/[._]/g, ' ').trim();
-    };
-    const shareParent = (name1, name2) => {
-      if (!name1 || !name2) return false;
-      return normalizeMeshName(name1) === normalizeMeshName(name2);
-    };
 
     scene.traverse((child) => {
       if (child.isMesh) { // Search meshes even if not currently visible to handle pending mounts
@@ -130,6 +176,8 @@ export function CameraControls({
         }
       }
     });
+
+    console.log("[CameraControls] Scene traversal found matching targetMeshes:", targetMeshes.length);
 
     if (targetMeshes.length > 0) {
       // Calculate combined bounding box of all target meshes
@@ -223,19 +271,36 @@ export function CameraControls({
           targetPos.current.set(0, center.y + 0.1, distance);
         }
       }
+
+      console.log("[CameraControls] Target calculations done. center:", center, "size:", size, "distance:", distance, "targetPos:", targetPos.current, "targetLookAt:", targetLookAt.current);
       return true;
     }
     return false;
   }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, isExploded]);
 
   useEffect(() => {
+    // Reset status flags when selection targets change
+    console.log("[CameraControls] Selection target changed. Resetting search state. activeOrgan:", activeOrgan, "highlightedOrgans:", highlightedOrgans, "zoomToWholeTour:", zoomToWholeTour);
+    retryCount.current = 0;
+    hasLoggedStatus.current = false;
+
     // Attempt camera focus calculation immediately
     const found = updateCameraTargets();
     if (found) {
       framesRemaining.current = 60;
       needsTargetSearch.current = false;
+
+      // Log success immediately if found
+      if (!hasLoggedStatus.current && (activeOrgan || (highlightedOrgans && highlightedOrgans.length > 0))) {
+        const name = activeOrgan || (highlightedOrgans.length === 1 ? highlightedOrgans[0] : `${highlightedOrgans.length} regions`);
+        const statusText = `Camera action ok: Focus activated on ${name}`;
+        console.log(statusText);
+        if (onCameraSuccess) onCameraSuccess(statusText);
+        hasLoggedStatus.current = true;
+      }
     } else {
       // Mesh might not be mounted in the scene graph yet due to system layer toggling
+      console.log("[CameraControls] Initial target search failed. Scheduling background retry...");
       needsTargetSearch.current = true;
     }
   }, [
@@ -252,27 +317,90 @@ export function CameraControls({
     showVisceral,
     showBody,
     isExploded,
-    updateCameraTargets
+    updateCameraTargets,
+    onCameraSuccess
   ]);
 
-  useFrame(() => {
+  useFrame((state, delta) => {
     // Retrying search dynamically inside the render loop until meshes are loaded & matched
-    if (needsTargetSearch.current) {
+    if (needsTargetSearch.current && (activeOrgan || (highlightedOrgans && highlightedOrgans.length > 0))) {
       const found = updateCameraTargets();
       if (found) {
+        console.log("[CameraControls] Mesh successfully matched on retry frame!");
         framesRemaining.current = 60;
         needsTargetSearch.current = false;
+
+        // Log success
+        if (!hasLoggedStatus.current) {
+          const name = activeOrgan || (highlightedOrgans.length === 1 ? highlightedOrgans[0] : `${highlightedOrgans.length} regions`);
+          const statusText = `Camera action ok: Focus activated on ${name}`;
+          console.log(statusText);
+          if (onCameraSuccess) onCameraSuccess(statusText);
+          hasLoggedStatus.current = true;
+        }
+      } else {
+        if (loading) {
+          retryCount.current = 0; // Hold search timer while models are loading
+          if (Math.random() < 0.01) { // Log occasionally during active load
+            console.log("[CameraControls] Waiting for models to finish loading before starting target search countdown...");
+          }
+        } else {
+          retryCount.current += 1;
+        }
+        if (retryCount.current % 30 === 0 && retryCount.current > 0) {
+          console.log(`[CameraControls] useFrame retry count: ${retryCount.current}/300. Still searching for: ${activeOrgan || highlightedOrgans}`);
+        }
+        if (retryCount.current >= 300) { // Limit retry to ~5 seconds (300 frames) to allow model loading
+          needsTargetSearch.current = false;
+          console.log("[CameraControls] Search retry limit reached. Giving up.");
+
+          if (!hasLoggedStatus.current) {
+            const targetName = activeOrgan || (highlightedOrgans.length === 1 ? highlightedOrgans[0] : `subgroup of ${highlightedOrgans.length} regions`);
+
+            // Verify if the mesh exists anywhere in the loaded GLTF models (scene graph traverse)
+            let meshExistsInScene = false;
+            const cleanTarget = (activeOrgan || (highlightedOrgans.length > 0 ? highlightedOrgans[0] : '')).toLowerCase().trim()
+              .replace(/[._][gjt](\b|[._]|$)/i, '')
+              .replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '')
+              .replace(/[._\s][lr](\b|[._\s]|$)/i, '')
+              .trim();
+
+            if (cleanTarget) {
+              scene.traverse((child) => {
+                if (child.isMesh && child.name) {
+                  const cleanChild = normalizeMeshName(child.name);
+                  if (cleanChild.includes(cleanTarget)) {
+                    meshExistsInScene = true;
+                  }
+                }
+              });
+            }
+
+            if (meshExistsInScene) {
+              const errMsg = `Camera not activated on ${targetName}`;
+              console.error(errMsg);
+              if (onCameraError) onCameraError(errMsg);
+            } else {
+              const errMsg = `${targetName} doesn't have any mesh in the 3D scene!`;
+              console.error(errMsg);
+              if (onCameraError) onCameraError(errMsg);
+            }
+            hasLoggedStatus.current = true;
+          }
+        }
       }
     }
 
-    // Only lerp the camera position and target during the transition window
+    // Only lerp the camera position and target during the transition window (framerate independent with delta)
     if (framesRemaining.current > 0) {
+      const lerpFactor = 1.0 - Math.exp(-10.0 * Math.min(delta, 0.1));
+
       // Smoothly interpolate the camera position (lerp)
-      camera.position.lerp(targetPos.current, 0.08);
+      camera.position.lerp(targetPos.current, lerpFactor);
 
       // Smoothly interpolate the orbit controls focus target
       if (controls) {
-        controls.target.lerp(targetLookAt.current, 0.08);
+        controls.target.lerp(targetLookAt.current, lerpFactor);
         controls.update();
       }
       framesRemaining.current -= 1;
