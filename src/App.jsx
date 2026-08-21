@@ -9,6 +9,7 @@ import { cardioAnatomyData } from './CardioAnatomyData';
 import { heartAnatomyData } from './HeartAnatomyData';
 import { nervousAnatomyData } from './NervousAnatomyData';
 import { visceralAnatomyData } from './VisceralAnatomyData';
+import { getOrganNode } from './AnatomicalOntology';
 
 const allSystems = [...systems, "Cardiovascular", "Heart", "Nervous", "Visceral"];
 
@@ -468,26 +469,28 @@ function App() {
         ]);
 
         if (response.highlight) {
-          // Verify it's a valid node name (body, skeleton, cardio, heart, nervous, visceral)
+          const ontologyNode = getOrganNode(response.highlight);
           const targetHighlight = response.highlight.toLowerCase();
-          const matchedNode = Object.keys(anatomyData).find(
-            key => key.toLowerCase() === targetHighlight ||
-              key.toLowerCase().includes(targetHighlight)
-          ) || Object.keys(skeletonAnatomyData).find(
-            key => key.toLowerCase() === targetHighlight ||
-              key.toLowerCase().includes(targetHighlight)
-          ) || Object.keys(cardioAnatomyData).find(
-            key => key.toLowerCase() === targetHighlight ||
-              key.toLowerCase().includes(targetHighlight)
-          ) || Object.keys(heartAnatomyData).find(
-            key => key.toLowerCase() === targetHighlight ||
-              key.toLowerCase().includes(targetHighlight)
-          ) || Object.keys(nervousAnatomyData).find(
-            key => key.toLowerCase() === targetHighlight ||
-              key.toLowerCase().includes(targetHighlight)
-          ) || Object.keys(visceralAnatomyData).find(
-            key => key.toLowerCase() === targetHighlight ||
-              key.toLowerCase().includes(targetHighlight)
+          const matchedNode = ontologyNode ? ontologyNode.id : (
+            Object.keys(anatomyData).find(
+              key => key.toLowerCase() === targetHighlight ||
+                key.toLowerCase().includes(targetHighlight)
+            ) || Object.keys(skeletonAnatomyData).find(
+              key => key.toLowerCase() === targetHighlight ||
+                key.toLowerCase().includes(targetHighlight)
+            ) || Object.keys(cardioAnatomyData).find(
+              key => key.toLowerCase() === targetHighlight ||
+                key.toLowerCase().includes(targetHighlight)
+            ) || Object.keys(heartAnatomyData).find(
+              key => key.toLowerCase() === targetHighlight ||
+                key.toLowerCase().includes(targetHighlight)
+            ) || Object.keys(nervousAnatomyData).find(
+              key => key.toLowerCase() === targetHighlight ||
+                key.toLowerCase().includes(targetHighlight)
+            ) || Object.keys(visceralAnatomyData).find(
+              key => key.toLowerCase() === targetHighlight ||
+                key.toLowerCase().includes(targetHighlight)
+            )
           );
           if (matchedNode) {
             if (targetHighlight.includes('heart') || matchedNode.toLowerCase().includes('heart')) {
