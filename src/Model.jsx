@@ -2,6 +2,7 @@ import { useRef, useEffect, useState } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { ANATOMICAL_AXES, STANDARD_HUMAN_HEIGHT, normalizeAnatomicalHierarchy, verifyMeshScaleInvariants } from './AnatomicalStandards';
 
 export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = true, showCardio = true, showHeart = true, showNervous = true, heartbeatActive = false, heartbeatBpm = 72 }) {
   // Load the glTF models from the public directory
@@ -436,6 +437,12 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           }
         }
       });
+    }
+
+    // Execute Biomechanical Standards scale normalization & automated invariant tests
+    if (modelRef.current) {
+      normalizeAnatomicalHierarchy(modelRef.current, STANDARD_HUMAN_HEIGHT);
+      verifyMeshScaleInvariants(modelRef.current, STANDARD_HUMAN_HEIGHT);
     }
   }, [scene, skeleton, cardio, heart, nervous]);
 
