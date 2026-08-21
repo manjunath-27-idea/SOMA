@@ -4,13 +4,14 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ANATOMICAL_AXES, STANDARD_HUMAN_HEIGHT, normalizeAnatomicalHierarchy, verifyMeshScaleInvariants } from './AnatomicalStandards';
 
-export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = true, showCardio = true, showHeart = true, showNervous = true, heartbeatActive = false, heartbeatBpm = 72 }) {
+export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = true, showCardio = true, showHeart = true, showNervous = true, showVisceral = true, heartbeatActive = false, heartbeatBpm = 72 }) {
   // Load the glTF models from the public directory
   const { scene } = useGLTF('./human_model.glb');
   const skeleton = useGLTF('./SkeletonJoints.glb');
   const cardio = useGLTF('./Cardiovascular_system.glb');
   const heart = useGLTF('./Heart.glb');
   const nervous = useGLTF('./Nervous_system.glb');
+  const visceral = useGLTF('./Visceral_systems.glb');
   const [hoveredMeshName, setHoveredMeshName] = useState(null);
   const modelRef = useRef();
   const heartbeatPhaseRef = useRef(0);
@@ -281,29 +282,27 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             const clonedMat = originalMat.clone();
             clonedMat.side = THREE.FrontSide;
 
-            // Programmatically apply anatomical colors based on mesh name & material name
+            // Preserve authentic GLTF maps and textures authored in the 3D model
+            if (originalMat.map) clonedMat.map = originalMat.map;
+            if (originalMat.normalMap) clonedMat.normalMap = originalMat.normalMap;
+            if (originalMat.bumpMap) clonedMat.bumpMap = originalMat.bumpMap;
+            if (originalMat.roughnessMap) clonedMat.roughnessMap = originalMat.roughnessMap;
+            if (originalMat.metalnessMap) clonedMat.metalnessMap = originalMat.metalnessMap;
+
+            // Only apply yellow fiber accent if the material is plain untextured white (#ffffff/#cccccc)
+            const isPlainWhite = !originalMat.map && (
+              !originalMat.color ||
+              originalMat.color.getHexString() === 'ffffff' ||
+              originalMat.color.getHexString() === 'cccccc'
+            );
+
             const meshOrMatName = `${child.name} ${originalMat.name || ''}`.toLowerCase();
-            if (meshOrMatName.includes('brain') || meshOrMatName.includes('cerebrum') || meshOrMatName.includes('cerebellum') || meshOrMatName.includes('lobe') || meshOrMatName.includes('stem')) {
-              clonedMat.color.set('#f472b6'); // Soft brain pink/magenta
-              clonedMat.roughness = 0.55;
-              clonedMat.metalness = 0.05;
-            } else if (meshOrMatName.includes('eye') || meshOrMatName.includes('cornea') || meshOrMatName.includes('iris') || meshOrMatName.includes('lens')) {
-              if (meshOrMatName.includes('cornea')) {
-                clonedMat.color.set('#e2e8f0');
-                clonedMat.transparent = true;
-                clonedMat.opacity = 0.3;
-              } else if (meshOrMatName.includes('iris')) {
-                clonedMat.color.set('#3b82f6'); // Blue iris
-              } else if (meshOrMatName.includes('lens')) {
-                clonedMat.color.set('#93c5fd');
-                clonedMat.transparent = true;
-                clonedMat.opacity = 0.5;
-              }
-            } else {
-              // Bright anatomical gold/yellow for all nerves, spinal cord, & branches
-              clonedMat.color.set('#eab308');
+            if (isPlainWhite && (meshOrMatName.includes('nerve') || meshOrMatName.includes('spinal') || meshOrMatName.includes('ganglion') || meshOrMatName.includes('plexus'))) {
+              clonedMat.color.set('#facc15'); // Warm golden yellow accent for untextured nerve fibers
               clonedMat.roughness = 0.35;
-              clonedMat.metalness = 0.1;
+            } else if (originalMat.color) {
+              // Preserve original GLTF authored color for brain matter, eyes, optic structures
+              clonedMat.color.copy(originalMat.color);
             }
 
             originalMaterialsRef.current.set(cacheKey, {
@@ -314,7 +313,45 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               bumpMap: originalMat.bumpMap || null,
               roughnessMap: originalMat.roughnessMap || null,
               metalnessMap: originalMat.metalnessMap || null,
-              roughness: clonedMat.roughness ?? 0.35,
+              roughness: clonedMat.roughness ?? 0.6,
+              metalness: clonedMat.metalness ?? 0.1,
+              opacity: originalMat.opacity ?? 1.0,
+              transparent: originalMat.transparent ?? false
+            });
+            child.material = clonedMat;
+          }
+        }
+      });
+    }
+
+    // Configure visceral system scene shadows and material settings
+    if (visceral && visceral.scene) {
+      visceral.scene.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+
+          const cacheKey = `visceral_${child.name}`;
+          if (!originalMaterialsRef.current.has(cacheKey)) {
+            const originalMat = child.material;
+            const clonedMat = originalMat.clone();
+            clonedMat.side = THREE.FrontSide;
+
+            if (originalMat.map) clonedMat.map = originalMat.map;
+            if (originalMat.normalMap) clonedMat.normalMap = originalMat.normalMap;
+            if (originalMat.bumpMap) clonedMat.bumpMap = originalMat.bumpMap;
+            if (originalMat.roughnessMap) clonedMat.roughnessMap = originalMat.roughnessMap;
+            if (originalMat.metalnessMap) clonedMat.metalnessMap = originalMat.metalnessMap;
+
+            originalMaterialsRef.current.set(cacheKey, {
+              material: originalMat,
+              color: clonedMat.color.clone(),
+              map: originalMat.map || null,
+              normalMap: originalMat.normalMap || null,
+              bumpMap: originalMat.bumpMap || null,
+              roughnessMap: originalMat.roughnessMap || null,
+              metalnessMap: originalMat.metalnessMap || null,
+              roughness: clonedMat.roughness ?? 0.6,
               metalness: clonedMat.metalness ?? 0.1,
               opacity: originalMat.opacity ?? 1.0,
               transparent: originalMat.transparent ?? false
@@ -720,7 +757,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, heart, nervous, highlightedOrgans]);
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, heart, nervous, visceral, highlightedOrgans]);
 
   // Handle pointer interactions
   const handlePointerMove = (e) => {
@@ -798,6 +835,16 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           />
         </group>
       )}
+      {showVisceral && (
+        <group name="visceral-group">
+          <primitive
+            object={visceral.scene}
+            onPointerMove={handlePointerMove}
+            onPointerOut={handlePointerOut}
+            onClick={handlePointerClick}
+          />
+        </group>
+      )}
     </group>
   );
 }
@@ -808,3 +855,4 @@ useGLTF.preload('./SkeletonJoints.glb');
 useGLTF.preload('./Cardiovascular_system.glb');
 useGLTF.preload('./Heart.glb');
 useGLTF.preload('./Nervous_system.glb');
+useGLTF.preload('./Visceral_systems.glb');

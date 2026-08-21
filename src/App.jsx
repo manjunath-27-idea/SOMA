@@ -1324,6 +1324,7 @@ ${data.clinical}
               showHeart={showHeart}
               showCardio={showCardio}
               showNervous={showNervous}
+              showVisceral={showVisceral}
             />
 
             <OrbitControls
