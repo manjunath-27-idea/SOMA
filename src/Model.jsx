@@ -297,11 +297,41 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             );
 
             const meshOrMatName = `${child.name} ${originalMat.name || ''}`.toLowerCase();
-            if (isPlainWhite && (meshOrMatName.includes('nerve') || meshOrMatName.includes('spinal') || meshOrMatName.includes('ganglion') || meshOrMatName.includes('plexus'))) {
+            const isCornea = meshOrMatName.includes('cornea');
+            const isIris = meshOrMatName.includes('iris');
+            const isLens = meshOrMatName.includes('lens');
+            const isSclera = meshOrMatName.includes('sclera') || meshOrMatName.includes('eyeball') || meshOrMatName.includes('globe');
+
+            if (isCornea) {
+              // Real Human Cornea: Crystal-clear glass dome with wet specular highlight
+              clonedMat.color.set('#ffffff');
+              clonedMat.roughness = 0.02; // Wet glass-smooth specular highlight
+              clonedMat.metalness = 0.0;
+              clonedMat.transparent = true;
+              clonedMat.opacity = 0.22; // Transparent so underlying iris & pupil are visible
+              clonedMat.depthWrite = false; // Prevents depth-buffer occlusion of iris
+              clonedMat.side = THREE.DoubleSide;
+            } else if (isIris) {
+              if (!originalMat.map) clonedMat.color.set('#2563eb');
+              clonedMat.roughness = 0.25;
+              clonedMat.metalness = 0.0;
+              clonedMat.transparent = false;
+              clonedMat.opacity = 1.0;
+            } else if (isLens) {
+              clonedMat.color.set('#e0f2fe');
+              clonedMat.roughness = 0.05;
+              clonedMat.transparent = true;
+              clonedMat.opacity = 0.3;
+              clonedMat.depthWrite = false;
+            } else if (isSclera) {
+              if (!originalMat.map) clonedMat.color.set('#f8fafc');
+              clonedMat.roughness = 0.15;
+              clonedMat.metalness = 0.0;
+            } else if (isPlainWhite && (meshOrMatName.includes('nerve') || meshOrMatName.includes('spinal') || meshOrMatName.includes('ganglion') || meshOrMatName.includes('plexus'))) {
               clonedMat.color.set('#facc15'); // Warm golden yellow accent for untextured nerve fibers
               clonedMat.roughness = 0.35;
             } else if (originalMat.color) {
-              // Preserve original GLTF authored color for brain matter, eyes, optic structures
+              // Preserve original GLTF authored color for brain matter & other structures
               clonedMat.color.copy(originalMat.color);
             }
 
@@ -315,8 +345,10 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               metalnessMap: originalMat.metalnessMap || null,
               roughness: clonedMat.roughness ?? 0.6,
               metalness: clonedMat.metalness ?? 0.1,
-              opacity: originalMat.opacity ?? 1.0,
-              transparent: originalMat.transparent ?? false
+              opacity: clonedMat.opacity ?? 1.0,
+              transparent: clonedMat.transparent ?? false,
+              depthWrite: clonedMat.depthWrite ?? true,
+              side: clonedMat.side ?? THREE.FrontSide
             });
             child.material = clonedMat;
           }
@@ -751,6 +783,8 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               child.material.transparent = orig.transparent;
               if ('roughness' in child.material) child.material.roughness = orig.roughness;
               if ('metalness' in child.material) child.material.metalness = orig.metalness;
+              if ('depthWrite' in child.material && orig.depthWrite !== undefined) child.material.depthWrite = orig.depthWrite;
+              if ('side' in child.material && orig.side !== undefined) child.material.side = orig.side;
               child.material.needsUpdate = true;
             }
           }
