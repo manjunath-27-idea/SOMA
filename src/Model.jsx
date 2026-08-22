@@ -159,37 +159,7 @@ function getScleraTexture() {
   return cachedScleraTexture;
 }
 
-// Procedural Sclera Surface Micro-Bump Normal Map Generator
-let cachedScleraNormalMap = null;
-function getScleraNormalMap() {
-  if (cachedScleraNormalMap) return cachedScleraNormalMap;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  const imgData = ctx.createImageData(512, 256);
-  const data = imgData.data;
-
-  for (let y = 0; y < 256; y++) {
-    for (let x = 0; x < 512; x++) {
-      const idx = (y * 512 + x) * 4;
-      const nx = (Math.random() - 0.5) * 0.12;
-      const ny = (Math.random() - 0.5) * 0.12;
-      const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-
-      data[idx] = Math.floor((nx * 0.5 + 0.5) * 255);
-      data[idx + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
-      data[idx + 2] = Math.floor((nz * 0.5 + 0.5) * 255);
-      data[idx + 3] = 255;
-    }
-  }
-
-  ctx.putImageData(imgData, 0, 0);
-  cachedScleraNormalMap = new THREE.CanvasTexture(canvas);
-  cachedScleraNormalMap.needsUpdate = true;
-  return cachedScleraNormalMap;
-}
 
 export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = true, showCardio = true, showHeart = true, showNervous = true, showVisceral = true, heartbeatActive = false, heartbeatBpm = 72 }) {
   // Load the glTF models from the public directory
