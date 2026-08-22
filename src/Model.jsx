@@ -759,11 +759,11 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             const isCornea = meshOrMatName.includes('cornea');
             const isIris = meshOrMatName.includes('iris');
             const isLens = meshOrMatName.includes('lens');
-            const isAnteriorEnvelope = meshOrMatName.includes('anterior segment') || meshOrMatName.includes('anterior chamber') || meshOrMatName.includes('zonular');
+            const isInternalStructure = meshOrMatName.includes('anterior segment') || meshOrMatName.includes('anterior chamber') || meshOrMatName.includes('zonular') || meshOrMatName.includes('vitreous');
             const isSclera = meshOrMatName.includes('sclera') || meshOrMatName.includes('posterior segment') || meshOrMatName.includes('eyeball') || meshOrMatName.includes('globe');
 
-            if (isAnteriorEnvelope) {
-              // Hide outer GLTF envelope spheres (Anterior Segment/Chamber) that block the Iris and Cornea
+            if (isInternalStructure) {
+              // Hide inner working structures so only external realistic cornea, iris, pupil, and sclera render
               child.visible = false;
               clonedMat.transparent = true;
               clonedMat.opacity = 0.0;
@@ -798,7 +798,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               clonedMat.transparent = true;
               clonedMat.opacity = 0.0;
               clonedMat.depthWrite = false;
-            } else if (isSclera && !isAnteriorEnvelope) {
+            } else if (isSclera && !isInternalStructure) {
               // Pristine Ivory Sclera: Smooth white eyeball sphere behind cornea
               child.visible = true;
               clonedMat.map = getScleraTexture();
