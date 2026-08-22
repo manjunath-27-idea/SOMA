@@ -20,20 +20,52 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
   const heartYMaxRef = useRef(0.1);
   const needsResetRef = useRef(false);
 
+  // Viewport presence state for smooth recovery to neutral gaze on pointer leave
+  const isMouseInViewportRef = useRef(true);
+
+  // Procedural micro-saccades generator for authentic human gaze presence
+  const microSaccadeRef = useRef({
+    timer: 0,
+    interval: 2.0,
+    offsetYaw: 0,
+    offsetPitch: 0
+  });
+
   // Ref to store eye tracking data, eyeball centers, quaternions, pupil scale & original transforms
   const eyeTrackingRef = useRef({
     leftEyeMeshes: [],
     rightEyeMeshes: [],
     leftPupils: [],
     rightPupils: [],
+    nerveMeshes: [],
     leftCenterWorld: new THREE.Vector3(),
     rightCenterWorld: new THREE.Vector3(),
     currentQuatLeft: new THREE.Quaternion(),
     currentQuatRight: new THREE.Quaternion(),
-    currentPupilScale: 1.0,
+    currentPupilScale: 0.5,
     originalTransforms: new Map(),
     initialized: false
   });
+
+  useEffect(() => {
+    const handleMouseLeave = () => { isMouseInViewportRef.current = false; };
+    const handleMouseEnter = () => { isMouseInViewportRef.current = true; };
+
+    window.addEventListener('mouseleave', handleMouseLeave);
+    window.addEventListener('mouseout', (e) => {
+      if (!e.relatedTarget && !e.toElement) isMouseInViewportRef.current = false;
+    });
+    window.addEventListener('mouseenter', handleMouseEnter);
+    window.addEventListener('blur', handleMouseLeave);
+    window.addEventListener('focus', handleMouseEnter);
+
+    return () => {
+      window.removeEventListener('mouseleave', handleMouseLeave);
+      window.removeEventListener('mouseenter', handleMouseEnter);
+      window.removeEventListener('blur', handleMouseLeave);
+      window.removeEventListener('focus', handleMouseEnter);
+    };
+  }, []);
 
   // Slow continuous rotation in Y direction and elastic heartbeat animation
   useFrame((state, delta) => {
@@ -170,11 +202,29 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
       }
     }
 
-    // 3. Real-Time 3D Eye Mouse Tracking & Biological Pupil Accommodation (Miosis/Mydriasis)
+    // 3. Real-Time 3D Ocular Dynamics, Pupillary Accommodation & Bio-Electric Pulse Sync
     if (showNervous && eyeTrackingRef.current.initialized) {
-      const { leftEyeMeshes, rightEyeMeshes, leftPupils, rightPupils, leftCenterWorld, rightCenterWorld, originalTransforms } = eyeTrackingRef.current;
+      const {
+        leftEyeMeshes,
+        rightEyeMeshes,
+        leftPupils,
+        rightPupils,
+        nerveMeshes,
+        leftCenterWorld,
+        rightCenterWorld,
+        originalTransforms
+      } = eyeTrackingRef.current;
 
-      // Dynamically update current centers in world space
+      // Update procedural micro-saccades (subtle random micro-jitters of ~0.5° every 1.5s--2.5s)
+      microSaccadeRef.current.timer += delta;
+      if (microSaccadeRef.current.timer >= microSaccadeRef.current.interval) {
+        microSaccadeRef.current.timer = 0;
+        microSaccadeRef.current.interval = 1.5 + Math.random() * 1.0;
+        microSaccadeRef.current.offsetYaw = (Math.random() - 0.5) * 0.0174; // +/- 0.5° in radians
+        microSaccadeRef.current.offsetPitch = (Math.random() - 0.5) * 0.0174; // +/- 0.5° in radians
+      }
+
+      // Dynamically update left & right eye centers in world space
       if (leftEyeMeshes.length > 0) {
         const bL = new THREE.Box3();
         leftEyeMeshes.forEach(m => bL.expandByObject(m));
@@ -186,83 +236,134 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
         bR.getCenter(rightCenterWorld);
       }
 
-      // Unproject mouse cursor (state.pointer) to 3D world target
-      const mouseVec = new THREE.Vector3(state.pointer.x, state.pointer.y, 0.5);
-      mouseVec.unproject(state.camera);
-      const rayDir = mouseVec.sub(state.camera.position).normalize();
+      const targetQuatL = new THREE.Quaternion();
+      const targetQuatR = new THREE.Quaternion();
+      let targetPupilScale = 0.5; // Baseline resting pupil size
 
-      const focusPlaneDistance = state.camera.position.distanceTo(leftCenterWorld);
-      const targetWorldPos = state.camera.position.clone().add(rayDir.multiplyScalar(focusPlaneDistance));
+      // Viewport recovery: Track cursor target if mouse is inside window; otherwise smoothly return to neutral gaze
+      if (isMouseInViewportRef.current) {
+        // Unproject mouse cursor (state.pointer) to 3D world target position
+        const mouseVec = new THREE.Vector3(state.pointer.x, state.pointer.y, 0.5);
+        mouseVec.unproject(state.camera);
+        const rayDir = mouseVec.sub(state.camera.position).normalize();
 
-      // Model quaternion for orientation compensation
-      const modelInvQuat = modelRef.current ? modelRef.current.quaternion.clone().invert() : new THREE.Quaternion();
+        const focusPlaneDistance = state.camera.position.distanceTo(leftCenterWorld);
+        const targetWorldPos = state.camera.position.clone().add(rayDir.multiplyScalar(focusPlaneDistance));
 
-      // Left Eye Target Orientation
-      const dirL = targetWorldPos.clone().sub(leftCenterWorld).normalize();
-      const localDirL = dirL.applyQuaternion(modelInvQuat);
-      let yawL = Math.atan2(localDirL.x, localDirL.z);
-      let pitchL = Math.atan2(-localDirL.y, Math.hypot(localDirL.x, localDirL.z));
+        // Model quaternion for orientation compensation
+        const modelInvQuat = modelRef.current ? modelRef.current.quaternion.clone().invert() : new THREE.Quaternion();
 
-      // Anatomical human orbit limits (+/- 32° yaw, +/- 22° pitch)
-      const maxYaw = Math.PI * 0.18;
-      const maxPitch = Math.PI * 0.12;
-      yawL = THREE.MathUtils.clamp(yawL, -maxYaw, maxYaw);
-      pitchL = THREE.MathUtils.clamp(pitchL, -maxPitch, maxPitch);
+        // Independent Ocular LookAt Orientation for Left Eye (eye_L)
+        const dirL = targetWorldPos.clone().sub(leftCenterWorld).normalize();
+        const localDirL = dirL.applyQuaternion(modelInvQuat);
+        let yawL = Math.atan2(localDirL.x, localDirL.z);
+        let pitchL = Math.atan2(-localDirL.y, Math.hypot(localDirL.x, localDirL.z));
 
-      const targetQuatL = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitchL, yawL, 0, 'YXZ'));
-      eyeTrackingRef.current.currentQuatLeft.slerp(targetQuatL, 1 - Math.exp(-14 * delta));
+        // Independent Ocular LookAt Orientation for Right Eye (eye_R)
+        const dirR = targetWorldPos.clone().sub(rightCenterWorld).normalize();
+        const localDirR = dirR.applyQuaternion(modelInvQuat);
+        let yawR = Math.atan2(localDirR.x, localDirR.z);
+        let pitchR = Math.atan2(-localDirR.y, Math.hypot(localDirR.x, localDirR.z));
 
-      // Right Eye Target Orientation
-      const dirR = targetWorldPos.clone().sub(rightCenterWorld).normalize();
-      const localDirR = dirR.applyQuaternion(modelInvQuat);
-      let yawR = Math.atan2(localDirR.x, localDirR.z);
-      let pitchR = Math.atan2(-localDirR.y, Math.hypot(localDirR.x, localDirR.z));
-      yawR = THREE.MathUtils.clamp(yawR, -maxYaw, maxYaw);
-      pitchR = THREE.MathUtils.clamp(pitchR, -maxPitch, maxPitch);
+        // Add procedural micro-saccades for living human gaze presence
+        yawL += microSaccadeRef.current.offsetYaw;
+        pitchL += microSaccadeRef.current.offsetPitch;
+        yawR += microSaccadeRef.current.offsetYaw;
+        pitchR += microSaccadeRef.current.offsetPitch;
 
-      const targetQuatR = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitchR, yawR, 0, 'YXZ'));
-      eyeTrackingRef.current.currentQuatRight.slerp(targetQuatR, 1 - Math.exp(-14 * delta));
+        // Physiological rotation limits:
+        // Horizontal yaw: +/- 35° (adduction/abduction limits)
+        // Vertical pitch: -25° down to +30° up
+        const maxYaw = (35 * Math.PI) / 180;
+        const minPitch = (-25 * Math.PI) / 180;
+        const maxPitch = (30 * Math.PI) / 180;
 
-      // Biological Pupil Dilation & Constriction (Distance-based accommodation reflex)
-      const cursorDist = leftCenterWorld.distanceTo(targetWorldPos);
-      const normDist = THREE.MathUtils.clamp((cursorDist - 0.7) / 2.5, 0.0, 1.0);
-      // Smoothstep transition: near focus constricts pupil (~0.72x), far focus dilates pupil (~1.48x)
-      const targetPupilScale = THREE.MathUtils.lerp(0.72, 1.48, normDist * normDist * (3.0 - 2.0 * normDist));
-      eyeTrackingRef.current.currentPupilScale = THREE.MathUtils.damp(eyeTrackingRef.current.currentPupilScale, targetPupilScale, 7.0, delta);
+        yawL = THREE.MathUtils.clamp(yawL, -maxYaw, maxYaw);
+        pitchL = THREE.MathUtils.clamp(pitchL, minPitch, maxPitch);
+        yawR = THREE.MathUtils.clamp(yawR, -maxYaw, maxYaw);
+        pitchR = THREE.MathUtils.clamp(pitchR, minPitch, maxPitch);
+
+        targetQuatL.setFromEuler(new THREE.Euler(pitchL, yawL, 0, 'YXZ'));
+        targetQuatR.setFromEuler(new THREE.Euler(pitchR, yawR, 0, 'YXZ'));
+
+        // 3D Euclidean Distance calculation: d = sqrt((dx)^2 + (dy)^2 + (dz)^2)
+        const d = leftCenterWorld.distanceTo(targetWorldPos);
+
+        // Near Object (d < 0.6m): Pupillary Constriction (Miosis) -> S = 0.35 (sharp aperture for depth of field)
+        // Far Object (d > 2.5m): Pupillary Dilation (Mydriasis) -> S = 1.0 (1.45x expanded aperture)
+        if (d <= 0.6) {
+          targetPupilScale = 0.35;
+        } else if (d >= 2.5) {
+          targetPupilScale = 1.0;
+        } else {
+          const t = (d - 0.6) / 1.9;
+          const smoothT = t * t * (3.0 - 2.0 * t);
+          targetPupilScale = THREE.MathUtils.lerp(0.35, 1.0, smoothT);
+        }
+      }
+
+      // Slerp quaternions with realistic human saccadic responsiveness (~0.10 damping)
+      eyeTrackingRef.current.currentQuatLeft.slerp(targetQuatL, 1 - Math.exp(-11 * delta));
+      eyeTrackingRef.current.currentQuatRight.slerp(targetQuatR, 1 - Math.exp(-11 * delta));
+
+      // Damped pupil scale transition mirroring parasympathetic/sympathetic latency (T_reaction ~ 180ms-240ms)
+      const prevPupilScale = eyeTrackingRef.current.currentPupilScale;
+      eyeTrackingRef.current.currentPupilScale = THREE.MathUtils.damp(
+        prevPupilScale,
+        targetPupilScale,
+        5.5,
+        delta
+      );
 
       // Apply rotations around eyeball centers
       const qL = eyeTrackingRef.current.currentQuatLeft;
       leftEyeMeshes.forEach((mesh) => {
         const orig = originalTransforms.get(mesh.uuid);
-        if (orig) {
-          mesh.quaternion.copy(orig.quaternion).premultiply(qL);
-        }
+        if (orig) mesh.quaternion.copy(orig.quaternion).premultiply(qL);
       });
 
       const qR = eyeTrackingRef.current.currentQuatRight;
       rightEyeMeshes.forEach((mesh) => {
         const orig = originalTransforms.get(mesh.uuid);
-        if (orig) {
-          mesh.quaternion.copy(orig.quaternion).premultiply(qR);
-        }
+        if (orig) mesh.quaternion.copy(orig.quaternion).premultiply(qR);
       });
 
       // Apply biological pupil dilation/constriction scale
       const pScale = eyeTrackingRef.current.currentPupilScale;
       [...leftPupils, ...rightPupils].forEach((mesh) => {
         const orig = originalTransforms.get(mesh.uuid);
-        if (orig) {
-          mesh.scale.copy(orig.scale).multiplyScalar(pScale);
-        }
+        if (orig) mesh.scale.copy(orig.scale).multiplyScalar(pScale);
       });
-    } else if (eyeTrackingRef.current.initialized && eyeTrackingRef.current.currentPupilScale !== 1.0) {
-      // Smooth reset when Nervous layer is deactivated
+
+      // Bio-Electric Pulse Wave Synchronization along Optic (CN II) & Oculomotor (CN III) Pathways
+      if (nerveMeshes && nerveMeshes.length > 0) {
+        const isPupilChanging = Math.abs(targetPupilScale - prevPupilScale) > 0.005;
+        const pulsePhase = state.clock.elapsedTime * 7.0;
+
+        nerveMeshes.forEach((mesh, idx) => {
+          if (mesh.material && mesh.material.color) {
+            const wave = Math.sin(pulsePhase - idx * 0.7) * 0.5 + 0.5;
+            const baseColor = new THREE.Color('#facc15'); // Anatomical nerve gold
+            const pulseColor = new THREE.Color('#38bdf8'); // Bio-electric cyan
+
+            if (isPupilChanging || activeOrgan?.toLowerCase().includes('optic') || activeOrgan?.toLowerCase().includes('oculomotor') || activeOrgan?.toLowerCase().includes('nervous')) {
+              mesh.material.color.lerpColors(baseColor, pulseColor, wave * 0.75);
+              mesh.material.roughness = 0.25;
+            } else {
+              mesh.material.color.lerp(baseColor, delta * 3.0);
+              mesh.material.roughness = 0.35;
+            }
+          }
+        });
+      }
+    } else if (eyeTrackingRef.current.initialized && eyeTrackingRef.current.currentPupilScale !== 0.5) {
+      // Smooth reset to neutral gaze and baseline pupil size when Nervous layer is deactivated
       const { leftEyeMeshes, rightEyeMeshes, leftPupils, rightPupils, originalTransforms } = eyeTrackingRef.current;
 
       const identityQuat = new THREE.Quaternion();
       eyeTrackingRef.current.currentQuatLeft.slerp(identityQuat, 1 - Math.exp(-10 * delta));
       eyeTrackingRef.current.currentQuatRight.slerp(identityQuat, 1 - Math.exp(-10 * delta));
-      eyeTrackingRef.current.currentPupilScale = THREE.MathUtils.damp(eyeTrackingRef.current.currentPupilScale, 1.0, 6.0, delta);
+      eyeTrackingRef.current.currentPupilScale = THREE.MathUtils.damp(eyeTrackingRef.current.currentPupilScale, 0.5, 6.0, delta);
 
       const qL = eyeTrackingRef.current.currentQuatLeft;
       leftEyeMeshes.forEach((mesh) => {
@@ -399,6 +500,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
       const rightMeshes = [];
       const leftPupils = [];
       const rightPupils = [];
+      const nerveMeshes = [];
       const tempCenter = new THREE.Vector3();
 
       nervous.scene.traverse((child) => {
@@ -444,6 +546,17 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               rightMeshes.push(child);
               if (isPupil || meshOrMatName.includes('iris')) rightPupils.push(child);
             }
+          }
+
+          // Optic Nerve (CN II) & Oculomotor Nerve (CN III) pathway detection for electrical pulse wave synchronization
+          const isCraniallySynched = (
+            meshOrMatName.includes('optic nerve') ||
+            meshOrMatName.includes('optic chiasm') ||
+            meshOrMatName.includes('optic tract') ||
+            meshOrMatName.includes('oculomotor')
+          );
+          if (isCraniallySynched) {
+            nerveMeshes.push(child);
           }
 
           const cacheKey = `nervous_${child.name}`;
@@ -540,6 +653,7 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
       eyeTrackingRef.current.rightEyeMeshes = rightMeshes;
       eyeTrackingRef.current.leftPupils = leftPupils;
       eyeTrackingRef.current.rightPupils = rightPupils;
+      eyeTrackingRef.current.nerveMeshes = nerveMeshes;
       eyeTrackingRef.current.initialized = leftMeshes.length > 0 || rightMeshes.length > 0;
     }
 
