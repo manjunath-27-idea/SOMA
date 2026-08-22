@@ -888,17 +888,20 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             originalMaterialsRef.current.set(cacheKey, {
               material: originalMat,
               color: clonedMat.color.clone(),
-              map: originalMat.map || null,
-              normalMap: originalMat.normalMap || null,
-              bumpMap: originalMat.bumpMap || null,
-              roughnessMap: originalMat.roughnessMap || null,
-              metalnessMap: originalMat.metalnessMap || null,
-              roughness: originalMat.roughness ?? 0.6,
-              metalness: originalMat.metalness ?? 0.1,
-              opacity: originalMat.opacity ?? 1.0,
-              transparent: originalMat.transparent ?? false,
-              depthWrite: originalMat.depthWrite ?? true,
-              side: originalMat.side ?? THREE.FrontSide
+              map: clonedMat.map || originalMat.map || null,
+              normalMap: clonedMat.normalMap || originalMat.normalMap || null,
+              bumpMap: clonedMat.bumpMap || originalMat.bumpMap || null,
+              roughnessMap: clonedMat.roughnessMap || originalMat.roughnessMap || null,
+              metalnessMap: clonedMat.metalnessMap || originalMat.metalnessMap || null,
+              roughness: clonedMat.roughness ?? originalMat.roughness ?? 0.6,
+              metalness: clonedMat.metalness ?? originalMat.metalness ?? 0.1,
+              clearcoat: clonedMat.clearcoat ?? 0.0,
+              clearcoatRoughness: clonedMat.clearcoatRoughness ?? 0.0,
+              ior: clonedMat.ior ?? 1.5,
+              opacity: clonedMat.opacity ?? originalMat.opacity ?? 1.0,
+              transparent: clonedMat.transparent ?? originalMat.transparent ?? false,
+              depthWrite: clonedMat.depthWrite ?? originalMat.depthWrite ?? true,
+              side: clonedMat.side ?? originalMat.side ?? THREE.FrontSide
             });
             child.material = clonedMat;
           }
@@ -1352,6 +1355,9 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               child.material.transparent = orig.transparent;
               if ('roughness' in child.material) child.material.roughness = orig.roughness;
               if ('metalness' in child.material) child.material.metalness = orig.metalness;
+              if ('clearcoat' in child.material && orig.clearcoat !== undefined) child.material.clearcoat = orig.clearcoat;
+              if ('clearcoatRoughness' in child.material && orig.clearcoatRoughness !== undefined) child.material.clearcoatRoughness = orig.clearcoatRoughness;
+              if ('ior' in child.material && orig.ior !== undefined) child.material.ior = orig.ior;
               if ('depthWrite' in child.material && orig.depthWrite !== undefined) child.material.depthWrite = orig.depthWrite;
               if ('side' in child.material && orig.side !== undefined) child.material.side = orig.side;
               child.material.needsUpdate = true;
