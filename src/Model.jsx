@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { STANDARD_HUMAN_HEIGHT, normalizeAnatomicalHierarchy, verifyMeshScaleInvariants } from './AnatomicalStandards';
 
-// Procedural Photorealistic Dual-Zone Iris Texture Generator (Limbal Ring, Ciliary Zone & Amber Collarette)
+// Procedural Photorealistic Warm Golden-Amber Chestnut Iris Texture Generator (Matching Reference Image)
 let cachedIrisTexture = null;
 function getIrisTexture() {
   if (cachedIrisTexture) return cachedIrisTexture;
@@ -17,22 +17,22 @@ function getIrisTexture() {
   const cy = 512;
   const outerR = 500;
 
-  // 1. Base Radial Gradient (Limbal Border to Deep Blue/Hazel Stroma)
+  // 1. Base Radial Gradient (Dark Espresso Limbal Border to Warm Amber Chestnut Stroma)
   const grad = ctx.createRadialGradient(cx, cy, outerR * 0.1, cx, cy, outerR);
   grad.addColorStop(0.0, '#000000');
-  grad.addColorStop(0.18, '#0f172a');
-  grad.addColorStop(0.35, '#1e3a8a'); // Deep navy sphincter base
-  grad.addColorStop(0.58, '#2563eb'); // Vivid blue stroma
-  grad.addColorStop(0.78, '#3b82f6'); // Outer blue-gray fibers
-  grad.addColorStop(0.92, '#1e272e'); // Soft limbal inner ring
-  grad.addColorStop(1.0, '#0f172a');  // Dark charcoal limbal ring
+  grad.addColorStop(0.18, '#2a0e05'); // Dark mahogany pupillary border
+  grad.addColorStop(0.38, '#78350f'); // Deep chestnut brown stroma
+  grad.addColorStop(0.62, '#b45309'); // Warm copper ciliary zone
+  grad.addColorStop(0.82, '#d97706'); // Golden honey outer stroma
+  grad.addColorStop(0.93, '#261005'); // Dark brown limbal ring
+  grad.addColorStop(1.0, '#0f0704');  // Dark charcoal espresso outer border
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 1024);
 
-  // 2. Radial Dual-Tone Stroma Fibers (560 high-density spokes with micro-striations)
+  // 2. Radial Dual-Tone Stroma Crypts & Fibers (640 high-density organic spokes)
   ctx.save();
   ctx.translate(cx, cy);
-  const fiberCount = 560;
+  const fiberCount = 640;
   for (let i = 0; i < fiberCount; i++) {
     ctx.rotate((1 / fiberCount) * Math.PI * 2);
 
@@ -43,34 +43,35 @@ function getIrisTexture() {
     ctx.moveTo(rStart, 0);
 
     const midR = (rStart + rEnd) * 0.5;
-    const midOffsetY = (Math.random() - 0.5) * 16;
+    const midOffsetY = (Math.random() - 0.5) * 18;
 
     ctx.quadraticCurveTo(midR, midOffsetY, rEnd, 0);
 
     const rnd = Math.random();
-    if (rnd > 0.78) ctx.strokeStyle = 'rgba(217, 119, 6, 0.6)';        // Golden amber
-    else if (rnd > 0.40) ctx.strokeStyle = 'rgba(165, 243, 252, 0.45)'; // Luminous cyan/blue
-    else ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';                 // White fiber highlight
+    if (rnd > 0.75) ctx.strokeStyle = 'rgba(245, 158, 11, 0.65)';       // Golden amber highlight
+    else if (rnd > 0.45) ctx.strokeStyle = 'rgba(180, 83, 9, 0.58)';   // Warm copper midtone
+    else if (rnd > 0.20) ctx.strokeStyle = 'rgba(120, 53, 15, 0.65)';   // Deep brown crypt shadow
+    else ctx.strokeStyle = 'rgba(254, 243, 199, 0.42)';                 // Golden-white specular thread
 
-    ctx.lineWidth = 0.8 + Math.random() * 1.6;
+    ctx.lineWidth = 0.8 + Math.random() * 1.8;
     ctx.stroke();
   }
   ctx.restore();
 
-  // 3. Inner Pupillary Zone (Warm Golden-Amber & Honey Collarette Ring)
-  const collaretteGrad = ctx.createRadialGradient(cx, cy, outerR * 0.22, cx, cy, outerR * 0.52);
-  collaretteGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.9)');
-  collaretteGrad.addColorStop(0.2, 'rgba(150, 70, 10, 0.95)');  // Deep honey-brown
-  collaretteGrad.addColorStop(0.55, 'rgba(195, 95, 10, 0.88)'); // Warm ochre
-  collaretteGrad.addColorStop(0.80, 'rgba(235, 135, 15, 0.7)'); // Golden amber
-  collaretteGrad.addColorStop(1.0, 'rgba(37, 99, 235, 0.0)');   // Fade into blue stroma
+  // 3. Inner Sphincter & Collarette Zone (Rich Mahogany & Warm Copper Ring)
+  const collaretteGrad = ctx.createRadialGradient(cx, cy, outerR * 0.22, cx, cy, outerR * 0.54);
+  collaretteGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.95)');
+  collaretteGrad.addColorStop(0.22, 'rgba(67, 20, 7, 0.95)');  // Dark mahogany sphincter
+  collaretteGrad.addColorStop(0.55, 'rgba(180, 83, 9, 0.88)'); // Warm copper collarette
+  collaretteGrad.addColorStop(0.82, 'rgba(217, 119, 6, 0.7)'); // Golden amber fringe
+  collaretteGrad.addColorStop(1.0, 'rgba(120, 53, 15, 0.0)');  // Smooth blend into stroma
   ctx.fillStyle = collaretteGrad;
   ctx.beginPath();
-  ctx.arc(cx, cy, outerR * 0.52, 0, Math.PI * 2);
+  ctx.arc(cx, cy, outerR * 0.54, 0, Math.PI * 2);
   ctx.fill();
 
-  // 4. Soft Limbal Ring (Clean Diffused Border)
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+  // 4. Soft Limbal Ring (Espresso Charcoal Border)
+  ctx.strokeStyle = 'rgba(15, 7, 4, 0.94)';
   ctx.lineWidth = 36;
   ctx.beginPath();
   ctx.arc(cx, cy, outerR - 18, 0, Math.PI * 2);
