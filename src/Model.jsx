@@ -759,36 +759,48 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             const isCornea = meshOrMatName.includes('cornea');
             const isIris = meshOrMatName.includes('iris');
             const isLens = meshOrMatName.includes('lens');
-            const isSclera = meshOrMatName.includes('sclera') || meshOrMatName.includes('eyeball') || meshOrMatName.includes('globe');
+            const isAnteriorEnvelope = meshOrMatName.includes('anterior segment') || meshOrMatName.includes('anterior chamber') || meshOrMatName.includes('zonular');
+            const isSclera = meshOrMatName.includes('sclera') || meshOrMatName.includes('posterior segment') || meshOrMatName.includes('eyeball') || meshOrMatName.includes('globe');
 
-            if (isCornea) {
-              // Real Human Cornea: Crystal-clear wet glass dome with sharp specular catchlights & IOR 1.376
+            if (isAnteriorEnvelope) {
+              // Hide outer GLTF envelope spheres (Anterior Segment/Chamber) that block the Iris and Cornea
+              child.visible = false;
+              clonedMat.transparent = true;
+              clonedMat.opacity = 0.0;
+              clonedMat.depthWrite = false;
+            } else if (isCornea) {
+              // Crystal-clear wet glass Cornea dome with sharp specular catchlights
+              child.visible = true;
               clonedMat.color.set('#ffffff');
-              clonedMat.roughness = 0.01;      // Crystal glass smoothness for wet specular catchlights
+              clonedMat.roughness = 0.01;      // Glass smoothness for specular catchlights
               clonedMat.metalness = 0.0;
               clonedMat.ior = 1.376;
               clonedMat.transparent = true;
-              clonedMat.opacity = 0.18;        // Transparent glass envelope so iris & pupil are vivid
-              clonedMat.depthWrite = false;    // Prevents depth-buffer occlusion of inner iris cavity
+              clonedMat.opacity = 0.12;        // Ultra-clear glass so iris & pupil are vivid
+              clonedMat.depthWrite = false;    // Prevents depth occlusion of inner iris cavity
               clonedMat.side = THREE.DoubleSide;
             } else if (isIris) {
-              // Photorealistic Dual-Tone Iris: Slate-blue ciliary fibers, amber collarette & 3D radial normal relief
+              // Photorealistic Dual-Tone Iris: Blue-gray ciliary stroma, amber collarette & pitch-black pupil disc
+              child.visible = true;
               clonedMat.map = getIrisTexture();
               clonedMat.normalMap = getIrisNormalMap();
               clonedMat.normalScale = new THREE.Vector2(0.6, 0.6);
               clonedMat.color.set('#ffffff');
-              clonedMat.roughness = 0.22;
+              clonedMat.roughness = 0.2;
               clonedMat.metalness = 0.0;
               clonedMat.transparent = false;
               clonedMat.opacity = 1.0;
+              clonedMat.depthWrite = true;
+              clonedMat.side = THREE.DoubleSide;
             } else if (isLens) {
-              clonedMat.color.set('#e0f2fe');
-              clonedMat.roughness = 0.05;
+              // Subtle internal lens
+              child.visible = false;
               clonedMat.transparent = true;
-              clonedMat.opacity = 0.25;
+              clonedMat.opacity = 0.0;
               clonedMat.depthWrite = false;
-            } else if (isSclera) {
-              // Smooth Pristine Sclera: Ivory-white base without red blood vessel lines, ultra-smooth wet specularity & clearcoat gloss
+            } else if (isSclera && !isAnteriorEnvelope) {
+              // Pristine Ivory Sclera: Smooth white eyeball sphere behind cornea
+              child.visible = true;
               clonedMat.map = getScleraTexture();
               clonedMat.normalMap = null;
               clonedMat.color.set('#ffffff');
@@ -797,8 +809,9 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               clonedMat.clearcoatRoughness = 0.03;
               clonedMat.metalness = 0.0;
             } else if (isPupil) {
+              child.visible = true;
               clonedMat.color.set('#000000'); // Ultra-absorbent absolute black core
-              clonedMat.roughness = 1.0;       // Zero specular shine on light trap core
+              clonedMat.roughness = 1.0;
               clonedMat.metalness = 0.0;
             } else if (isBrainStructure) {
               if (isPlainWhite) clonedMat.color.set('#f472b6'); // Soft brain pink
