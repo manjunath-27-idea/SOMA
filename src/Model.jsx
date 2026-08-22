@@ -4,6 +4,158 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { STANDARD_HUMAN_HEIGHT, normalizeAnatomicalHierarchy, verifyMeshScaleInvariants } from './AnatomicalStandards';
 
+// Procedural Photorealistic Iris Texture Generator (Collarette, Radial Stroma Fibers & Limbal Border)
+let cachedIrisTexture = null;
+function getIrisTexture() {
+  if (cachedIrisTexture) return cachedIrisTexture;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const ctx = canvas.getContext('2d');
+  const cx = 512;
+  const cy = 512;
+  const outerR = 500;
+
+  // 1. Base Radial Gradient (Outer Limbal to Deep Inner Blue/Hazel)
+  const grad = ctx.createRadialGradient(cx, cy, outerR * 0.1, cx, cy, outerR);
+  grad.addColorStop(0.0, '#000000');
+  grad.addColorStop(0.18, '#0f172a');
+  grad.addColorStop(0.35, '#1e3a8a'); // Deep navy sphincter base
+  grad.addColorStop(0.58, '#2563eb'); // Rich blue stroma
+  grad.addColorStop(0.78, '#3b82f6'); // Outer blue-gray fibers
+  grad.addColorStop(0.92, '#1e272e'); // Limbal inner border
+  grad.addColorStop(1.0, '#090d16');  // Dark charcoal limbal ring
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 1024);
+
+  // 2. Radial Trabecular Stroma Muscle Fibers (High-density radial spokes)
+  ctx.save();
+  ctx.translate(cx, cy);
+  const fiberCount = 520;
+  for (let i = 0; i < fiberCount; i++) {
+    const angle = (i / fiberCount) * Math.PI * 2;
+    ctx.rotate((1 / fiberCount) * Math.PI * 2);
+
+    const rStart = outerR * (0.22 + Math.random() * 0.04);
+    const rEnd = outerR * (0.90 + Math.random() * 0.05);
+
+    ctx.beginPath();
+    ctx.moveTo(rStart, 0);
+
+    // Midpoint perturbation for realistic organic curvature
+    const midR = (rStart + rEnd) * 0.5;
+    const midOffsetY = (Math.random() - 0.5) * 14;
+
+    ctx.quadraticCurveTo(midR, midOffsetY, rEnd, 0);
+
+    // Color distribution matching natural human iris (Amber collarette, Cyan/Blue stroma, White highlights)
+    const rnd = Math.random();
+    if (rnd > 0.82) ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';       // Amber gold
+    else if (rnd > 0.45) ctx.strokeStyle = 'rgba(165, 243, 252, 0.4)'; // Luminous cyan
+    else ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';                 // White fiber highlight
+
+    ctx.lineWidth = 0.8 + Math.random() * 1.6;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Inner Collarette Ring (Golden-Amber Sphincter Muscle)
+  const collaretteGrad = ctx.createRadialGradient(cx, cy, outerR * 0.22, cx, cy, outerR * 0.52);
+  collaretteGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.85)');
+  collaretteGrad.addColorStop(0.2, 'rgba(180, 83, 9, 0.9)');   // Deep amber
+  collaretteGrad.addColorStop(0.65, 'rgba(245, 158, 11, 0.7)'); // Luminous gold
+  collaretteGrad.addColorStop(1.0, 'rgba(37, 99, 235, 0.0)');   // Smooth fade into blue stroma
+  ctx.fillStyle = collaretteGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR * 0.52, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 4. Dark Limbal Ring Border
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.95)';
+  ctx.lineWidth = 36;
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR - 18, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // 5. Pitch-Black Pupil Center Core
+  ctx.fillStyle = '#000000';
+  ctx.beginPath();
+  ctx.arc(cx, cy, outerR * 0.22, 0, Math.PI * 2);
+  ctx.fill();
+
+  cachedIrisTexture = new THREE.CanvasTexture(canvas);
+  cachedIrisTexture.needsUpdate = true;
+  return cachedIrisTexture;
+}
+
+// Procedural Photorealistic Sclera Texture Generator (Vascular Blood Vessels)
+let cachedScleraTexture = null;
+function getScleraTexture() {
+  if (cachedScleraTexture) return cachedScleraTexture;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  // 1. Natural Ivory-White Sclera Base
+  ctx.fillStyle = '#fdfbf7';
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Soft pinkish/yellowish radial subsurface gradient
+  const bgGrad = ctx.createRadialGradient(512, 256, 120, 512, 256, 512);
+  bgGrad.addColorStop(0.0, 'rgba(254, 252, 248, 1.0)');
+  bgGrad.addColorStop(0.65, 'rgba(254, 242, 242, 0.85)');
+  bgGrad.addColorStop(1.0, 'rgba(243, 170, 182, 0.6)'); // Pinkish posterior sclera
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // 2. Branching Red Micro-Capillary Blood Vessels
+  const vesselCount = 50;
+  for (let v = 0; v < vesselCount; v++) {
+    const startX = Math.random() < 0.5 ? Math.random() * 180 : 844 + Math.random() * 180;
+    const startY = Math.random() * 512;
+
+    const targetX = 420 + Math.random() * 184;
+    const targetY = 190 + Math.random() * 132;
+
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+
+    const cp1x = (startX + targetX) * 0.5 + (Math.random() - 0.5) * 90;
+    const cp1y = (startY + targetY) * 0.5 + (Math.random() - 0.5) * 90;
+
+    ctx.quadraticCurveTo(cp1x, cp1y, targetX, targetY);
+
+    ctx.strokeStyle = Math.random() > 0.3 ? 'rgba(220, 38, 38, 0.8)' : 'rgba(153, 27, 27, 0.7)';
+    ctx.lineWidth = 1.2 + Math.random() * 1.6;
+    ctx.stroke();
+
+    // Fine capillary sub-branches
+    const branchCount = 2 + Math.floor(Math.random() * 3);
+    for (let b = 0; b < branchCount; b++) {
+      const t = 0.3 + Math.random() * 0.5;
+      const bx = (1 - t) * (1 - t) * startX + 2 * (1 - t) * t * cp1x + t * t * targetX;
+      const by = (1 - t) * (1 - t) * startY + 2 * (1 - t) * t * cp1y + t * t * targetY;
+
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      const angle = Math.atan2(targetY - startY, targetX - startX) + (Math.random() - 0.5) * 1.3;
+      const len = 25 + Math.random() * 45;
+      ctx.lineTo(bx + Math.cos(angle) * len, by + Math.sin(angle) * len);
+
+      ctx.strokeStyle = 'rgba(185, 28, 28, 0.55)';
+      ctx.lineWidth = 0.7 + Math.random() * 0.6;
+      ctx.stroke();
+    }
+  }
+
+  cachedScleraTexture = new THREE.CanvasTexture(canvas);
+  cachedScleraTexture.needsUpdate = true;
+  return cachedScleraTexture;
+}
+
 export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = true, showCardio = true, showHeart = true, showNervous = true, showVisceral = true, heartbeatActive = false, heartbeatBpm = 72 }) {
   // Load the glTF models from the public directory
   const { scene } = useGLTF('./human_model.glb');
@@ -599,9 +751,43 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
                                      meshOrMatName.includes('thalamus') || 
                                      meshOrMatName.includes('lobe');
 
-            if (isPupil) {
-              clonedMat.color.set('#000000'); // Deep biological black for pupil
-              clonedMat.roughness = 0.1;
+            const isCornea = meshOrMatName.includes('cornea');
+            const isIris = meshOrMatName.includes('iris');
+            const isLens = meshOrMatName.includes('lens');
+            const isSclera = meshOrMatName.includes('sclera') || meshOrMatName.includes('eyeball') || meshOrMatName.includes('globe');
+
+            if (isCornea) {
+              // Real Human Cornea: Crystal-clear wet glass dome with sharp specular catchlights
+              clonedMat.color.set('#ffffff');
+              clonedMat.roughness = 0.01;      // Crystal glass smoothness for wet specular catchlights
+              clonedMat.metalness = 0.0;
+              clonedMat.transparent = true;
+              clonedMat.opacity = 0.18;        // Transparent glass so iris & pupil are vivid
+              clonedMat.depthWrite = false;    // Prevents depth-buffer occlusion of iris
+              clonedMat.side = THREE.DoubleSide;
+            } else if (isIris) {
+              // Photorealistic Iris: Detailed radial muscle stroma fibers, amber collarette ring & charcoal limbal border
+              clonedMat.map = getIrisTexture();
+              clonedMat.color.set('#ffffff');
+              clonedMat.roughness = 0.18;
+              clonedMat.metalness = 0.0;
+              clonedMat.transparent = false;
+              clonedMat.opacity = 1.0;
+            } else if (isLens) {
+              clonedMat.color.set('#e0f2fe');
+              clonedMat.roughness = 0.05;
+              clonedMat.transparent = true;
+              clonedMat.opacity = 0.25;
+              clonedMat.depthWrite = false;
+            } else if (isSclera) {
+              // Photorealistic Sclera: Ivory-white with branching red micro-capillaries & glossy wet specular reflection
+              clonedMat.map = getScleraTexture();
+              clonedMat.color.set('#ffffff');
+              clonedMat.roughness = 0.08;
+              clonedMat.metalness = 0.0;
+            } else if (isPupil) {
+              clonedMat.color.set('#000000'); // Deep pitch-black core
+              clonedMat.roughness = 0.05;
               clonedMat.metalness = 0.0;
             } else if (isBrainStructure) {
               if (isPlainWhite) clonedMat.color.set('#f472b6'); // Soft brain pink
