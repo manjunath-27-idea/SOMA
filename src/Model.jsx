@@ -34,7 +34,6 @@ function getIrisTexture() {
   ctx.translate(cx, cy);
   const fiberCount = 520;
   for (let i = 0; i < fiberCount; i++) {
-    const angle = (i / fiberCount) * Math.PI * 2;
     ctx.rotate((1 / fiberCount) * Math.PI * 2);
 
     const rStart = outerR * (0.22 + Math.random() * 0.04);
