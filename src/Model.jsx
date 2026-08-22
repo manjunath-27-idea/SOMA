@@ -2,7 +2,7 @@ import { useRef, useEffect, useState } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { ANATOMICAL_AXES, STANDARD_HUMAN_HEIGHT, normalizeAnatomicalHierarchy, verifyMeshScaleInvariants } from './AnatomicalStandards';
+import { STANDARD_HUMAN_HEIGHT, normalizeAnatomicalHierarchy, verifyMeshScaleInvariants } from './AnatomicalStandards';
 
 export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = true, showCardio = true, showHeart = true, showNervous = true, showVisceral = true, heartbeatActive = false, heartbeatBpm = 72 }) {
   // Load the glTF models from the public directory
@@ -19,6 +19,21 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
   const heartYMinRef = useRef(-0.1);
   const heartYMaxRef = useRef(0.1);
   const needsResetRef = useRef(false);
+
+  // Ref to store eye tracking data, eyeball centers, quaternions, pupil scale & original transforms
+  const eyeTrackingRef = useRef({
+    leftEyeMeshes: [],
+    rightEyeMeshes: [],
+    leftPupils: [],
+    rightPupils: [],
+    leftCenterWorld: new THREE.Vector3(),
+    rightCenterWorld: new THREE.Vector3(),
+    currentQuatLeft: new THREE.Quaternion(),
+    currentQuatRight: new THREE.Quaternion(),
+    currentPupilScale: 1.0,
+    originalTransforms: new Map(),
+    initialized: false
+  });
 
   // Slow continuous rotation in Y direction and elastic heartbeat animation
   useFrame((state, delta) => {
@@ -38,8 +53,6 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
 
       let atriaScale = 1.0;
       let ventricleScale = 1.0;
-      let vesselScale = 1.0;
-      let globalScale = 1.0;
 
       // Phase A: Atrial Systole (Phase 0.0 to 0.15) - Atria contract to pump blood into ventricles
       if (p < 0.15) {
@@ -52,8 +65,6 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
         const pVent = (p - 0.15) / 0.35;
         ventricleScale = 1.0 - 0.14 * Math.sin(pVent * Math.PI);
         atriaScale = 1.0 + 0.03 * Math.sin(pVent * Math.PI); // Atria relax and refill passively
-        vesselScale = 1.0 - 0.04 * Math.sin(pVent * Math.PI);
-        globalScale = 1.0 - 0.03 * Math.sin(pVent * Math.PI); // Whole heart volume decreases
       }
 
       // Phase C: Decaying Elastic Recoil Jiggle (Physics-based vibrations on valve closure / muscle contraction)
@@ -158,6 +169,119 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
         needsResetRef.current = false;
       }
     }
+
+    // 3. Real-Time 3D Eye Mouse Tracking & Biological Pupil Accommodation (Miosis/Mydriasis)
+    if (showNervous && eyeTrackingRef.current.initialized) {
+      const { leftEyeMeshes, rightEyeMeshes, leftPupils, rightPupils, leftCenterWorld, rightCenterWorld, originalTransforms } = eyeTrackingRef.current;
+
+      // Dynamically update current centers in world space
+      if (leftEyeMeshes.length > 0) {
+        const bL = new THREE.Box3();
+        leftEyeMeshes.forEach(m => bL.expandByObject(m));
+        bL.getCenter(leftCenterWorld);
+      }
+      if (rightEyeMeshes.length > 0) {
+        const bR = new THREE.Box3();
+        rightEyeMeshes.forEach(m => bR.expandByObject(m));
+        bR.getCenter(rightCenterWorld);
+      }
+
+      // Unproject mouse cursor (state.pointer) to 3D world target
+      const mouseVec = new THREE.Vector3(state.pointer.x, state.pointer.y, 0.5);
+      mouseVec.unproject(state.camera);
+      const rayDir = mouseVec.sub(state.camera.position).normalize();
+
+      const focusPlaneDistance = state.camera.position.distanceTo(leftCenterWorld);
+      const targetWorldPos = state.camera.position.clone().add(rayDir.multiplyScalar(focusPlaneDistance));
+
+      // Model quaternion for orientation compensation
+      const modelInvQuat = modelRef.current ? modelRef.current.quaternion.clone().invert() : new THREE.Quaternion();
+
+      // Left Eye Target Orientation
+      const dirL = targetWorldPos.clone().sub(leftCenterWorld).normalize();
+      const localDirL = dirL.applyQuaternion(modelInvQuat);
+      let yawL = Math.atan2(localDirL.x, localDirL.z);
+      let pitchL = Math.atan2(-localDirL.y, Math.hypot(localDirL.x, localDirL.z));
+
+      // Anatomical human orbit limits (+/- 32° yaw, +/- 22° pitch)
+      const maxYaw = Math.PI * 0.18;
+      const maxPitch = Math.PI * 0.12;
+      yawL = THREE.MathUtils.clamp(yawL, -maxYaw, maxYaw);
+      pitchL = THREE.MathUtils.clamp(pitchL, -maxPitch, maxPitch);
+
+      const targetQuatL = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitchL, yawL, 0, 'YXZ'));
+      eyeTrackingRef.current.currentQuatLeft.slerp(targetQuatL, 1 - Math.exp(-14 * delta));
+
+      // Right Eye Target Orientation
+      const dirR = targetWorldPos.clone().sub(rightCenterWorld).normalize();
+      const localDirR = dirR.applyQuaternion(modelInvQuat);
+      let yawR = Math.atan2(localDirR.x, localDirR.z);
+      let pitchR = Math.atan2(-localDirR.y, Math.hypot(localDirR.x, localDirR.z));
+      yawR = THREE.MathUtils.clamp(yawR, -maxYaw, maxYaw);
+      pitchR = THREE.MathUtils.clamp(pitchR, -maxPitch, maxPitch);
+
+      const targetQuatR = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitchR, yawR, 0, 'YXZ'));
+      eyeTrackingRef.current.currentQuatRight.slerp(targetQuatR, 1 - Math.exp(-14 * delta));
+
+      // Biological Pupil Dilation & Constriction (Distance-based accommodation reflex)
+      const cursorDist = leftCenterWorld.distanceTo(targetWorldPos);
+      const normDist = THREE.MathUtils.clamp((cursorDist - 0.7) / 2.5, 0.0, 1.0);
+      // Smoothstep transition: near focus constricts pupil (~0.72x), far focus dilates pupil (~1.48x)
+      const targetPupilScale = THREE.MathUtils.lerp(0.72, 1.48, normDist * normDist * (3.0 - 2.0 * normDist));
+      eyeTrackingRef.current.currentPupilScale = THREE.MathUtils.damp(eyeTrackingRef.current.currentPupilScale, targetPupilScale, 7.0, delta);
+
+      // Apply rotations around eyeball centers
+      const qL = eyeTrackingRef.current.currentQuatLeft;
+      leftEyeMeshes.forEach((mesh) => {
+        const orig = originalTransforms.get(mesh.uuid);
+        if (orig) {
+          mesh.quaternion.copy(orig.quaternion).premultiply(qL);
+        }
+      });
+
+      const qR = eyeTrackingRef.current.currentQuatRight;
+      rightEyeMeshes.forEach((mesh) => {
+        const orig = originalTransforms.get(mesh.uuid);
+        if (orig) {
+          mesh.quaternion.copy(orig.quaternion).premultiply(qR);
+        }
+      });
+
+      // Apply biological pupil dilation/constriction scale
+      const pScale = eyeTrackingRef.current.currentPupilScale;
+      [...leftPupils, ...rightPupils].forEach((mesh) => {
+        const orig = originalTransforms.get(mesh.uuid);
+        if (orig) {
+          mesh.scale.copy(orig.scale).multiplyScalar(pScale);
+        }
+      });
+    } else if (eyeTrackingRef.current.initialized && eyeTrackingRef.current.currentPupilScale !== 1.0) {
+      // Smooth reset when Nervous layer is deactivated
+      const { leftEyeMeshes, rightEyeMeshes, leftPupils, rightPupils, originalTransforms } = eyeTrackingRef.current;
+
+      const identityQuat = new THREE.Quaternion();
+      eyeTrackingRef.current.currentQuatLeft.slerp(identityQuat, 1 - Math.exp(-10 * delta));
+      eyeTrackingRef.current.currentQuatRight.slerp(identityQuat, 1 - Math.exp(-10 * delta));
+      eyeTrackingRef.current.currentPupilScale = THREE.MathUtils.damp(eyeTrackingRef.current.currentPupilScale, 1.0, 6.0, delta);
+
+      const qL = eyeTrackingRef.current.currentQuatLeft;
+      leftEyeMeshes.forEach((mesh) => {
+        const orig = originalTransforms.get(mesh.uuid);
+        if (orig) mesh.quaternion.copy(orig.quaternion).premultiply(qL);
+      });
+
+      const qR = eyeTrackingRef.current.currentQuatRight;
+      rightEyeMeshes.forEach((mesh) => {
+        const orig = originalTransforms.get(mesh.uuid);
+        if (orig) mesh.quaternion.copy(orig.quaternion).premultiply(qR);
+      });
+
+      const pScale = eyeTrackingRef.current.currentPupilScale;
+      [...leftPupils, ...rightPupils].forEach((mesh) => {
+        const orig = originalTransforms.get(mesh.uuid);
+        if (orig) mesh.scale.copy(orig.scale).multiplyScalar(pScale);
+      });
+    }
   });
 
   // Store original materials/colors so we can revert them
@@ -190,9 +314,9 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           child.material.side = THREE.FrontSide; // Set to FrontSide to avoid z-fighting shadow acne grid patterns
         }
 
-        // Enable shadows
-        child.castShadow = true;
-        child.receiveShadow = true;
+        // Disable shadows for pure white shadowless illumination
+        child.castShadow = false;
+        child.receiveShadow = false;
       }
     });
 
@@ -200,8 +324,8 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
     if (skeleton && skeleton.scene) {
       skeleton.scene.traverse((child) => {
         if (child.isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
+          child.castShadow = false;
+          child.receiveShadow = false;
 
           // Apply a clean matte bone material to fix the black rendering issue
           // We check if the material is already replaced to avoid recreating it
@@ -222,8 +346,8 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
     if (cardio && cardio.scene) {
       cardio.scene.traverse((child) => {
         if (child.isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
+          child.castShadow = false;
+          child.receiveShadow = false;
 
           const cacheKey = `cardio_${child.name}`;
           if (!originalMaterialsRef.current.has(cacheKey)) {
@@ -271,10 +395,56 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
 
     // Configure nervous system scene shadows and material settings
     if (nervous && nervous.scene) {
+      const leftMeshes = [];
+      const rightMeshes = [];
+      const leftPupils = [];
+      const rightPupils = [];
+      const tempCenter = new THREE.Vector3();
+
       nervous.scene.traverse((child) => {
         if (child.isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
+          child.castShadow = false;
+          child.receiveShadow = false;
+
+          const meshOrMatName = `${child.name} ${child.material?.name || ''}`.toLowerCase();
+          const isPupil = meshOrMatName.includes('pupil');
+          const isEyeRelated = (
+            meshOrMatName.includes('cornea') ||
+            meshOrMatName.includes('iris') ||
+            meshOrMatName.includes('lens') ||
+            isPupil ||
+            meshOrMatName.includes('sclera') ||
+            meshOrMatName.includes('eyeball') ||
+            meshOrMatName.includes('globe') ||
+            meshOrMatName.includes('vitreous') ||
+            meshOrMatName.includes('zonular') ||
+            meshOrMatName.includes('anterior chamber') ||
+            meshOrMatName.includes('anterior segment') ||
+            meshOrMatName.includes('posterior segment')
+          );
+
+          if (isEyeRelated) {
+            if (!eyeTrackingRef.current.originalTransforms.has(child.uuid)) {
+              child.updateMatrix();
+              eyeTrackingRef.current.originalTransforms.set(child.uuid, {
+                position: child.position.clone(),
+                quaternion: child.quaternion.clone(),
+                scale: child.scale.clone(),
+                matrix: child.matrix.clone()
+              });
+            }
+
+            child.getWorldPosition(tempCenter);
+            const isLeft = meshOrMatName.endsWith('.l') || meshOrMatName.includes('.l ') || meshOrMatName.includes('_l') || meshOrMatName.includes('left') || tempCenter.x < 0;
+
+            if (isLeft) {
+              leftMeshes.push(child);
+              if (isPupil || meshOrMatName.includes('iris')) leftPupils.push(child);
+            } else {
+              rightMeshes.push(child);
+              if (isPupil || meshOrMatName.includes('iris')) rightPupils.push(child);
+            }
+          }
 
           const cacheKey = `nervous_${child.name}`;
           if (!originalMaterialsRef.current.has(cacheKey)) {
@@ -296,12 +466,6 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               originalMat.color.getHexString() === 'cccccc'
             );
 
-            const meshOrMatName = `${child.name} ${originalMat.name || ''}`.toLowerCase();
-            const isCornea = meshOrMatName.includes('cornea');
-            const isIris = meshOrMatName.includes('iris');
-            const isLens = meshOrMatName.includes('lens');
-            const isSclera = meshOrMatName.includes('sclera') || meshOrMatName.includes('eyeball') || meshOrMatName.includes('globe');
-
             const isNervousStructure = meshOrMatName.includes('nerve') || 
                                        meshOrMatName.includes('olfactory') || 
                                        meshOrMatName.includes('bulb') || 
@@ -322,30 +486,9 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
                                      meshOrMatName.includes('thalamus') || 
                                      meshOrMatName.includes('lobe');
 
-            if (isCornea) {
-              // Real Human Cornea: Crystal-clear glass dome with wet specular highlight
-              clonedMat.color.set('#ffffff');
-              clonedMat.roughness = 0.02; // Wet glass-smooth specular highlight
-              clonedMat.metalness = 0.0;
-              clonedMat.transparent = true;
-              clonedMat.opacity = 0.22; // Transparent so underlying iris & pupil are visible
-              clonedMat.depthWrite = false; // Prevents depth-buffer occlusion of iris
-              clonedMat.side = THREE.DoubleSide;
-            } else if (isIris) {
-              if (!originalMat.map) clonedMat.color.set('#2563eb');
-              clonedMat.roughness = 0.25;
-              clonedMat.metalness = 0.0;
-              clonedMat.transparent = false;
-              clonedMat.opacity = 1.0;
-            } else if (isLens) {
-              clonedMat.color.set('#e0f2fe');
-              clonedMat.roughness = 0.05;
-              clonedMat.transparent = true;
-              clonedMat.opacity = 0.3;
-              clonedMat.depthWrite = false;
-            } else if (isSclera) {
-              if (!originalMat.map) clonedMat.color.set('#f8fafc');
-              clonedMat.roughness = 0.15;
+            if (isPupil) {
+              clonedMat.color.set('#000000'); // Deep biological black for pupil
+              clonedMat.roughness = 0.1;
               clonedMat.metalness = 0.0;
             } else if (isBrainStructure) {
               if (isPlainWhite) clonedMat.color.set('#f472b6'); // Soft brain pink
@@ -369,25 +512,43 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               bumpMap: originalMat.bumpMap || null,
               roughnessMap: originalMat.roughnessMap || null,
               metalnessMap: originalMat.metalnessMap || null,
-              roughness: clonedMat.roughness ?? 0.6,
-              metalness: clonedMat.metalness ?? 0.1,
-              opacity: clonedMat.opacity ?? 1.0,
-              transparent: clonedMat.transparent ?? false,
-              depthWrite: clonedMat.depthWrite ?? true,
-              side: clonedMat.side ?? THREE.FrontSide
+              roughness: originalMat.roughness ?? 0.6,
+              metalness: originalMat.metalness ?? 0.1,
+              opacity: originalMat.opacity ?? 1.0,
+              transparent: originalMat.transparent ?? false,
+              depthWrite: originalMat.depthWrite ?? true,
+              side: originalMat.side ?? THREE.FrontSide
             });
             child.material = clonedMat;
           }
         }
       });
+
+      // Compute initial left & right eye centers in world space
+      if (leftMeshes.length > 0) {
+        const bL = new THREE.Box3();
+        leftMeshes.forEach(m => bL.expandByObject(m));
+        bL.getCenter(eyeTrackingRef.current.leftCenterWorld);
+      }
+      if (rightMeshes.length > 0) {
+        const bR = new THREE.Box3();
+        rightMeshes.forEach(m => bR.expandByObject(m));
+        bR.getCenter(eyeTrackingRef.current.rightCenterWorld);
+      }
+
+      eyeTrackingRef.current.leftEyeMeshes = leftMeshes;
+      eyeTrackingRef.current.rightEyeMeshes = rightMeshes;
+      eyeTrackingRef.current.leftPupils = leftPupils;
+      eyeTrackingRef.current.rightPupils = rightPupils;
+      eyeTrackingRef.current.initialized = leftMeshes.length > 0 || rightMeshes.length > 0;
     }
 
     // Configure visceral system scene shadows and material settings
     if (visceral && visceral.scene) {
       visceral.scene.traverse((child) => {
         if (child.isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
+          child.castShadow = false;
+          child.receiveShadow = false;
 
           const cacheKey = `visceral_${child.name}`;
           if (!originalMaterialsRef.current.has(cacheKey)) {
@@ -461,8 +622,8 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
 
       heart.scene.traverse((child) => {
         if (child.isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
+          child.castShadow = false;
+          child.receiveShadow = false;
 
           const cacheKey = `heart_${child.uuid}`;
           if (!originalMaterialsRef.current.has(cacheKey)) {

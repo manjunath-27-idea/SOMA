@@ -31,55 +31,33 @@ function CameraLight() {
 
   return (
     <>
-      <directionalLight ref={topLightRef} intensity={0.4} />
-      <directionalLight ref={midLightRef} intensity={0.5} />
-      <directionalLight ref={botLightRef} intensity={0.3} />
+      <directionalLight ref={topLightRef} intensity={0.2} color="#ffffff" />
+      <directionalLight ref={midLightRef} intensity={0.25} color="#ffffff" />
+      <directionalLight ref={botLightRef} intensity={0.15} color="#ffffff" />
     </>
   );
 }
 
-// 3-Point Medical Studio Lighting Rig + Hemisphere Light + Shadow Filtering
+// Biological Studio Lighting Rig - Preserves authentic tissue colors & textures without shadow casting
 function StudioLighting() {
   return (
     <>
-      {/* Ambient Hemisphere Light: Sky white, ground dark slate to eliminate pitch-black undercuts */}
-      <hemisphereLight
-        args={['#ffffff', '#1e293b', 0.6]}
-      />
+      {/* Soft Ambient Fill for authentic biological color rendering */}
+      <ambientLight intensity={0.45} color="#fffdfa" />
 
-      {/* Key Light: Warm white (intensity 1.4 at [5, 8, 5]) with 2048x2048 shadow map & normal bias to eliminate shadow acne */}
-      <directionalLight
-        position={[5, 8, 5]}
-        intensity={1.4}
-        color="#fff4e6"
-        castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
-        shadow-bias={0.0001}
-        shadow-normalBias={0.035}
-        shadow-camera-near={0.5}
-        shadow-camera-far={25}
-        shadow-camera-left={-6}
-        shadow-camera-right={6}
-        shadow-camera-top={6}
-        shadow-camera-bottom={-6}
-      />
+      {/* Anatomical Hemisphere Light: Sky neutral, ground subtle warm gray */}
+      <hemisphereLight args={['#ffffff', '#cbd5e1', 0.4]} />
 
-      {/* Fill Light: Cool cyan (intensity 0.8 at [-5, 3, -5]) */}
-      <directionalLight
-        position={[-5, 3, -5]}
-        intensity={0.8}
-        color="#80d4ff"
-      />
+      {/* Key Directional Light: Natural 5500K medical studio light */}
+      <directionalLight position={[5, 8, 5]} intensity={0.7} color="#ffffff" />
 
-      {/* Rim Light: High-contrast violet/blue (intensity 2.0 at [0, 5, -8]) */}
-      <directionalLight
-        position={[0, 5, -8]}
-        intensity={2.0}
-        color="#8855ff"
-      />
+      {/* Fill Directional Light */}
+      <directionalLight position={[-5, 3, 5]} intensity={0.45} color="#f8fafc" />
 
-      {/* Dynamic Camera Fill Light */}
+      {/* Subdued Rim Light for anatomical edge definition */}
+      <directionalLight position={[0, 5, -8]} intensity={0.35} color="#ffffff" />
+
+      {/* Soft Camera Follow Light */}
       <CameraLight />
     </>
   );
@@ -1290,7 +1268,6 @@ ${data.clinical}
         {/* 3D Canvas */}
         <div style={{ flex: 1, width: '100%', height: '100%', minHeight: 0, minWidth: 0, position: 'relative', overflow: 'hidden' }}>
           <Canvas
-            shadows
             camera={{ position: [0, 0, isMobile ? 5.5 : 4.5], fov: 45, near: 0.1, far: 20 }}
             style={{ background: '#ffffff', width: '100%', height: '100%' }}
             gl={{ antialias: true, powerPreference: 'high-performance' }}

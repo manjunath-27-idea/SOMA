@@ -191,3 +191,28 @@ Finally, we integrated SOMA's anatomical database:
     - Focuses on a single active model layer at a time in mobile view.
     - Integrates a top indicator badge showing: `LAYER X OF Y: [Layer Name]` for clean, clear navigation.
     - Applies smooth horizontal sliding transitions to translate non-focused models out of the camera view.
+
+34. **Fixed Rules of Hooks Violations:**
+    - Resolved conditional React Hooks usage in 3D subcomponents (`SkeletonModel`, `BodyModel`, `CardioModel`, `NervousModel`, and `VisceralModel`) inside [src/Model.jsx](file:///c:/Users/91849/AntiGravityProjects/SOMA/src/Model.jsx) by relocating early rendering returns (e.g., `if (!showSkeleton) return null;`) to the end of the component functions, ensuring that all hooks are called unconditionally in the same order during every render.
+    - Optimized frame updates by adding early exits within `useFrame` callbacks in `CardioModel` and `NervousModel` when the respective system is not visible.
+    - Deferred state updates inside asynchronous effects using `setTimeout(..., 0)` to resolve `react-hooks/set-state-in-effect` warnings.
+
+35. **Heart Custom Depth Material Uniform Bug Fix:**
+    - Corrected a copy-paste bug in [src/Model.jsx](file:///c:/Users/91849/AntiGravityProjects/SOMA/src/Model.jsx) where heart deformation properties in `depthMat.userData` were assigned to themselves (e.g., `depthMat.userData.uYMin = depthMat.userData.uYMin;`) instead of copying from `clonedMat.userData`. This resolves a major shadow mapping rendering issue, allowing correct heart deformation uniforms to be passed to the custom depth material shader.
+
+36. **Settings Toggle for System Flowlines:**
+    - Added an **Enable flowline animations** toggle checkbox inside the General Settings tab of the settings modal in [src/App.jsx](file:///c:/Users/91849/AntiGravityProjects/SOMA/src/App.jsx).
+    - Initialized the `enableFlowlines` state directly from `localStorage` using key `soma_enable_flowlines` (defaulting to `true` if not set), which persists state across page reloads.
+
+37. **Cleaned Up Unused Imports and Assignments:**
+    - Removed the unused `allSystems` variable declaration, unused Lucide icon imports (`Info`, `AlertCircle`, `HelpCircle`, `PanelRightClose`, `PanelRightOpen`), and unused `handleSaveApiKeys` callback in [src/App.jsx](file:///c:/Users/91849/AntiGravityProjects/SOMA/src/App.jsx).
+    - Removed the unused second parameter `dbName` from the `getRegionForMesh` helper method and cleaned up all call sites to avoid passing unused arguments.
+    - Removed unused `React` import in [src/AuroraBackground.jsx](file:///c:/Users/91849/AntiGravityProjects/SOMA/src/AuroraBackground.jsx) to satisfy React 17+ JSX patterns.
+
+38. **React Compiler Optimization Fix for Regex Memoization:**
+    - Moved the `regionNameToIdMap` and `regionNamesRegex` initialization logic outside of the `App` component as static constants. This eliminates useless `useMemo` hooks, guarantees that they execute exactly once on initial load, and prevents React Compiler warnings about unpreserved manual memoization.
+    - Memoized the `messages` variable using `useMemo` to keep its reference stable and avoid triggering unnecessary chat viewport scroll `useEffect` runs.
+    - Fixed a `no-useless-assignment` warning for `responseText` inside `App.jsx` by removing its empty initial assignment, and another for `currentLevel` inside `Model.jsx` by deleting the redundant final increment.
+
+39. **ESLint Global Ignore List Expansion:**
+    - Updated [eslint.config.js](file:///c:/Users/91849/AntiGravityProjects/eslint.config.js) to ignore the `scratch` directory completely, ensuring that development/testing utility scripts do not pollute production code quality audits.
