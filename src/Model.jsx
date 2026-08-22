@@ -21,18 +21,18 @@ function getIrisTexture() {
   const grad = ctx.createRadialGradient(cx, cy, outerR * 0.1, cx, cy, outerR);
   grad.addColorStop(0.0, '#000000');
   grad.addColorStop(0.18, '#0f172a');
-  grad.addColorStop(0.38, '#1e293b'); // Cool slate-grey pupillary border
-  grad.addColorStop(0.58, '#3b82f6'); // Cool ciliary blue stroma
-  grad.addColorStop(0.80, '#475569'); // Ash-grey outer fibers
-  grad.addColorStop(0.92, '#1a1a1a'); // Soft limbal inner ring
-  grad.addColorStop(1.0, '#2d2d2d');  // Limbal border boundary
+  grad.addColorStop(0.35, '#1e3a8a'); // Deep navy sphincter base
+  grad.addColorStop(0.58, '#2563eb'); // Vivid blue stroma
+  grad.addColorStop(0.78, '#3b82f6'); // Outer blue-gray fibers
+  grad.addColorStop(0.92, '#1e272e'); // Soft limbal inner ring
+  grad.addColorStop(1.0, '#0f172a');  // Dark charcoal limbal ring
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 1024);
 
-  // 2. Radial Dual-Tone Stroma Fibers (520 high-density spokes with micro-striations)
+  // 2. Radial Dual-Tone Stroma Fibers (560 high-density spokes with micro-striations)
   ctx.save();
   ctx.translate(cx, cy);
-  const fiberCount = 520;
+  const fiberCount = 560;
   for (let i = 0; i < fiberCount; i++) {
     ctx.rotate((1 / fiberCount) * Math.PI * 2);
 
@@ -48,32 +48,32 @@ function getIrisTexture() {
     ctx.quadraticCurveTo(midR, midOffsetY, rEnd, 0);
 
     const rnd = Math.random();
-    if (rnd > 0.80) ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';       // Amber ochre
-    else if (rnd > 0.45) ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)'; // Cool ash-grey
-    else ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';                 // White fiber highlight
+    if (rnd > 0.78) ctx.strokeStyle = 'rgba(217, 119, 6, 0.6)';        // Golden amber
+    else if (rnd > 0.40) ctx.strokeStyle = 'rgba(165, 243, 252, 0.45)'; // Luminous cyan/blue
+    else ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';                 // White fiber highlight
 
     ctx.lineWidth = 0.8 + Math.random() * 1.6;
     ctx.stroke();
   }
   ctx.restore();
 
-  // 3. Inner Pupillary Zone (Warm Amber, Honey-Brown & Ochre Collarette)
-  const collaretteGrad = ctx.createRadialGradient(cx, cy, outerR * 0.22, cx, cy, outerR * 0.50);
+  // 3. Inner Pupillary Zone (Warm Golden-Amber & Honey Collarette Ring)
+  const collaretteGrad = ctx.createRadialGradient(cx, cy, outerR * 0.22, cx, cy, outerR * 0.52);
   collaretteGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.9)');
-  collaretteGrad.addColorStop(0.2, 'rgba(120, 53, 15, 0.95)');  // Deep honey-brown (#78350f)
-  collaretteGrad.addColorStop(0.55, 'rgba(180, 83, 9, 0.85)');  // Warm ochre (#b45309)
-  collaretteGrad.addColorStop(0.80, 'rgba(217, 119, 6, 0.65)'); // Golden amber (#d97706)
-  collaretteGrad.addColorStop(1.0, 'rgba(59, 130, 246, 0.0)');  // Smooth fade into ciliary zone
+  collaretteGrad.addColorStop(0.2, 'rgba(150, 70, 10, 0.95)');  // Deep honey-brown
+  collaretteGrad.addColorStop(0.55, 'rgba(195, 95, 10, 0.88)'); // Warm ochre
+  collaretteGrad.addColorStop(0.80, 'rgba(235, 135, 15, 0.7)'); // Golden amber
+  collaretteGrad.addColorStop(1.0, 'rgba(37, 99, 235, 0.0)');   // Fade into blue stroma
   ctx.fillStyle = collaretteGrad;
   ctx.beginPath();
-  ctx.arc(cx, cy, outerR * 0.50, 0, Math.PI * 2);
+  ctx.arc(cx, cy, outerR * 0.52, 0, Math.PI * 2);
   ctx.fill();
 
-  // 4. Soft Limbal Ring (2mm Gaussian Diffused Boundary)
-  ctx.strokeStyle = 'rgba(26, 26, 26, 0.9)';
-  ctx.lineWidth = 38;
+  // 4. Soft Limbal Ring (Clean Diffused Border)
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.lineWidth = 36;
   ctx.beginPath();
-  ctx.arc(cx, cy, outerR - 19, 0, Math.PI * 2);
+  ctx.arc(cx, cy, outerR - 18, 0, Math.PI * 2);
   ctx.stroke();
 
   // 5. Pitch-Black Pupil Center Core
@@ -136,7 +136,7 @@ function getIrisNormalMap() {
   return cachedIrisNormalMap;
 }
 
-// Procedural Sclera Micro-Capillary Vasculature Texture Generator
+// Pristine Smooth Sclera Base Texture Generator (Blood Vessels Removed)
 let cachedScleraTexture = null;
 function getScleraTexture() {
   if (cachedScleraTexture) return cachedScleraTexture;
@@ -146,53 +146,13 @@ function getScleraTexture() {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
-  // 1. Off-white base gradient with warm fleshy-pink undertones (#f5ebe6 to #e8c4b8)
+  // Smooth pristine ivory-white sclera base with subtle soft pinkish gradient towards posterior
   const bgGrad = ctx.createRadialGradient(512, 256, 120, 512, 256, 512);
-  bgGrad.addColorStop(0.0, '#f5ebe6');
-  bgGrad.addColorStop(0.65, '#f0d3c9');
-  bgGrad.addColorStop(1.0, '#e8c4b8'); // Warm fleshy-pink posterior
+  bgGrad.addColorStop(0.0, '#fdfcf7');
+  bgGrad.addColorStop(0.7, '#f8f4ee');
+  bgGrad.addColorStop(1.0, '#f2e8e3'); // Clean natural sclera tone
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, 1024, 512);
-
-  // 2. Radial Dendritic Branching Blood Vessels (#c84343 to #8b1e1e)
-  const vesselCount = 55;
-  for (let v = 0; v < vesselCount; v++) {
-    const startX = Math.random() < 0.5 ? Math.random() * 180 : 844 + Math.random() * 180;
-    const startY = Math.random() * 512;
-
-    const targetX = 420 + Math.random() * 184;
-    const targetY = 190 + Math.random() * 132;
-
-    ctx.beginPath();
-    ctx.moveTo(startX, startY);
-
-    const cp1x = (startX + targetX) * 0.5 + (Math.random() - 0.5) * 90;
-    const cp1y = (startY + targetY) * 0.5 + (Math.random() - 0.5) * 90;
-
-    ctx.quadraticCurveTo(cp1x, cp1y, targetX, targetY);
-
-    ctx.strokeStyle = Math.random() > 0.3 ? '#c84343' : '#8b1e1e';
-    ctx.lineWidth = 1.2 + Math.random() * 1.6;
-    ctx.stroke();
-
-    // Fine capillary sub-branches
-    const branchCount = 2 + Math.floor(Math.random() * 3);
-    for (let b = 0; b < branchCount; b++) {
-      const t = 0.3 + Math.random() * 0.5;
-      const bx = (1 - t) * (1 - t) * startX + 2 * (1 - t) * t * cp1x + t * t * targetX;
-      const by = (1 - t) * (1 - t) * startY + 2 * (1 - t) * t * cp1y + t * t * targetY;
-
-      ctx.beginPath();
-      ctx.moveTo(bx, by);
-      const angle = Math.atan2(targetY - startY, targetX - startX) + (Math.random() - 0.5) * 1.3;
-      const len = 25 + Math.random() * 45;
-      ctx.lineTo(bx + Math.cos(angle) * len, by + Math.sin(angle) * len);
-
-      ctx.strokeStyle = 'rgba(139, 30, 30, 0.65)';
-      ctx.lineWidth = 0.7 + Math.random() * 0.6;
-      ctx.stroke();
-    }
-  }
 
   cachedScleraTexture = new THREE.CanvasTexture(canvas);
   cachedScleraTexture.needsUpdate = true;
@@ -858,14 +818,13 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
               clonedMat.opacity = 0.25;
               clonedMat.depthWrite = false;
             } else if (isSclera) {
-              // Photorealistic Vascular Sclera: Off-white fleshy-pink with crimson capillaries, micro-peel normal & clearcoat wetness
+              // Smooth Pristine Sclera: Ivory-white base without red blood vessel lines, ultra-smooth wet specularity & clearcoat gloss
               clonedMat.map = getScleraTexture();
-              clonedMat.normalMap = getScleraNormalMap();
-              clonedMat.normalScale = new THREE.Vector2(0.3, 0.3);
+              clonedMat.normalMap = null;
               clonedMat.color.set('#ffffff');
-              clonedMat.roughness = 0.18;
+              clonedMat.roughness = 0.08;
               clonedMat.clearcoat = 1.0;
-              clonedMat.clearcoatRoughness = 0.05;
+              clonedMat.clearcoatRoughness = 0.03;
               clonedMat.metalness = 0.0;
             } else if (isPupil) {
               clonedMat.color.set('#000000'); // Ultra-absorbent absolute black core
