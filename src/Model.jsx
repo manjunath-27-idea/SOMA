@@ -332,15 +332,6 @@ export function Model({
         }
       `;
 
-      if (isCardio) {
-        outputGlowInject = `
-          // Scrolling blood flow packet pulses along vascular structures (fallback to world-space curve coordinate)
-          float flowCoord = vWorldPosition.y + vWorldPosition.x * 0.3 + vWorldPosition.z * 0.3;
-          float pulse = sin(flowCoord * 40.0 - uTime * 6.0) * 0.5 + 0.5;
-          // Apply pulse as a glowing overlay
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 1.8 + vec3(0.2), pulse * 0.35);
-          ` + outputGlowInject;
-      }
 
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <dithering_fragment>',
