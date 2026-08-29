@@ -225,6 +225,556 @@ function getScleraTexture() {
 
 
 
+const getGlbUrl = (path) => {
+  const cleanPath = path.replace(/^\.\//, '');
+  return `./${cleanPath}`;
+};
+
+const getAnatomicalName = (object) => {
+  if (!object) return '';
+  let name = object.name || '';
+  let temp = object.parent;
+  while (temp && temp.name && temp.name !== 'Scene') {
+    const parentName = temp.name;
+    if (parentName.startsWith('Arm.') || parentName.startsWith('Leg.') || parentName.startsWith('Head.') || parentName.includes('.')) {
+      if (parentName.split('.').length > 1) {
+        name = parentName;
+        break;
+      }
+    }
+    temp = temp.parent;
+  }
+  return name;
+};
+
+const normalizeMeshName = (name) => {
+  if (!name) return '';
+  let clean = name.toLowerCase().trim();
+  clean = clean.replace(/[._][gjt](\b|[._]|$)/i, '');
+  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+  clean = clean.replace(/[._\s][lr](\b|[._\s]|$)/i, '');
+  clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon)[lr]$/i, '$1');
+  clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
+  clean = clean.replace(/(\D)\d+$/, '$1');
+  return clean.replace(/[._]/g, ' ').trim();
+};
+
+const shareParentRegion = (name1, name2) => {
+  if (!name1 || !name2) return false;
+  return normalizeMeshName(name1) === normalizeMeshName(name2);
+};
+
+const handleHeartPointerMove = (e, setHoveredMeshName, onHoverOrgan) => {
+  e.stopPropagation();
+  if (e.face && e.object && e.object.isMesh) {
+    const mat = e.object.material;
+    if (mat && mat.transparent && mat.opacity < 0.95) {
+      setHoveredMeshName(null);
+      if (onHoverOrgan) onHoverOrgan(null);
+      return;
+    }
+    const meshName = getAnatomicalName(e.object);
+    setHoveredMeshName(meshName);
+    if (onHoverOrgan) onHoverOrgan(meshName);
+  }
+};
+
+const handleHeartPointerOut = (e, setHoveredMeshName, onHoverOrgan) => {
+  e.stopPropagation();
+  setHoveredMeshName(null);
+  if (onHoverOrgan) onHoverOrgan(null);
+};
+
+const handleHeartPointerClick = (e, onSelectOrgan) => {
+  e.stopPropagation();
+  if (e.object && e.object.isMesh) {
+    const mat = e.object.material;
+    if (mat && mat.transparent && mat.opacity < 0.95) {
+      return;
+    }
+    const meshName = getAnatomicalName(e.object);
+    if (onSelectOrgan) {
+      onSelectOrgan(meshName);
+    }
+  }
+};
+
+function HeartColorMatcher({ heartScene, originalMaterialsRef }) {
+  const cardio = useGLTF(getGlbUrl('./Cardiovascular_system.glb'));
+  useEffect(() => {
+    if (heartScene && cardio && cardio.scene) {
+      heartScene.traverse((child) => {
+        if (child.isMesh) {
+          cardio.scene.traverse((cardioChild) => {
+            if (cardioChild.isMesh && cardioChild.name === child.name && cardioChild.material && cardioChild.material.color) {
+              child.material.color.copy(cardioChild.material.color);
+              
+              const cacheKey = `heart_${child.uuid}`;
+              const orig = originalMaterialsRef.current.get(cacheKey);
+              if (orig) {
+                orig.color.copy(cardioChild.material.color);
+              }
+            }
+          });
+        }
+      });
+    }
+  }, [heartScene, cardio, originalMaterialsRef]);
+  return null;
+}
+
+function HeartPrimitive({
+  showCardio,
+  activeOrgan,
+  hoveredOrgan,
+  hoveredMeshName,
+  setHoveredMeshName,
+  onSelectOrgan,
+  onHoverOrgan,
+  highlightedOrgans,
+  heartbeatActive,
+  heartbeatBpm,
+  layerOpacities,
+  clipX,
+  clipY,
+  clipZ,
+  clipEnabledX,
+  clipEnabledY,
+  clipEnabledZ
+}) {
+  const heart = useGLTF(getGlbUrl('./Heart.glb'));
+  const originalMaterialsRef = useRef(new Map());
+  const heartbeatPhaseRef = useRef(0);
+  const heartCenterRef = useRef(new THREE.Vector3());
+  const heartYMinRef = useRef(-0.1);
+  const heartYMaxRef = useRef(0.1);
+  const needsResetRef = useRef(false);
+
+  const planeX = useRef(new THREE.Plane(new THREE.Vector3(1, 0, 0), 0));
+  const planeY = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+  const planeZ = useRef(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0));
+
+  useFrame((state, delta) => {
+    if (heartbeatActive) {
+      const bps = heartbeatBpm / 60;
+      heartbeatPhaseRef.current += delta * bps;
+      const p = heartbeatPhaseRef.current % 1.0;
+
+      let atriaScale = 1.0;
+      let ventricleScale = 1.0;
+
+      if (p < 0.15) {
+        const pAtria = p / 0.15;
+        atriaScale = 1.0 - 0.08 * Math.sin(pAtria * Math.PI);
+        ventricleScale = 1.0 + 0.02 * Math.sin(pAtria * Math.PI);
+      } else if (p >= 0.15 && p < 0.50) {
+        const pVent = (p - 0.15) / 0.35;
+        ventricleScale = 1.0 - 0.14 * Math.sin(pVent * Math.PI);
+        atriaScale = 1.0 + 0.03 * Math.sin(pVent * Math.PI);
+      }
+
+      let jiggle = 0;
+      if (p >= 0.18 && p < 0.33) {
+        const d = p - 0.18;
+        jiggle += 0.015 * Math.exp(-25 * d) * Math.sin(60 * Math.PI * d);
+      }
+      if (p >= 0.50 && p < 0.70) {
+        const d = p - 0.50;
+        jiggle += 0.012 * Math.exp(-20 * d) * Math.sin(50 * Math.PI * d);
+      }
+
+      needsResetRef.current = true;
+
+      if (heart.scene) {
+        heart.scene.updateWorldMatrix(true, true);
+        const sceneWorldInverse = new THREE.Matrix4().copy(heart.scene.matrixWorld).invert();
+
+        heart.scene.traverse((child) => {
+          if (child.isMesh) {
+            const cacheKey = `heart_${child.uuid}`;
+            const orig = originalMaterialsRef.current.get(cacheKey);
+            if (orig && orig.position) {
+              child.position.copy(orig.position);
+              child.scale.set(1, 1, 1);
+            }
+
+            if (child.material && child.material.userData && child.material.userData.uDeformEnabled) {
+              const ud = child.material.userData;
+              ud.uVentricleScale.value = ventricleScale;
+              ud.uAtriaScale.value = atriaScale;
+              ud.uJiggle.value = jiggle;
+
+              const localToHeart = new THREE.Matrix4()
+                .copy(sceneWorldInverse)
+                .multiply(child.matrixWorld);
+              ud.uLocalToHeartMatrix.value.copy(localToHeart);
+
+              const heartToLocal = new THREE.Matrix4().copy(localToHeart).invert();
+              ud.uHeartToLocalMatrix.value.copy(heartToLocal);
+
+              ud.uHeartCenter.value.copy(heartCenterRef.current);
+              ud.uYMin.value = heartYMinRef.current;
+              ud.uYMax.value = heartYMaxRef.current;
+
+              const nameLower = child.name.toLowerCase();
+              const isRightAtrium = nameLower.includes('right atrium');
+              const isTrunkOrSinus = 
+                nameLower.includes('pulmonary trunk') || 
+                nameLower.includes('bifurcation') || 
+                nameLower.includes('coronary sinus');
+
+              ud.uDeformEnabled.value = isRightAtrium ? 0.05 : (isTrunkOrSinus ? 0.15 : 1.0);
+            }
+          }
+        });
+      }
+    } else {
+      if (needsResetRef.current && heart.scene) {
+        heart.scene.traverse((child) => {
+          if (child.isMesh && child.material && child.material.userData && child.material.userData.uDeformEnabled) {
+            child.material.userData.uDeformEnabled.value = 0.0;
+          }
+        });
+        needsResetRef.current = false;
+      }
+    }
+  });
+
+  useEffect(() => {
+    if (heart && heart.scene) {
+      heart.scene.traverse((c) => {
+        c.updateMatrix();
+      });
+
+      const combinedBox = new THREE.Box3();
+      heart.scene.traverse((child) => {
+        if (child.isMesh) {
+          const localToHeart = new THREE.Matrix4();
+          let curr = child;
+          while (curr && curr !== heart.scene) {
+            localToHeart.premultiply(curr.matrix);
+            curr = curr.parent;
+          }
+          
+          const posAttr = child.geometry.attributes.position;
+          const count = posAttr.count;
+          const tempV = new THREE.Vector3();
+          
+          for (let i = 0; i < count; i++) {
+            tempV.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+            tempV.applyMatrix4(localToHeart);
+            combinedBox.expandByPoint(tempV);
+          }
+        }
+      });
+
+      combinedBox.getCenter(heartCenterRef.current);
+      heartYMinRef.current = combinedBox.min.y - heartCenterRef.current.y;
+      heartYMaxRef.current = combinedBox.max.y - heartCenterRef.current.y;
+
+      heart.scene.traverse((child) => {
+        if (child.isMesh) {
+          const cacheKey = `heart_${child.uuid}`;
+          if (!originalMaterialsRef.current.has(cacheKey)) {
+            const originalMat = child.material;
+            const clonedMat = originalMat.clone();
+            clonedMat.side = THREE.FrontSide;
+
+            const localToHeart = new THREE.Matrix4();
+            let curr = child;
+            while (curr && curr !== heart.scene) {
+              localToHeart.premultiply(curr.matrix);
+              curr = curr.parent;
+            }
+
+            const heartToLocal = new THREE.Matrix4().copy(localToHeart).invert();
+
+            const posAttr = child.geometry.attributes.position;
+            const count = posAttr.count;
+
+            const originalLocalVertices = new Float32Array(posAttr.array);
+            const originalVerticesHeartSpace = new Float32Array(count * 3);
+
+            for (let i = 0; i < count; i++) {
+              const x = posAttr.getX(i);
+              const y = posAttr.getY(i);
+              const z = posAttr.getZ(i);
+              const v = new THREE.Vector3(x, y, z).applyMatrix4(localToHeart);
+              originalVerticesHeartSpace[i * 3] = v.x;
+              originalVerticesHeartSpace[i * 3 + 1] = v.y;
+              originalVerticesHeartSpace[i * 3 + 2] = v.z;
+            }
+
+            const worldPos = new THREE.Vector3();
+            child.getWorldPosition(worldPos);
+            const heartLocalPos = new THREE.Vector3().copy(worldPos);
+            heart.scene.worldToLocal(heartLocalPos);
+
+            clonedMat.userData.uHeartCenter = { value: new THREE.Vector3().copy(heartCenterRef.current) };
+            clonedMat.userData.uYMin = { value: heartYMinRef.current };
+            clonedMat.userData.uYMax = { value: heartYMaxRef.current };
+            clonedMat.userData.uVentricleScale = { value: 1.0 };
+            clonedMat.userData.uAtriaScale = { value: 1.0 };
+            clonedMat.userData.uJiggle = { value: 0.0 };
+            clonedMat.userData.uLocalToHeartMatrix = { value: new THREE.Matrix4().copy(localToHeart) };
+            clonedMat.userData.uHeartToLocalMatrix = { value: new THREE.Matrix4().copy(heartToLocal) };
+            clonedMat.userData.uDeformEnabled = { value: 0.0 };
+
+            clonedMat.customProgramCacheKey = () => `deform_${child.uuid}`;
+            clonedMat.onBeforeCompile = (shader) => {
+              shader.uniforms.uHeartCenter = clonedMat.userData.uHeartCenter;
+              shader.uniforms.uYMin = clonedMat.userData.uYMin;
+              shader.uniforms.uYMax = clonedMat.userData.uYMax;
+              shader.uniforms.uVentricleScale = clonedMat.userData.uVentricleScale;
+              shader.uniforms.uAtriaScale = clonedMat.userData.uAtriaScale;
+              shader.uniforms.uJiggle = clonedMat.userData.uJiggle;
+              shader.uniforms.uLocalToHeartMatrix = clonedMat.userData.uLocalToHeartMatrix;
+              shader.uniforms.uHeartToLocalMatrix = clonedMat.userData.uHeartToLocalMatrix;
+              shader.uniforms.uDeformEnabled = clonedMat.userData.uDeformEnabled;
+
+              shader.vertexShader = shader.vertexShader.replace(
+                '#include <common>',
+                `#include <common>
+                 uniform vec3 uHeartCenter;
+                 uniform float uYMin;
+                 uniform float uYMax;
+                 uniform float uVentricleScale;
+                 uniform float uAtriaScale;
+                 uniform float uJiggle;
+                 uniform mat4 uLocalToHeartMatrix;
+                 uniform mat4 uHeartToLocalMatrix;
+                 uniform float uDeformEnabled;
+                `
+              );
+              shader.vertexShader = shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                 if (uDeformEnabled > 0.0) {
+                   vec4 posHeart = uLocalToHeartMatrix * vec4(position, 1.0);
+                   vec3 uVec = posHeart.xyz - uHeartCenter;
+                   float hRange = uYMax - uYMin;
+                   float h = hRange > 0.001 ? (posHeart.y - uHeartCenter.y - uYMin) / hRange : 0.5;
+                   float clampedH = clamp(h, 0.0, 1.0);
+                   
+                   float ventricleInfluence = (1.0 - clampedH) * (1.0 - clampedH);
+                   float atriaInfluence = clampedH * clampedH;
+                   
+                   float ventricleDev = uVentricleScale - 1.0;
+                   float atriaDev = uAtriaScale - 1.0;
+                   float baseScaleDev = ventricleDev * ventricleInfluence + atriaDev * atriaInfluence;
+                   
+                   float envelope = 1.0;
+                   if (clampedH > 0.4) {
+                     float t = (clampedH - 0.4) / 0.6;
+                     envelope = 1.0 - t * t * (3.0 - 2.0 * t);
+                   }
+                   
+                   float factor = 1.0 + (baseScaleDev + uJiggle) * envelope * uDeformEnabled;
+                   vec3 deformedPosHeart = uHeartCenter + uVec * factor;
+                   vec4 deformedLocal = uHeartToLocalMatrix * vec4(deformedPosHeart, 1.0);
+                   transformed = deformedLocal.xyz;
+                 }
+                `
+              );
+            };
+
+            const depthMat = new THREE.MeshDepthMaterial({
+              depthPacking: THREE.RGBADepthPacking
+            });
+            depthMat.userData.uHeartCenter = clonedMat.userData.uHeartCenter;
+            depthMat.userData.uYMin = depthMat.userData.uYMin;
+            depthMat.userData.uYMax = depthMat.userData.uYMax;
+            depthMat.userData.uVentricleScale = depthMat.userData.uVentricleScale;
+            depthMat.userData.uAtriaScale = depthMat.userData.uAtriaScale;
+            depthMat.userData.uJiggle = depthMat.userData.uJiggle;
+            depthMat.userData.uLocalToHeartMatrix = depthMat.userData.uLocalToHeartMatrix;
+            depthMat.userData.uHeartToLocalMatrix = depthMat.userData.uHeartToLocalMatrix;
+            depthMat.userData.uDeformEnabled = depthMat.userData.uDeformEnabled;
+
+            depthMat.customProgramCacheKey = () => `deform_depth_${child.uuid}`;
+            depthMat.onBeforeCompile = (shader) => {
+              shader.uniforms.uHeartCenter = depthMat.userData.uHeartCenter;
+              shader.uniforms.uYMin = depthMat.userData.uYMin;
+              shader.uniforms.uYMax = depthMat.userData.uYMax;
+              shader.uniforms.uVentricleScale = depthMat.userData.uVentricleScale;
+              shader.uniforms.uAtriaScale = depthMat.userData.uAtriaScale;
+              shader.uniforms.uJiggle = depthMat.userData.uJiggle;
+              shader.uniforms.uLocalToHeartMatrix = depthMat.userData.uLocalToHeartMatrix;
+              shader.uniforms.uHeartToLocalMatrix = depthMat.userData.uHeartToLocalMatrix;
+              shader.uniforms.uDeformEnabled = depthMat.userData.uDeformEnabled;
+
+              shader.vertexShader = shader.vertexShader.replace(
+                '#include <common>',
+                `#include <common>
+                 uniform vec3 uHeartCenter;
+                 uniform float uYMin;
+                 uniform float uYMax;
+                 uniform float uVentricleScale;
+                 uniform float uAtriaScale;
+                 uniform float uJiggle;
+                 uniform mat4 uLocalToHeartMatrix;
+                 uniform mat4 uHeartToLocalMatrix;
+                 uniform float uDeformEnabled;
+                `
+              );
+              shader.vertexShader = shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `#include <begin_vertex>
+                 if (uDeformEnabled > 0.0) {
+                   vec4 posHeart = uLocalToHeartMatrix * vec4(position, 1.0);
+                   vec3 uVec = posHeart.xyz - uHeartCenter;
+                   float hRange = uYMax - uYMin;
+                   float h = hRange > 0.001 ? (posHeart.y - uHeartCenter.y - uYMin) / hRange : 0.5;
+                   float clampedH = clamp(h, 0.0, 1.0);
+                   
+                   float ventricleInfluence = (1.0 - clampedH) * (1.0 - clampedH);
+                   float atriaInfluence = clampedH * clampedH;
+                   
+                   float ventricleDev = uVentricleScale - 1.0;
+                   float atriaDev = uAtriaScale - 1.0;
+                   float baseScaleDev = ventricleDev * ventricleInfluence + atriaDev * atriaInfluence;
+                   
+                   float envelope = 1.0;
+                   if (clampedH > 0.4) {
+                     float t = (clampedH - 0.4) / 0.6;
+                     envelope = 1.0 - t * t * (3.0 - 2.0 * t);
+                   }
+                   
+                   float factor = 1.0 + (baseScaleDev + uJiggle) * envelope * uDeformEnabled;
+                   vec3 deformedPosHeart = uHeartCenter + uVec * factor;
+                   vec4 deformedLocal = uHeartToLocalMatrix * vec4(deformedPosHeart, 1.0);
+                   transformed = deformedLocal.xyz;
+                 }
+                `
+              );
+            };
+            child.customDepthMaterial = depthMat;
+
+            originalMaterialsRef.current.set(cacheKey, {
+              color: clonedMat.color.clone(),
+              position: child.position.clone(),
+              heartLocalPosition: heartLocalPos,
+              localToHeart: localToHeart,
+              heartToLocal: heartToLocal,
+              originalLocalVertices: originalLocalVertices,
+              originalVerticesHeartSpace: originalVerticesHeartSpace,
+              map: originalMat.map || null,
+              normalMap: originalMat.normalMap || null,
+              bumpMap: originalMat.bumpMap || null,
+              roughnessMap: originalMat.roughnessMap || null,
+              metalnessMap: originalMat.metalnessMap || null,
+              roughness: clonedMat.roughness ?? 0.7,
+              metalness: clonedMat.metalness ?? 0.1,
+              opacity: originalMat.opacity ?? 1.0,
+              transparent: originalMat.transparent ?? false
+            });
+            child.material = clonedMat;
+          }
+        }
+      });
+    }
+  }, [heart]);
+
+  useEffect(() => {
+    if (heart && heart.scene) {
+      const planes = [];
+      if (clipEnabledX) {
+        planeX.current.constant = clipX;
+        planes.push(planeX.current);
+      }
+      if (clipEnabledY) {
+        planeY.current.constant = clipY;
+        planes.push(planeY.current);
+      }
+      if (clipEnabledZ) {
+        planeZ.current.constant = clipZ;
+        planes.push(planeZ.current);
+      }
+
+      heart.scene.traverse((child) => {
+        if (child.isMesh) {
+          const anatomicalName = getAnatomicalName(child);
+          const cleanChild = normalizeMeshName(anatomicalName);
+          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(anatomicalName, activeOrgan);
+          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
+          const orig = originalMaterialsRef.current.get(`heart_${child.uuid}`);
+
+          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+          const childPlanes = applyPlanes ? planes : null;
+          child.material.clippingPlanes = childPlanes;
+          if (child.customDepthMaterial) {
+            child.customDepthMaterial.clippingPlanes = childPlanes;
+          }
+
+          if (isSelected) {
+            const isTrans = layerOpacities.heart < 0.99;
+            if (isTrans && orig) {
+              child.material.color.copy(orig.color);
+            } else {
+              child.material.color.set('#3b82f6');
+            }
+            child.material.map = null;
+            child.material.normalMap = null;
+            child.material.bumpMap = null;
+            child.material.roughnessMap = null;
+            child.material.metalnessMap = null;
+            child.material.opacity = 1.0;
+            child.material.transparent = false;
+            if ('roughness' in child.material) child.material.roughness = 0.4;
+            if ('metalness' in child.material) child.material.metalness = 0.2;
+            child.material.needsUpdate = true;
+          } else if (isHovered) {
+            child.material.color.set('#cbd5e1');
+            child.material.map = null;
+            child.material.normalMap = null;
+            child.material.bumpMap = null;
+            child.material.roughnessMap = null;
+            child.material.metalnessMap = null;
+            child.material.opacity = 0.95;
+            child.material.transparent = true;
+            if ('roughness' in child.material) child.material.roughness = 0.6;
+            if ('metalness' in child.material) child.material.metalness = 0.1;
+            child.material.needsUpdate = true;
+          } else {
+            if (orig) {
+              child.material.color.copy(orig.color);
+              child.material.map = orig.map;
+              child.material.normalMap = orig.normalMap;
+              child.material.bumpMap = orig.bumpMap;
+              child.material.roughnessMap = orig.roughnessMap;
+              child.material.metalnessMap = orig.metalnessMap;
+              child.material.opacity = orig.opacity;
+              child.material.transparent = orig.transparent;
+              if ('roughness' in child.material) child.material.roughness = orig.roughness;
+              if ('metalness' in child.material) child.material.metalness = orig.metalness;
+              child.material.needsUpdate = true;
+            }
+          }
+        }
+      });
+    }
+  }, [heart, activeOrgan, hoveredOrgan, hoveredMeshName, highlightedOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+
+  return (
+    <group>
+      <primitive
+        object={heart.scene}
+        onPointerMove={(e) => handleHeartPointerMove(e, setHoveredMeshName, onHoverOrgan)}
+        onPointerOut={(e) => handleHeartPointerOut(e, setHoveredMeshName, onHoverOrgan)}
+        onClick={(e) => handleHeartPointerClick(e, onSelectOrgan)}
+      />
+      {showCardio && (
+        <HeartColorMatcher heartScene={heart.scene} originalMaterialsRef={originalMaterialsRef} />
+      )}
+    </group>
+  );
+}
+
+function HeartModel({ showHeart, ...props }) {
+  if (!showHeart) return null;
+  return <HeartPrimitive {...props} />;
+}
+
 export function Model({
   activeOrgan,
   hoveredOrgan,
@@ -369,16 +919,10 @@ export function Model({
   const { scene } = useGLTF('./human_model.glb');
   const skeleton = useGLTF('./SkeletonJoints.glb');
   const cardio = useGLTF('./Cardiovascular_system.glb');
-  const heart = useGLTF('./Heart.glb');
   const nervous = useGLTF('./Nervous_system.glb');
   const visceral = useGLTF('./Visceral_systems.glb');
   const [hoveredMeshName, setHoveredMeshName] = useState(null);
   const modelRef = useRef();
-  const heartbeatPhaseRef = useRef(0);
-  const heartCenterRef = useRef(new THREE.Vector3());
-  const heartYMinRef = useRef(-0.1);
-  const heartYMaxRef = useRef(0.1);
-  const needsResetRef = useRef(false);
 
   // Viewport presence state for smooth recovery to neutral gaze on pointer leave
   const isMouseInViewportRef = useRef(true);
@@ -458,164 +1002,7 @@ export function Model({
       modelRef.current.rotation.y += delta * 0.15;
     }
 
-    // 2. Phased elastic heartbeat animation (sequential chamber contraction + recoil jiggle)
-    // ONLY applied to Heart.glb, leaving Cardiovascular system completely static
-    if (heartbeatActive) {
-      let currentBpm = heartbeatBpm;
-      if (enableArrhythmia === 'tachycardia') currentBpm = 118;
-      else if (enableArrhythmia === 'bradycardia') currentBpm = 44;
-      else if (enableArrhythmia === 'v-fib') currentBpm = 260;
-
-      const bps = currentBpm / 60; // Beats per second
-      const prevP = heartbeatPhaseRef.current % 1.0;
-      heartbeatPhaseRef.current += delta * bps;
-      const p = heartbeatPhaseRef.current % 1.0; // Normalized cardiac cycle phase [0.0, 1.0)
-
-      // Audio cues synchronization with muscle contraction/valves closure phases
-      if (onPlayHeartSound) {
-        if (enableArrhythmia === 'v-fib') {
-          if (Math.random() < 0.08) {
-            onPlayHeartSound('click'); // chaotic quivering clicks
-          }
-        } else {
-          // Play S1 (lub) at start of beat, S2 (dub) at mid-beat valve snap-shut
-          if (p < prevP) {
-            onPlayHeartSound('S1');
-          } else if (prevP < 0.48 && p >= 0.48) {
-            onPlayHeartSound('S2');
-          }
-        }
-      }
-
-      let atriaScale = 1.0;
-      let ventricleScale = 1.0;
-
-      if (enableArrhythmia === 'v-fib') {
-        const t = state.clock.getElapsedTime();
-        const quiver = Math.sin(t * 70.0) * 0.04 + Math.cos(t * 110.0) * 0.02;
-        atriaScale = 1.0 + quiver;
-        ventricleScale = 1.0 + quiver * 0.7;
-      } else {
-        // Phase A: Atrial Systole (Phase 0.0 to 0.15) - Atria contract to pump blood into ventricles
-        if (p < 0.15) {
-          const pAtria = p / 0.15;
-          atriaScale = 1.0 - 0.08 * Math.sin(pAtria * Math.PI);
-          ventricleScale = 1.0 + 0.02 * Math.sin(pAtria * Math.PI); // Passive ventricular filling expansion
-        }
-        // Phase B: Ventricular Systole (Phase 0.15 to 0.50) - Ventricles contract strongly to eject blood
-        else if (p >= 0.15 && p < 0.50) {
-          const pVent = (p - 0.15) / 0.35;
-          ventricleScale = 1.0 - 0.14 * Math.sin(pVent * Math.PI);
-          atriaScale = 1.0 + 0.03 * Math.sin(pVent * Math.PI); // Atria relax and refill passively
-        }
-      }
-
-      // Phase C: Decaying Elastic Recoil Jiggle (Physics-based vibrations on valve closure / muscle contraction)
-      let jiggle = 0;
-      // 1. Ventricular contraction snap (around p = 0.18)
-      if (p >= 0.18 && p < 0.33) {
-        const d = p - 0.18;
-        jiggle += 0.015 * Math.exp(-25 * d) * Math.sin(60 * Math.PI * d);
-      }
-      // 2. Valves snap-shut at the start of diastole (around p = 0.50)
-      if (p >= 0.50 && p < 0.70) {
-        const d = p - 0.50;
-        jiggle += 0.012 * Math.exp(-20 * d) * Math.sin(50 * Math.PI * d);
-      }
-
-      const cx = heartCenterRef.current.x;
-      const cy = heartCenterRef.current.y;
-      const cz = heartCenterRef.current.z;
-      const yMin = heartYMinRef.current;
-      const yMax = heartYMaxRef.current;
-      const hRange = yMax - yMin;
-
-      needsResetRef.current = true;
-
-      if (showHeart && heart.scene) {
-        heart.scene.traverse((child) => {
-          if (child.isMesh) {
-            const cacheKey = `heart_${child.uuid}`;
-            const cached = originalMaterialsRef.current.get(cacheKey);
-            if (cached && cached.originalVerticesHeartSpace) {
-              const originalVerticesHeartSpace = cached.originalVerticesHeartSpace;
-              const posAttr = child.geometry.attributes.position;
-              // Ensure dynamic buffer so GPU re-uploads vertex data every frame
-              if (posAttr.usage !== THREE.DynamicDrawUsage) {
-                posAttr.usage = THREE.DynamicDrawUsage;
-              }
-              const vertexArray = posAttr.array;
-              const count = posAttr.count;
-              const e = cached.heartToLocal.elements;
-
-              for (let i = 0; i < count; i++) {
-                const idx = i * 3;
-                const hx = originalVerticesHeartSpace[idx];
-                const hy = originalVerticesHeartSpace[idx + 1];
-                const hz = originalVerticesHeartSpace[idx + 2];
-
-                const dx = hx - cx;
-                const dy = hy - cy;
-                const dz = hz - cz;
-
-                const h = hRange > 0.001 ? (hy - yMin) / hRange : 0.5;
-                const clampedH = h < 0 ? 0 : (h > 1 ? 1 : h);
-
-                const baseScaleDev = (ventricleScale + (atriaScale - ventricleScale) * clampedH) - 1.0;
-
-                let envelope = 1.0;
-                if (clampedH > 0.4) {
-                  const t = (clampedH - 0.4) / 0.6;
-                  envelope = 1.0 - t * t * (3.0 - 2.0 * t);
-                }
-
-                const factor = 1.0 + (baseScaleDev + jiggle) * envelope;
-
-                // Deformed position in heart space
-                const dhx = cx + dx * factor;
-                const dhy = cy + dy * factor;
-                const dhz = cz + dz * factor;
-
-                // Transform back to local space using inlined matrix multiply:
-                // lx = e[0]*x + e[4]*y + e[8]*z + e[12]
-                // ly = e[1]*x + e[5]*y + e[9]*z + e[13]
-                // lz = e[2]*x + e[6]*y + e[10]*z + e[14]
-                const lx = e[0] * dhx + e[4] * dhy + e[8] * dhz + e[12];
-                const ly = e[1] * dhx + e[5] * dhy + e[9] * dhz + e[13];
-                const lz = e[2] * dhx + e[6] * dhy + e[10] * dhz + e[14];
-
-                vertexArray[idx] = lx;
-                vertexArray[idx + 1] = ly;
-                vertexArray[idx + 2] = lz;
-              }
-
-              posAttr.needsUpdate = true;
-              child.geometry.computeVertexNormals();
-              child.geometry.computeBoundingBox();
-              child.geometry.computeBoundingSphere();
-            }
-          }
-        });
-      }
-    } else {
-      if (needsResetRef.current && showHeart && heart.scene) {
-        heart.scene.traverse((child) => {
-          if (child.isMesh) {
-            const cacheKey = `heart_${child.uuid}`;
-            const cached = originalMaterialsRef.current.get(cacheKey);
-            if (cached && cached.originalLocalVertices) {
-              const posAttr = child.geometry.attributes.position;
-              posAttr.array.set(cached.originalLocalVertices);
-              posAttr.needsUpdate = true;
-              child.geometry.computeVertexNormals();
-              child.geometry.computeBoundingBox();
-              child.geometry.computeBoundingSphere();
-            }
-          }
-        });
-        needsResetRef.current = false;
-      }
-    }
+    // Heartbeat animation is handled via HeartPrimitive custom shaders
 
     // 3. Real-Time 3D Ocular Dynamics, Pupillary Accommodation & Bio-Electric Pulse Sync
     if (showNervous && eyeTrackingRef.current.initialized) {
@@ -1166,132 +1553,12 @@ export function Model({
       });
     }
 
-    // Configure heart scene shadows and material settings
-    if (heart && heart.scene) {
-      // Force update all local matrices in the heart scene to ensure accurate calculations
-      heart.scene.traverse((c) => {
-        c.updateMatrix();
-      });
-
-      // Calculate combined bounding box center of the heart in heart.scene space
-      const combinedBox = new THREE.Box3();
-      heart.scene.traverse((child) => {
-        if (child.isMesh) {
-          // Compute localToHeart matrix relative to heart.scene hierarchically
-          const localToHeart = new THREE.Matrix4();
-          let curr = child;
-          while (curr && curr !== heart.scene) {
-            localToHeart.premultiply(curr.matrix);
-            curr = curr.parent;
-          }
-
-          const posAttr = child.geometry.attributes.position;
-          const count = posAttr.count;
-          const tempV = new THREE.Vector3();
-
-          for (let i = 0; i < count; i++) {
-            tempV.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
-            tempV.applyMatrix4(localToHeart);
-            combinedBox.expandByPoint(tempV);
-          }
-        }
-      });
-
-      combinedBox.getCenter(heartCenterRef.current);
-      console.log("Heart local center calculated relative to heart.scene (CPU):", heartCenterRef.current);
-
-      // Calculate vertical height range of all meshes relative to center in heart.scene space
-      heartYMinRef.current = combinedBox.min.y - heartCenterRef.current.y;
-      heartYMaxRef.current = combinedBox.max.y - heartCenterRef.current.y;
-      console.log(`Heart height range relative to center (CPU): min=${heartYMinRef.current}, max=${heartYMaxRef.current}`);
-
-      heart.scene.traverse((child) => {
-        if (child.isMesh) {
-          child.castShadow = false;
-          child.receiveShadow = false;
-
-          const cacheKey = `heart_${child.uuid}`;
-          if (!originalMaterialsRef.current.has(cacheKey)) {
-            const originalMat = child.material;
-            const clonedMat = originalMat.clone();
-            clonedMat.side = THREE.FrontSide;
-
-            // Programmatically apply PBR colors to default white materials
-            if (originalMat.name) {
-              const matName = originalMat.name.toLowerCase();
-              if (matName === 'artery') {
-                clonedMat.color.set('#ea580c'); // Vibrant orange
-              } else if (matName === 'vein') {
-                clonedMat.color.set('#5c241c'); // Deep dark brown-red
-              } else if (matName === 'ligament' || matName === 'cartilage') {
-                clonedMat.color.set('#eae0d5'); // Warm beige cream
-                clonedMat.roughness = 0.5;
-              } else if (matName === 'trapezius') {
-                clonedMat.color.set('#a63e2d'); // Rich biological reddish-brown (myocardium)
-              } else if (matName === 'pulmonary artery') {
-                clonedMat.color.set('#b45309'); // Rust orange-brown
-              }
-            }
-
-            // Compute localToHeart matrix relative to heart.scene hierarchically
-            const localToHeart = new THREE.Matrix4();
-            let curr = child;
-            while (curr && curr !== heart.scene) {
-              localToHeart.premultiply(curr.matrix);
-              curr = curr.parent;
-            }
-
-            const heartToLocal = new THREE.Matrix4().copy(localToHeart).invert();
-
-            // Cache original vertex positions and mark buffer as dynamic for per-frame GPU upload
-            const posAttr = child.geometry.attributes.position;
-            posAttr.usage = THREE.DynamicDrawUsage; // Required for CPU vertex deformation to upload to GPU each frame
-            const count = posAttr.count;
-
-            const originalLocalVertices = new Float32Array(posAttr.array);
-            const originalVerticesHeartSpace = new Float32Array(count * 3);
-
-            for (let i = 0; i < count; i++) {
-              const x = posAttr.getX(i);
-              const y = posAttr.getY(i);
-              const z = posAttr.getZ(i);
-              // Transform to heart space
-              const v = new THREE.Vector3(x, y, z).applyMatrix4(localToHeart);
-              originalVerticesHeartSpace[i * 3] = v.x;
-              originalVerticesHeartSpace[i * 3 + 1] = v.y;
-              originalVerticesHeartSpace[i * 3 + 2] = v.z;
-            }
-
-            originalMaterialsRef.current.set(cacheKey, {
-              material: originalMat,
-              color: clonedMat.color.clone(),
-              position: child.position.clone(), // Cache original position
-              localToHeart: localToHeart,
-              heartToLocal: heartToLocal,
-              originalLocalVertices: originalLocalVertices,
-              originalVerticesHeartSpace: originalVerticesHeartSpace,
-              map: originalMat.map || null,
-              normalMap: originalMat.normalMap || null,
-              bumpMap: originalMat.bumpMap || null,
-              roughnessMap: originalMat.roughnessMap || null,
-              metalnessMap: originalMat.metalnessMap || null,
-              roughness: clonedMat.roughness ?? 0.7,
-              metalness: clonedMat.metalness ?? 0.1,
-              opacity: originalMat.opacity ?? 1.0,
-              transparent: originalMat.transparent ?? false
-            });
-            child.material = clonedMat;
-          }
-        }
-      });
-    }
-
     // Execute Biomechanical Standards scale normalization & automated invariant tests
     if (modelRef.current) {
       normalizeAnatomicalHierarchy(modelRef.current, STANDARD_HUMAN_HEIGHT);
       verifyMeshScaleInvariants(modelRef.current, STANDARD_HUMAN_HEIGHT);
     }
-  }, [scene, skeleton, cardio, heart, nervous, visceral]);
+  }, [scene, skeleton, cardio, nervous, visceral]);
 
   // Update materials based on hover and selection state
   useEffect(() => {
@@ -1496,50 +1763,7 @@ export function Model({
       });
     }
 
-    // 4. Update Heart scene materials
-    if (heart && heart.scene) {
-      heart.scene.traverse((child) => {
-        if (child.isMesh) {
-          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
-          const orig = originalMaterialsRef.current.get(`heart_${child.uuid}`);
-
-          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
-          const childPlanes = applyPlanes ? planes : null;
-          child.material.clippingPlanes = childPlanes;
-
-          if (!child.material.onBeforeCompileCustomSoma) {
-            child.material.onBeforeCompileCustomSoma = true;
-            compileCustomShader(child.material, false);
-          }
-
-          if (isSelected) {
-            // Selected state: show original color when transparency is applied, else solid blue
-            const isTrans = layerOpacities.heart < 0.99;
-            if (isTrans && orig) {
-              child.material.color.copy(orig.color);
-            } else {
-              child.material.color.set('#3b82f6');
-            }
-            child.material.opacity = 1.0;
-            child.material.transparent = false;
-            child.material.needsUpdate = true;
-          } else if (isHovered) {
-            child.material.color.set('#cbd5e1');
-            child.material.opacity = 0.95;
-            child.material.transparent = true;
-            child.material.needsUpdate = true;
-          } else {
-            if (orig) {
-              child.material.color.copy(orig.color);
-            }
-            child.material.opacity = layerOpacities.heart;
-            child.material.transparent = layerOpacities.heart < 0.99;
-            child.material.needsUpdate = true;
-          }
-        }
-      });
-    }
+    // Heart materials are managed inside HeartPrimitive component
 
     // 5. Update Nervous scene materials
     if (nervous && nervous.scene) {
@@ -1630,7 +1854,7 @@ export function Model({
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, heart, nervous, visceral, highlightedOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, highlightedOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
   // Handle pointer interactions
   const handlePointerMove = (e) => {
@@ -1704,16 +1928,26 @@ export function Model({
           />
         </group>
       )}
-      {showHeart && (
-        <group name="heart-group">
-          <primitive
-            object={heart.scene}
-            onPointerMove={handlePointerMove}
-            onPointerOut={handlePointerOut}
-            onClick={handlePointerClick}
-          />
-        </group>
-      )}
+      <HeartModel
+        showHeart={showHeart}
+        showCardio={showCardio}
+        activeOrgan={activeOrgan}
+        hoveredOrgan={hoveredOrgan}
+        hoveredMeshName={hoveredMeshName}
+        setHoveredMeshName={setHoveredMeshName}
+        onSelectOrgan={onSelectOrgan}
+        onHoverOrgan={onHoverOrgan}
+        highlightedOrgans={highlightedOrgans}
+        heartbeatActive={heartbeatActive}
+        heartbeatBpm={heartbeatBpm}
+        layerOpacities={layerOpacities}
+        clipX={clipX}
+        clipY={clipY}
+        clipZ={clipZ}
+        clipEnabledX={clipEnabledX}
+        clipEnabledY={clipEnabledY}
+        clipEnabledZ={clipEnabledZ}
+      />
       {showNervous && (
         <group name="nervous-group">
           <primitive
@@ -1742,6 +1976,5 @@ export function Model({
 useGLTF.preload('./human_model.glb');
 useGLTF.preload('./SkeletonJoints.glb');
 useGLTF.preload('./Cardiovascular_system.glb');
-useGLTF.preload('./Heart.glb');
 useGLTF.preload('./Nervous_system.glb');
 useGLTF.preload('./Visceral_systems.glb');
