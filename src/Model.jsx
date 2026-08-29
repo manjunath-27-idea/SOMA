@@ -857,49 +857,49 @@ export function getLayerExplosionOffset(meshName) {
   return null;
 }
 
-// Generates 3D curved eyelash geometry for upper/lower eyelids
-function createEyelashGeometry(isUpper = true, isLeft = true, count = 34) {
+// Generates subtle, realistic masculine 3D eyelashes along the eyelid margin
+function createEyelashGeometry(isUpper = true, isLeft = true, count = 26) {
   const geom = new THREE.BufferGeometry();
   const positions = [];
   const normals = [];
   const uvs = [];
   const indices = [];
 
-  const arcRadiusX = 0.0165; // Eye fissure width (~33mm curvature)
-  const arcRadiusY = isUpper ? 0.0075 : 0.005;
-  const lashBaseLength = isUpper ? 0.0070 : 0.0040; // 4mm - 7mm realistic hair length
+  const arcRadiusX = 0.0122; // Matches anatomical eye aperture (~24.4mm width)
+  const arcRadiusY = isUpper ? 0.0055 : 0.0040;
+  const lashBaseLength = isUpper ? 0.0028 : 0.0016; // 1.6mm - 2.8mm subtle masculine length
   let vertexOffset = 0;
 
   for (let i = 0; i < count; i++) {
     const t = i / (count - 1);
-    const angle = (t - 0.5) * Math.PI * 0.72;
+    const angle = (t - 0.5) * Math.PI * 0.65; // Natural fanning arc along eyelid edge
     
-    // Base position along eyelid margin contour
+    // Position directly on the eyelid skin margin
     const baseX = Math.sin(angle) * arcRadiusX * (isLeft ? -1 : 1);
-    const baseY = (isUpper ? 1 : -1) * (Math.cos(angle) - 0.65) * arcRadiusY;
-    const baseZ = Math.cos(angle) * 0.009 + 0.019; // Slightly anterior to corneal apex
+    const baseY = (isUpper ? 1 : -1) * (Math.cos(angle) - 0.70) * arcRadiusY;
+    const baseZ = Math.cos(angle) * 0.0055 + 0.0120; // Anchored directly to skin margin
 
-    // Length distribution: longer towards lateral canthus, shorter towards medial canthus
+    // Subtle masculine length profile
     const lengthFactor = isUpper
-      ? 0.55 + 0.55 * Math.sin(t * Math.PI * 0.85 + 0.15)
-      : 0.50 + 0.40 * Math.sin(t * Math.PI * 0.85 + 0.15);
+      ? 0.70 + 0.40 * Math.sin(t * Math.PI * 0.85 + 0.15)
+      : 0.65 + 0.35 * Math.sin(t * Math.PI * 0.85 + 0.15);
     const len = lashBaseLength * lengthFactor;
 
-    // Natural 3D outward-upward fan curl
-    const curlX = Math.sin(angle) * 0.35 * (isLeft ? -1 : 1);
-    const curlY = isUpper ? 0.65 : -0.65;
-    const curlZ = 0.85;
+    // Gentle forward-outward direction (not exaggerated mascara curl)
+    const curlX = Math.sin(angle) * 0.25 * (isLeft ? -1 : 1);
+    const curlY = isUpper ? 0.40 : -0.40;
+    const curlZ = 0.90;
     const dir = new THREE.Vector3(curlX, curlY, curlZ).normalize();
 
     const midPoint = new THREE.Vector3(baseX, baseY, baseZ).addScaledVector(dir, len * 0.55);
-    midPoint.y += isUpper ? len * 0.25 : -len * 0.25;
+    midPoint.y += isUpper ? len * 0.15 : -len * 0.15;
 
     const tipPoint = new THREE.Vector3(baseX, baseY, baseZ).addScaledVector(dir, len);
-    tipPoint.y += isUpper ? len * 0.75 : -len * 0.75;
-    tipPoint.x += (isLeft ? -1 : 1) * len * 0.22;
+    tipPoint.y += isUpper ? len * 0.45 : -len * 0.45;
+    tipPoint.x += (isLeft ? -1 : 1) * len * 0.15;
 
-    // 3D tapered triangular hair shaft
-    const w = 0.00032; // ~0.32mm base hair thickness
+    // Fine, natural hair shaft
+    const w = 0.00022; // ~0.22mm natural hair thickness
     const p0 = new THREE.Vector3(baseX - w, baseY, baseZ);
     const p1 = new THREE.Vector3(baseX + w, baseY, baseZ);
     const p2 = midPoint;
@@ -947,24 +947,35 @@ function createEyelashGeometry(isUpper = true, isLeft = true, count = 34) {
   return geom;
 }
 
-// Procedural 3D Eyelashes & Natural Human Blinking Component
+// Procedural 3D Eyelashes & Natural Human Blinking Eyelid Skin Component
 function BlinkingEyelashesAndLids({ showNervous, showBody, showLayerExplosion, nervousSubsystems, eyeTrackingRef, modelRef }) {
-  const leftEyeGroupRef = useRef();
-  const rightEyeGroupRef = useRef();
   const leftUpperLidRef = useRef();
   const leftLowerLidRef = useRef();
   const rightUpperLidRef = useRef();
   const rightLowerLidRef = useRef();
 
-  const upperLashL = useMemo(() => createEyelashGeometry(true, true, 36), []);
-  const lowerLashL = useMemo(() => createEyelashGeometry(false, true, 26), []);
-  const upperLashR = useMemo(() => createEyelashGeometry(true, false, 36), []);
-  const lowerLashR = useMemo(() => createEyelashGeometry(false, false, 26), []);
+  const upperLashL = useMemo(() => createEyelashGeometry(true, true, 26), []);
+  const lowerLashL = useMemo(() => createEyelashGeometry(false, true, 16), []);
+  const upperLashR = useMemo(() => createEyelashGeometry(true, false, 26), []);
+  const lowerLashR = useMemo(() => createEyelashGeometry(false, false, 16), []);
 
+  // Anatomical eyelid skin dome geometries
+  const upperLidGeom = useMemo(() => new THREE.SphereGeometry(0.0125, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.48), []);
+  const lowerLidGeom = useMemo(() => new THREE.SphereGeometry(0.0125, 24, 16, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48), []);
+
+  // Matching head skin material for organic eyelid closure
+  const skinMaterial = useMemo(() => new THREE.MeshStandardMaterial({
+    color: '#9e6b52', // Natural human head tan skin tone
+    roughness: 0.65,
+    metalness: 0.02,
+    side: THREE.DoubleSide
+  }), []);
+
+  // Subtle dark brown/black masculine lash hair material
   const lashMaterial = useMemo(() => new THREE.MeshStandardMaterial({
-    color: '#09090b', // Deep obsidian dark mascara black
-    roughness: 0.25,
-    metalness: 0.1,
+    color: '#1c1917', // Natural dark brown-black hair
+    roughness: 0.35,
+    metalness: 0.05,
     side: THREE.DoubleSide
   }), []);
 
@@ -980,59 +991,41 @@ function BlinkingEyelashesAndLids({ showNervous, showBody, showLayerExplosion, n
     const isSpecialSensesOn = !nervousSubsystems || nervousSubsystems.specialSenses !== false;
     const shouldRender = (showNervous && isSpecialSensesOn) || showBody;
 
-    if (!shouldRender || showLayerExplosion) {
-      if (leftEyeGroupRef.current) leftEyeGroupRef.current.visible = false;
-      if (rightEyeGroupRef.current) rightEyeGroupRef.current.visible = false;
-      return;
-    }
-
-    if (leftEyeGroupRef.current) leftEyeGroupRef.current.visible = true;
-    if (rightEyeGroupRef.current) rightEyeGroupRef.current.visible = true;
-
-    // Anchor eyelash groups dynamically to eye centers in model coordinates
-    if (eyeTrackingRef.current && eyeTrackingRef.current.initialized && modelRef.current) {
-      const modelInv = modelRef.current.matrixWorld.clone().invert();
-      const posL = eyeTrackingRef.current.leftCenterWorld.clone().applyMatrix4(modelInv);
-      const posR = eyeTrackingRef.current.rightCenterWorld.clone().applyMatrix4(modelInv);
-
-      if (posL.lengthSq() > 0.01 && leftEyeGroupRef.current) {
-        leftEyeGroupRef.current.position.copy(posL);
-      }
-      if (posR.lengthSq() > 0.01 && rightEyeGroupRef.current) {
-        rightEyeGroupRef.current.position.copy(posR);
-      }
-    }
-
     // Procedural Human Blinking Engine (Natural 3-5s rhythm with double blinks)
     const b = blinkRef.current;
-    b.timer += delta;
-    if (b.timer >= b.interval && !b.isBlinking) {
-      b.isBlinking = true;
-      b.timer = 0;
-      const isDouble = Math.random() < 0.15;
-      b.interval = isDouble ? 0.35 : 2.8 + Math.random() * 2.5;
-    }
+    if (shouldRender && !showLayerExplosion) {
+      b.timer += delta;
+      if (b.timer >= b.interval && !b.isBlinking) {
+        b.isBlinking = true;
+        b.timer = 0;
+        const isDouble = Math.random() < 0.15;
+        b.interval = isDouble ? 0.35 : 2.8 + Math.random() * 2.5;
+      }
 
-    if (b.isBlinking) {
-      const half = b.duration * 0.5;
-      if (b.timer < half) {
-        const t = b.timer / half;
-        b.progress = Math.sin(t * Math.PI * 0.5);
-      } else if (b.timer < b.duration) {
-        const t = (b.timer - half) / half;
-        b.progress = Math.cos(t * Math.PI * 0.5);
+      if (b.isBlinking) {
+        const half = b.duration * 0.5;
+        if (b.timer < half) {
+          const t = b.timer / half;
+          b.progress = Math.sin(t * Math.PI * 0.5);
+        } else if (b.timer < b.duration) {
+          const t = (b.timer - half) / half;
+          b.progress = Math.cos(t * Math.PI * 0.5);
+        } else {
+          b.progress = 0;
+          b.isBlinking = false;
+          b.timer = 0;
+        }
       } else {
         b.progress = 0;
-        b.isBlinking = false;
-        b.timer = 0;
       }
     } else {
       b.progress = 0;
+      b.isBlinking = false;
     }
 
-    // Eyelid sweep and eyelash downward-flick rotation during blink
-    const upperRotX = THREE.MathUtils.lerp(0.0, 0.85, b.progress);
-    const lowerRotX = THREE.MathUtils.lerp(0.0, -0.22, b.progress);
+    // Eyelid skin layer sweeps down over the eyeball; lashes ride along on the lid edge
+    const upperRotX = THREE.MathUtils.lerp(-1.05, 0.12, b.progress);
+    const lowerRotX = THREE.MathUtils.lerp(0.95, 0.72, b.progress);
 
     if (leftUpperLidRef.current) leftUpperLidRef.current.rotation.x = upperRotX;
     if (leftLowerLidRef.current) leftLowerLidRef.current.rotation.x = lowerRotX;
@@ -1040,21 +1033,32 @@ function BlinkingEyelashesAndLids({ showNervous, showBody, showLayerExplosion, n
     if (rightLowerLidRef.current) rightLowerLidRef.current.rotation.x = lowerRotX;
   });
 
+  const isSpecialSensesOn = !nervousSubsystems || nervousSubsystems.specialSenses !== false;
+  const shouldRender = (showNervous && isSpecialSensesOn) || showBody;
+  if (!shouldRender || showLayerExplosion) return null;
+
   return (
     <>
-      <group ref={leftEyeGroupRef} name="eyelashes-left">
+      {/* Left Eye (Subject's Left = +X) */}
+      <group position={[0.03055, 1.59070, 0.06406]} name="eyelid-left-system">
         <group ref={leftUpperLidRef}>
+          <mesh geometry={upperLidGeom} material={skinMaterial} />
           <mesh geometry={upperLashL} material={lashMaterial} />
         </group>
         <group ref={leftLowerLidRef}>
+          <mesh geometry={lowerLidGeom} material={skinMaterial} />
           <mesh geometry={lowerLashL} material={lashMaterial} />
         </group>
       </group>
-      <group ref={rightEyeGroupRef} name="eyelashes-right">
+
+      {/* Right Eye (Subject's Right = -X) */}
+      <group position={[-0.03055, 1.59070, 0.06406]} name="eyelid-right-system">
         <group ref={rightUpperLidRef}>
+          <mesh geometry={upperLidGeom} material={skinMaterial} />
           <mesh geometry={upperLashR} material={lashMaterial} />
         </group>
         <group ref={rightLowerLidRef}>
+          <mesh geometry={lowerLidGeom} material={skinMaterial} />
           <mesh geometry={lowerLashR} material={lashMaterial} />
         </group>
       </group>
