@@ -2913,9 +2913,9 @@ ${data.clinical}
 
                         {[
                           { id: 'digestive', label: 'Digestive (G.I. & Liver)', count: 50 },
-                          { id: 'respiratory', label: 'Respiratory (Lungs & Airway)', count: 37 },
-                          { id: 'urinary', label: 'Urinary (Kidneys & Bladder)', count: 11 },
-                          { id: 'endocrine', label: 'Endocrine (Glands & Hypophysis)', count: 8 },
+                          { id: 'respiratory', label: 'Respiratory (Lungs & Airway)', count: 38 },
+                          { id: 'urinary', label: 'Urinary (Kidneys & Bladder)', count: 8 },
+                          { id: 'endocrine', label: 'Endocrine (Glands & Hypophysis)', count: 10 },
                           { id: 'reproductive', label: 'Reproductive (Genital Organs)', count: 14 }
                         ].map(sub => (
                           <label

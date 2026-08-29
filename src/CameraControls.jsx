@@ -283,14 +283,20 @@ export function CameraControls({
             // Custom framing based on sub-system scope
             if (activeSubKeys.length === 1 && activeSubKeys[0] === 'specialSenses') {
               // Close-up framing on eye / ocular region
-              targetLookAt.current.set(0, center.y, 0);
+              targetLookAt.current.set(center.x, center.y, center.z);
               distance = Math.max(distance * 1.05, 0.65);
             } else if (activeSubKeys.length === 1 && activeSubKeys[0] === 'brain') {
-              targetLookAt.current.set(0, center.y, 0);
-              distance = Math.max(distance * 1.15, 0.9);
+              targetLookAt.current.set(center.x, center.y, center.z);
+              distance = Math.max(distance * 1.15, 0.85);
+            } else if (activeSubKeys.length === 1 && activeSubKeys[0] === 'cranialNerves') {
+              targetLookAt.current.set(center.x, center.y, center.z);
+              distance = Math.max(distance * 1.10, 0.75);
+            } else if (activeSubKeys.length === 1 && activeSubKeys[0] === 'spinalCord') {
+              targetLookAt.current.set(center.x, center.y, center.z);
+              distance = Math.max(distance * 1.20, 1.10);
             } else {
-              targetLookAt.current.set(0, center.y, 0);
-              distance = Math.max(distance * 1.2, 1.0);
+              targetLookAt.current.set(center.x, center.y, center.z);
+              distance = Math.max(distance * 1.20, 1.0);
             }
 
             targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
@@ -334,8 +340,25 @@ export function CameraControls({
             const fovRad = camera.fov * (Math.PI / 180);
             let distance = Math.abs(maxDim / Math.sin(fovRad / 2));
 
-            targetLookAt.current.set(0, center.y, 0);
-            distance = Math.max(distance * 1.25, 0.9);
+            // Tailored framing per active visceral subsystem
+            if (activeVisceralKeys.length === 1) {
+              const singleKey = activeVisceralKeys[0];
+              targetLookAt.current.set(center.x, center.y, center.z);
+              if (singleKey === 'digestive') {
+                distance = Math.max(distance * 1.20, 1.05);
+              } else if (singleKey === 'respiratory') {
+                distance = Math.max(distance * 1.20, 0.95);
+              } else if (singleKey === 'urinary') {
+                distance = Math.max(distance * 1.25, 0.85);
+              } else if (singleKey === 'endocrine') {
+                distance = Math.max(distance * 1.20, 0.80);
+              } else if (singleKey === 'reproductive') {
+                distance = Math.max(distance * 1.25, 0.75);
+              }
+            } else {
+              targetLookAt.current.set(center.x, center.y, center.z);
+              distance = Math.max(distance * 1.25, 1.10);
+            }
 
             targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
             targetPos.current.y += maxDim * 0.05;

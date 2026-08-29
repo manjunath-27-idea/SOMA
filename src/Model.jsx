@@ -825,20 +825,13 @@ export function getVisceralMeshSubsystem(meshName) {
     n.includes('lung') || n.includes('bronch') || n.includes('trachea') || n.includes('larynx') || 
     n.includes('epiglott') || n.includes('cricoid') || n.includes('thyroid cartilage') || 
     n.includes('arytenoid') || n.includes('vocal') || n.includes('pleura') || n.includes('carina') ||
-    n.includes('respiratory') || n.includes('alveol') || n.includes('nasal cavity')
+    n.includes('respiratory') || n.includes('alveol') || n.includes('nasal cavity') ||
+    n.includes('nasopharynx')
   ) {
     return 'respiratory';
   }
 
-  // 2. Urinary / Excretory System (Kidneys, Renal Pelvis, Calyces, Ureters, Bladder & Urethra)
-  if (
-    n.includes('kidney') || n.includes('renal') || n.includes('ureter') || n.includes('bladder') || 
-    n.includes('urethra') || n.includes('calyx') || n.includes('nephron') || n.includes('urinary')
-  ) {
-    return 'urinary';
-  }
-
-  // 3. Endocrine System (Pituitary, Pineal, Thyroid, Parathyroids, Adrenal / Suprarenal Glands)
+  // 2. Endocrine System (Pituitary/Hypophysis, Pineal, Thyroid gland, Parathyroids, Adrenal/Suprarenal Glands, Thymus)
   if (
     n.includes('thyroid gland') || n.includes('parathyroid') || n.includes('thymus') || 
     n.includes('suprarenal') || n.includes('adrenal') || n.includes('hypophysis') || 
@@ -847,7 +840,16 @@ export function getVisceralMeshSubsystem(meshName) {
     return 'endocrine';
   }
 
-  // 4. Reproductive System (Male & Female Genital Organs & Ducts)
+  // 3. Urinary / Excretory System (Kidneys, Renal Pelvis, Calyces, Ureters, Urinary Bladder & Urethra)
+  if (
+    n.includes('kidney') || (n.includes('renal') && !n.includes('suprarenal')) || n.includes('ureter') || 
+    (n.includes('bladder') && !n.includes('gall')) || n.includes('urethra') || n.includes('calyx') || 
+    n.includes('nephron') || n.includes('urinary')
+  ) {
+    return 'urinary';
+  }
+
+  // 4. Reproductive System (Male & Female Genital Organs, Testes, Epididymis, Deferent/Ejaculatory Ducts, Seminal, Prostate, Penis)
   if (
     n.includes('testis') || n.includes('testes') || n.includes('epididym') || n.includes('prostate') || 
     n.includes('seminal') || n.includes('ductus deferens') || n.includes('vas deferens') || 
