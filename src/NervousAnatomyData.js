@@ -5070,11 +5070,11 @@ export const nervousAnatomyData = {
   "Zonular fibres.l": {
     "id": "Zonular fibres.l",
     "system": "Nervous",
-    "name": "Zonular Fibres",
+    "name": "Ciliary Body & Zonular Fibres",
     "side": "Left",
-    "description": "Part of the nervous system and sense organs: Zonular Fibres.",
-    "function": "Transmits electrical signals and coordinates bodily actions or sensory input.",
-    "clinical": "Evaluated for sensory perception, motor control, or neurological deficits."
+    "description": "Ring of tissue connecting the choroid with the iris, containing ciliary muscles and suspensory zonular fibers that hold and reshape the crystalline lens during accommodation.",
+    "function": "Controls dynamic optical accommodation of the lens and produces aqueous humor.",
+    "clinical": "Weakness or rupture causes lens subluxation/ectopia lentis; ciliary dysfunction contributes to open-angle glaucoma."
   },
   "Anterior segment of eyeball.l": {
     "id": "Anterior segment of eyeball.l",
@@ -5097,11 +5097,11 @@ export const nervousAnatomyData = {
   "Zonular fibres.r": {
     "id": "Zonular fibres.r",
     "system": "Nervous",
-    "name": "Zonular Fibres",
+    "name": "Ciliary Body & Zonular Fibres",
     "side": "Right",
-    "description": "Part of the nervous system and sense organs: Zonular Fibres.",
-    "function": "Transmits electrical signals and coordinates bodily actions or sensory input.",
-    "clinical": "Evaluated for sensory perception, motor control, or neurological deficits."
+    "description": "Ring of tissue connecting the choroid with the iris, containing ciliary muscles and suspensory zonular fibers that hold and reshape the crystalline lens during accommodation.",
+    "function": "Controls dynamic optical accommodation of the lens and produces aqueous humor.",
+    "clinical": "Weakness or rupture causes lens subluxation/ectopia lentis; ciliary dysfunction contributes to open-angle glaucoma."
   },
   "Anterior segment of eyeball.r": {
     "id": "Anterior segment of eyeball.r",
@@ -5178,11 +5178,11 @@ export const nervousAnatomyData = {
   "Posterior segment of eyeball.l": {
     "id": "Posterior segment of eyeball.l",
     "system": "Nervous",
-    "name": "Posterior Segment Of Eyeball",
+    "name": "Choroid & Posterior Uvea",
     "side": "Left",
-    "description": "Part of the nervous system and sense organs: Posterior Segment Of Eyeball.",
-    "function": "Transmits electrical signals and coordinates bodily actions or sensory input.",
-    "clinical": "Evaluated for sensory perception, motor control, or neurological deficits."
+    "description": "Middle vascular tunic of the eye located between the retina and sclera, densely supplied with blood vessels that nourish the outer retina and absorb stray light.",
+    "function": "Provides essential oxygen and nourishment to the outer layers of the retina and prevents internal light reflection.",
+    "clinical": "Involved in choroidal melanoma, choroiditis, choroideremia, and age-related macular degeneration (AMD)."
   },
   "Vitreous body.r": {
     "id": "Vitreous body.r",
@@ -5196,11 +5196,11 @@ export const nervousAnatomyData = {
   "Posterior segment of eyeball.r": {
     "id": "Posterior segment of eyeball.r",
     "system": "Nervous",
-    "name": "Posterior Segment Of Eyeball",
+    "name": "Choroid & Posterior Uvea",
     "side": "Right",
-    "description": "Part of the nervous system and sense organs: Posterior Segment Of Eyeball.",
-    "function": "Transmits electrical signals and coordinates bodily actions or sensory input.",
-    "clinical": "Evaluated for sensory perception, motor control, or neurological deficits."
+    "description": "Middle vascular tunic of the eye located between the retina and sclera, densely supplied with blood vessels that nourish the outer retina and absorb stray light.",
+    "function": "Provides essential oxygen and nourishment to the outer layers of the retina and prevents internal light reflection.",
+    "clinical": "Involved in choroidal melanoma, choroiditis, choroideremia, and age-related macular degeneration (AMD)."
   },
   "Retina.l": {
     "id": "Retina.l",

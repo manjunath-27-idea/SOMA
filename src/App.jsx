@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, useProgress } from '@react-three/drei';
-import { Model } from './Model';
+import { Model, getNervousMeshSubsystem } from './Model';
 import { CameraControls } from './CameraControls';
 import { anatomyData, systems } from './AnatomyData';
 import { skeletonAnatomyData } from './SkeletonAnatomyData';
@@ -65,21 +65,69 @@ function StudioLighting() {
 import { askGeminiTutor } from './GeminiService';
 import { playS1, playS2, playClickIndicator, setAudioVolume } from './AudioService';
 import { ClinicalSimulator } from './ClinicalSimulator';
-import { Send, Settings, RefreshCw, Layers, MessageSquare, Info, AlertCircle, HelpCircle, PanelRight, PanelRightClose, PanelRightOpen, X, Play, Pause, ChevronLeft, ChevronRight, Mic, Volume2, Scissors, User, Download } from 'lucide-react';
+import { Send, Settings, RefreshCw, Layers, MessageSquare, Info, AlertCircle, HelpCircle, PanelRight, PanelRightClose, PanelRightOpen, X, Play, Pause, ChevronLeft, ChevronRight, Mic, Volume2, Scissors, User, Lock, Unlock } from 'lucide-react';
+
+// Read remembered 3D models state & camera view from localStorage
+const getSavedLockedState = () => {
+  try {
+    const raw = localStorage.getItem('soma_locked_state');
+    if (raw) return JSON.parse(raw);
+  } catch (e) {
+    console.error('Failed to parse soma_locked_state:', e);
+  }
+  return null;
+};
+const initialLockedState = getSavedLockedState();
+
+// Bridge component inside Canvas to track and restore exact camera & controls coordinates
+function CameraStateBridge({ cameraRef, lockedState }) {
+  const { camera, controls } = useThree();
+  const hasRestored = useRef(false);
+
+  useFrame(() => {
+    if (cameraRef) {
+      cameraRef.current = {
+        position: [camera.position.x, camera.position.y, camera.position.z],
+        target: controls ? [controls.target.x, controls.target.y, controls.target.z] : [0, -0.2, 0],
+        zoom: camera.zoom
+      };
+    }
+  });
+
+  useEffect(() => {
+    if (!hasRestored.current && lockedState && lockedState.camera) {
+      const { position, target, zoom } = lockedState.camera;
+      if (Array.isArray(position) && position.length === 3) {
+        camera.position.set(position[0], position[1], position[2]);
+      }
+      if (controls && Array.isArray(target) && target.length === 3) {
+        controls.target.set(target[0], target[1], target[2]);
+        controls.update();
+      }
+      if (typeof zoom === 'number' && zoom > 0) {
+        camera.zoom = zoom;
+        camera.updateProjectionMatrix();
+      }
+      hasRestored.current = true;
+    }
+  }, [camera, controls, lockedState]);
+
+  return null;
+}
 
 function App() {
   const [input, setInput] = useState('');
-  const [activeOrgan, setActiveOrgan] = useState(null);
+  const [activeOrgan, setActiveOrgan] = useState(() => initialLockedState?.organ?.activeOrgan || null);
   const [hoveredOrgan, setHoveredOrgan] = useState(null);
-  const [highlightedOrgans, setHighlightedOrgans] = useState([]);
+  const [highlightedOrgans, setHighlightedOrgans] = useState(() => initialLockedState?.organ?.highlightedOrgans || []);
   const [tooltipData, setTooltipData] = useState({ visible: false, x: 0, y: 0, name: '', system: '', latinName: '' });
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
   const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
   const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('soma_selected_model') || 'google/gemini-2.5-flash');
   
   // Dual-State Spatial States
-  const [gender, setGender] = useState('male');
-  const [layerOpacities, setLayerOpacities] = useState({
+  const [gender, setGender] = useState(() => initialLockedState?.materials?.gender || 'male');
+  const [layerOpacities, setLayerOpacities] = useState(() => initialLockedState?.materials?.layerOpacities || {
     body: 0.15,
     skeleton: 1.0,
     cardio: 1.0,
@@ -89,15 +137,15 @@ function App() {
   });
 
   // Multi-Planar Clipping Planes
-  const [clipX, setClipX] = useState(0.0);
-  const [clipY, setClipY] = useState(0.0);
-  const [clipZ, setClipZ] = useState(0.0);
-  const [clipEnabledX, setClipEnabledX] = useState(false);
-  const [clipEnabledY, setClipEnabledY] = useState(false);
-  const [clipEnabledZ, setClipEnabledZ] = useState(false);
+  const [clipX, setClipX] = useState(() => initialLockedState?.clipping?.clipX ?? 0.0);
+  const [clipY, setClipY] = useState(() => initialLockedState?.clipping?.clipY ?? 0.0);
+  const [clipZ, setClipZ] = useState(() => initialLockedState?.clipping?.clipZ ?? 0.0);
+  const [clipEnabledX, setClipEnabledX] = useState(() => initialLockedState?.clipping?.clipEnabledX ?? false);
+  const [clipEnabledY, setClipEnabledY] = useState(() => initialLockedState?.clipping?.clipEnabledY ?? false);
+  const [clipEnabledZ, setClipEnabledZ] = useState(() => initialLockedState?.clipping?.clipEnabledZ ?? false);
 
   // Audio and Speech Integration
-  const [enableArrhythmia, setEnableArrhythmia] = useState('none');
+  const [enableArrhythmia, setEnableArrhythmia] = useState(() => initialLockedState?.heart?.enableArrhythmia || 'none');
   const [enableTTS, setEnableTTS] = useState(false);
   const [enableSTT, setEnableSTT] = useState(false);
   const [volume, setVolume] = useState(0.5);
@@ -114,6 +162,10 @@ function App() {
   const [settingsKeyInput, setSettingsKeyInput] = useState('');
   const [settingsOpenaiKeyInput, setSettingsOpenaiKeyInput] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
   const [settingsModelInput, setSettingsModelInput] = useState(() => localStorage.getItem('soma_selected_model') || 'google/gemini-2.5-flash');
+
+  const [isStateLocked, setIsStateLocked] = useState(() => !!initialLockedState);
+  const [lockToast, setLockToast] = useState(null);
+  const latestCameraRef = useRef(null);
 
   const [puterUser, setPuterUser] = useState(null);
   const [puterSignedIn, setPuterSignedIn] = useState(false);
@@ -167,20 +219,75 @@ function App() {
       }
     }
   };
-  const [selectedSystem, setSelectedSystem] = useState('Head'); // Default to Head
+  const [selectedSystem, setSelectedSystem] = useState(() => initialLockedState?.layers?.selectedSystem || 'Head');
   const [isPending, setIsPending] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);
   const [chatExpanded, setChatExpanded] = useState(false);
-  const [showBody, setShowBody] = useState(false);
-  const [showSkeleton, setShowSkeleton] = useState(true);
-  const [showCardio, setShowCardio] = useState(false);
-  const [showHeart, setShowHeart] = useState(false);
-  const [showNervous, setShowNervous] = useState(false);
-  const [showVisceral, setShowVisceral] = useState(false);
-  const [heartbeatActive, setHeartbeatActive] = useState(false);
-  const [heartbeatBpm, setHeartbeatBpm] = useState(72);
+  const [showBody, setShowBody] = useState(() => initialLockedState?.layers?.showBody ?? false);
+  const [showSkeleton, setShowSkeleton] = useState(() => initialLockedState?.layers?.showSkeleton ?? true);
+  const [showCardio, setShowCardio] = useState(() => initialLockedState?.layers?.showCardio ?? false);
+  const [showHeart, setShowHeart] = useState(() => initialLockedState?.layers?.showHeart ?? false);
+  const [showNervous, setShowNervous] = useState(() => initialLockedState?.layers?.showNervous ?? false);
+  const [nervousSubsystems, setNervousSubsystems] = useState(() => initialLockedState?.nervousSubsystems || {
+    brain: true,
+    cranialNerves: true,
+    spinalCord: true,
+    peripheralNerves: true,
+    autonomic: true,
+    specialSenses: true
+  });
+  const [showVisceral, setShowVisceral] = useState(() => initialLockedState?.layers?.showVisceral ?? false);
+  const [showLayerExplosion, setShowLayerExplosion] = useState(() => initialLockedState?.showLayerExplosion ?? false);
+  const [heartbeatActive, setHeartbeatActive] = useState(() => initialLockedState?.heart?.heartbeatActive ?? false);
+  const [heartbeatBpm, setHeartbeatBpm] = useState(() => initialLockedState?.heart?.heartbeatBpm ?? 72);
   const [blenderTexts, setBlenderTexts] = useState(null);
+
+  const handleToggleLayerExplosion = () => {
+    setShowLayerExplosion(prev => !prev);
+  };
+
+  const handleToggleNervous = (checked) => {
+    setShowNervous(checked);
+    if (checked) {
+      const allOff = Object.values(nervousSubsystems).every(v => !v);
+      if (allOff) {
+        setNervousSubsystems({
+          brain: true,
+          cranialNerves: true,
+          spinalCord: true,
+          peripheralNerves: true,
+          autonomic: true,
+          specialSenses: true
+        });
+      }
+    }
+  };
+
+  const handleToggleNervousSubsystem = (key) => {
+    setNervousSubsystems(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      const anyOn = Object.values(next).some(v => v);
+      if (anyOn && !showNervous) {
+        setShowNervous(true);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectAllNervous = (enabled) => {
+    setNervousSubsystems({
+      brain: enabled,
+      cranialNerves: enabled,
+      spinalCord: enabled,
+      peripheralNerves: enabled,
+      autonomic: enabled,
+      specialSenses: enabled
+    });
+    if (enabled && !showNervous) {
+      setShowNervous(true);
+    }
+  };
 
   // Central State Dispatcher (Synchronizing viewport controls, UI sliders, and AI)
   const dispatch = (action) => {
@@ -1088,7 +1195,11 @@ ${data.clinical}
   ) : [];
 
   const nervousMeshes = showNervous ? Object.values(nervousAnatomyData).filter(
-    item => item.system === selectedSystem
+    item => {
+      if (item.system !== selectedSystem) return false;
+      const sub = getNervousMeshSubsystem(item.id || item.name);
+      return !nervousSubsystems || nervousSubsystems[sub] !== false;
+    }
   ) : [];
 
   const visceralMeshes = showVisceral ? Object.values(visceralAnatomyData).filter(
@@ -1101,178 +1212,86 @@ ${data.clinical}
         (selectedSystem === "Nervous" ? nervousMeshes :
           (selectedSystem === "Visceral" ? visceralMeshes : [...bodyMeshes, ...skeletonMeshes])));
 
-  // Captures a UHD snapshot of the 3D Canvas
-  const handleCaptureSnapshot = () => {
-    const canvas = document.querySelector('canvas');
-    if (!canvas) return;
+  // Locks and remembers the current state and 3D camera position of all activated GLB models
+  const handleToggleLockState = () => {
     try {
-      const link = document.createElement('a');
-      link.download = `soma_snapshot_${activeOrgan ? activeOrgan.split('.')[1] : 'view'}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
+      const cam = latestCameraRef.current || (initialLockedState?.camera) || {
+        position: [0, 0, isMobile ? 5.5 : 4.5],
+        target: [0, -0.2, 0],
+        zoom: 1.0
+      };
+
+      const stateSnapshot = {
+        isLocked: true,
+        timestamp: Date.now(),
+        layers: {
+          showBody,
+          showSkeleton,
+          showCardio,
+          showHeart,
+          showNervous,
+          showVisceral,
+          selectedSystem
+        },
+        nervousSubsystems,
+        showLayerExplosion,
+        organ: {
+          activeOrgan,
+          highlightedOrgans
+        },
+        materials: {
+          gender,
+          layerOpacities
+        },
+        clipping: {
+          clipX,
+          clipY,
+          clipZ,
+          clipEnabledX,
+          clipEnabledY,
+          clipEnabledZ
+        },
+        heart: {
+          heartbeatActive,
+          heartbeatBpm,
+          enableArrhythmia
+        },
+        camera: cam
+      };
+
+      localStorage.setItem('soma_locked_state', JSON.stringify(stateSnapshot));
+      setIsStateLocked(true);
+      setLockToast({
+        type: 'locked',
+        message: '3D model state & position locked! Refreshes will restore this exact view.'
+      });
+      setTimeout(() => setLockToast(null), 3500);
     } catch (err) {
-      console.error('[Capture] Failed to export snapshot:', err);
+      console.error('Failed to lock state:', err);
     }
   };
 
-  // Compiles and exports the SOMA PDF Study Guide
-  const handleExportStudyGuide = () => {
-    const canvas = document.querySelector('canvas');
-    const imgData = canvas ? canvas.toDataURL('image/png') : null;
-    
-    const organId = activeOrgan;
-    const data = organId ? (
-      anatomyData[organId] || skeletonAnatomyData[organId] || cardioAnatomyData[organId] || heartAnatomyData[organId] || nervousAnatomyData[organId] || visceralAnatomyData[organId]
-    ) : null;
-    
-    const organName = data ? data.name : 'General Human Anatomy';
-    const systemName = data ? (data.system || 'Integrated') : 'All Systems';
-    const desc = data ? data.description : 'Explore the full-body interactive systems of human anatomy.';
-    const clinical = data ? data.clinical : 'Explore common clinical pathologies in the simulator mode.';
-
-    let quizHTML = '';
-    const sysLower = systemName.toLowerCase();
-    const organLower = organName.toLowerCase();
-    
-    if (sysLower.includes('skelet') || organLower.includes('bone') || organLower.includes('joint') || organLower.includes('vertebra')) {
-      quizHTML = `
-        <div class="question">
-          <p><strong>1. SOMA integrates 396 meshes for skeletal analysis. How many biological bones are in the adult human body?</strong></p>
-          <p>A) 396 &nbsp;&nbsp;&nbsp;&nbsp; B) 206 &nbsp;&nbsp;&nbsp;&nbsp; C) 190 &nbsp;&nbsp;&nbsp;&nbsp; D) 270</p>
-        </div>
-        <div class="question">
-          <p><strong>2. Which type of dense regular connective tissue primarily attaches bone to bone across joints?</strong></p>
-          <p>A) Tendons &nbsp;&nbsp;&nbsp;&nbsp; B) Ligaments &nbsp;&nbsp;&nbsp;&nbsp; C) Cartilage &nbsp;&nbsp;&nbsp;&nbsp; D) Fascia</p>
-        </div>
-        <div class="question">
-          <p><strong>3. Which vertebral segment is vulnerable to herniated disc radiculopathy under high axial load?</strong></p>
-          <p>A) Cervical (C1-C7) &nbsp;&nbsp;&nbsp;&nbsp; B) Lumbar (L4-L5) &nbsp;&nbsp;&nbsp;&nbsp; C) Thoracic (T1-T12) &nbsp;&nbsp;&nbsp;&nbsp; D) Sacrum</p>
-        </div>
-      `;
-    } else if (sysLower.includes('cardio') || sysLower.includes('heart') || organLower.includes('valve') || organLower.includes('artery') || organLower.includes('vein')) {
-      quizHTML = `
-        <div class="question">
-          <p><strong>1. During the cardiac cycle, which chamber receives oxygenated blood from the pulmonary veins?</strong></p>
-          <p>A) Right Atrium &nbsp;&nbsp;&nbsp;&nbsp; B) Left Atrium &nbsp;&nbsp;&nbsp;&nbsp; C) Left Ventricle &nbsp;&nbsp;&nbsp;&nbsp; D) Right Ventricle</p>
-        </div>
-        <div class="question">
-          <p><strong>2. Which valve controls blood flow between the left atrium and left ventricle?</strong></p>
-          <p>A) Tricuspid Valve &nbsp;&nbsp;&nbsp;&nbsp; B) Mitral (Bicuspid) Valve &nbsp;&nbsp;&nbsp;&nbsp; C) Aortic Semilunar Valve &nbsp;&nbsp;&nbsp;&nbsp; D) Pulmonary Valve</p>
-        </div>
-        <div class="question">
-          <p><strong>3. What electrical cardiac system structure acts as SOMA's primary pace-maker?</strong></p>
-          <p>A) AV Node &nbsp;&nbsp;&nbsp;&nbsp; B) Bundle of His &nbsp;&nbsp;&nbsp;&nbsp; C) Sinoatrial (SA) Node &nbsp;&nbsp;&nbsp;&nbsp; D) Purkinje Fibers</p>
-        </div>
-      `;
-    } else if (sysLower.includes('nerv') || organLower.includes('nerve') || organLower.includes('plexus')) {
-      quizHTML = `
-        <div class="question">
-          <p><strong>1. Which nerve plexus controls autonomic innervation and motor signals for breathing via the phrenic nerve?</strong></p>
-          <p>A) Brachial Plexus &nbsp;&nbsp;&nbsp;&nbsp; B) Cervical Plexus &nbsp;&nbsp;&nbsp;&nbsp; C) Lumbar Plexus &nbsp;&nbsp;&nbsp;&nbsp; D) Sacral Plexus</p>
-        </div>
-        <div class="question">
-          <p><strong>2. Radiculopathy pain down the posterior aspect of the thigh is typically caused by compression of which large nerve?</strong></p>
-          <p>A) Femoral Nerve &nbsp;&nbsp;&nbsp;&nbsp; B) Sciatic Nerve &nbsp;&nbsp;&nbsp;&nbsp; C) Phrenic Nerve &nbsp;&nbsp;&nbsp;&nbsp; D) Vagus Nerve</p>
-        </div>
-        <div class="question">
-          <p><strong>3. The Vagus nerve (Cranial Nerve X) carries parasympathetic motor fibers to regulate:</strong></p>
-          <p>A) Jaw biting force &nbsp;&nbsp;&nbsp;&nbsp; B) Eye movements &nbsp;&nbsp;&nbsp;&nbsp; C) Heart rate & digestion &nbsp;&nbsp;&nbsp;&nbsp; D) Facial expressions</p>
-        </div>
-      `;
-    } else {
-      quizHTML = `
-        <div class="question">
-          <p><strong>1. Which organ is primarily responsible for the production of bile?</strong></p>
-          <p>A) Gallbladder &nbsp;&nbsp;&nbsp;&nbsp; B) Pancreas &nbsp;&nbsp;&nbsp;&nbsp; C) Liver &nbsp;&nbsp;&nbsp;&nbsp; D) Stomach</p>
-        </div>
-        <div class="question">
-          <p><strong>2. What sphincter prevents retrograde backflow of gastric acid from the stomach into the esophagus?</strong></p>
-          <p>A) Pyloric Sphincter &nbsp;&nbsp;&nbsp;&nbsp; B) Lower Esophageal Sphincter &nbsp;&nbsp;&nbsp;&nbsp; C) Ileocecal Valve &nbsp;&nbsp;&nbsp;&nbsp; D) Anal Sphincter</p>
-        </div>
-        <div class="question">
-          <p><strong>3. What pathological condition involves obstruction of urinary flow, leading to backpressure and hydronephrosis?</strong></p>
-          <p>A) Nephrolithiasis (Kidney Stone) &nbsp;&nbsp;&nbsp;&nbsp; B) GERD &nbsp;&nbsp;&nbsp;&nbsp; C) Mitral Stenosis &nbsp;&nbsp;&nbsp;&nbsp; D) Sciatica</p>
-        </div>
-      `;
+  // Clears the locked state and reverts to default initial state
+  const handleClearLockState = (e) => {
+    if (e) e.stopPropagation();
+    try {
+      localStorage.removeItem('soma_locked_state');
+      setIsStateLocked(false);
+      setLockToast({
+        type: 'unlocked',
+        message: 'Lock cleared. Default view will load on next refresh.'
+      });
+      setTimeout(() => setLockToast(null), 3000);
+    } catch (err) {
+      console.error('Failed to clear locked state:', err);
     }
-
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-    
-    printWindow.document.write(`
-      <html>
-        <head>
-          <title>SOMA Study Guide - ${organName}</title>
-          <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 40px; color: #1e293b; line-height: 1.6; }
-            h1 { font-size: 26px; border-bottom: 2px solid #3b82f6; padding-bottom: 10px; color: #0f172a; margin-top: 0; }
-            h2 { font-size: 18px; color: #3b82f6; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
-            p { font-size: 14px; margin: 8px 0; }
-            .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-            .meta-table td { padding: 8px; border: 1px solid #e2e8f0; font-size: 13px; }
-            .meta-table td.label { font-weight: 700; background: #f8fafc; width: 25%; }
-            .screenshot-container { text-align: center; margin: 20px 0; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; background: #ffffff; }
-            .screenshot-container img { max-width: 100%; max-height: 350px; border-radius: 4px; object-fit: contain; }
-            .question { background: #f8fafc; padding: 12px 16px; border-radius: 6px; border-left: 4px solid #3b82f6; margin: 12px 0; }
-            .footer { font-size: 11px; text-align: center; color: #94a3b8; margin-top: 50px; border-top: 1px solid #e2e8f0; padding-top: 10px; }
-            @media print {
-              body { padding: 20px; }
-              .question { page-break-inside: avoid; }
-            }
-          </style>
-        </head>
-        <body>
-          <h1>SOMA CLINICAL STUDY GUIDE</h1>
-          
-          <table class="meta-table">
-            <tr>
-              <td class="label">Structure / Region</td>
-              <td><strong>${organName}</strong></td>
-            </tr>
-            <tr>
-              <td class="label">Anatomical System</td>
-              <td>${systemName} System</td>
-            </tr>
-            <tr>
-              <td class="label">Integration ID</td>
-              <td><code>${organId || 'Full View'}</code></td>
-            </tr>
-          </table>
-
-          <h2>3D Viewport Reference</h2>
-          <div class="screenshot-container">
-            ${imgData ? `<img src="${imgData}" />` : '<p style="color:#94a3b8">3D Viewport Capture Unavailable</p>'}
-          </div>
-
-          <h2>Clinical & Physiological Overview</h2>
-          <p><strong>Description:</strong> ${desc}</p>
-          <p><strong>Clinical Correlation:</strong> ${clinical}</p>
-
-          <h2>Anatomical Knowledge Verification</h2>
-          <p style="font-size:12px; color:#64748b; margin-bottom:15px;">Solve the following clinical questions to verify your anatomical understanding:</p>
-          ${quizHTML}
-
-          <div class="footer">
-            Generated dynamically by SOMA Spatial AI Engine &copy; ${new Date().getFullYear()} Manjunath.
-          </div>
-          
-          <script>
-            window.onload = function() {
-              setTimeout(function() {
-                window.print();
-              }, 500);
-            };
-          </script>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
   };
 
   // Reset anatomical model camera focus
   const handleResetCamera = () => {
     setActiveOrgan(null);
     setHighlightedOrgans([]); // Clear bulk highlights on reset
+    setShowLayerExplosion(false); // Reset layer explosion on camera reset
   };
 
   const cleanDisplayName = (name) => {
@@ -1530,7 +1549,32 @@ ${data.clinical}
             </div>
           )}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px', height: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', height: '100%' }}>
+            <button
+              onClick={handleToggleLayerExplosion}
+              title={showLayerExplosion ? "Collapse stratified layers back to assembled anatomy" : "Stratify congested structures layer-by-layer and auto-focus side view"}
+              style={{
+                padding: '6px 12px',
+                background: showLayerExplosion ? '#eff6ff' : '#f1f5f9',
+                border: showLayerExplosion ? '1px solid #3b82f6' : '1px solid #e2e8f0',
+                color: showLayerExplosion ? '#1d4ed8' : '#475569',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                whiteSpace: 'nowrap',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                boxShadow: showLayerExplosion ? '0 0 0 1px #3b82f6' : 'none'
+              }}
+              onMouseOver={(e) => e.currentTarget.style.background = showLayerExplosion ? '#dbeafe' : '#e2e8f0'}
+              onMouseOut={(e) => e.currentTarget.style.background = showLayerExplosion ? '#eff6ff' : '#f1f5f9'}
+            >
+              <Layers size={14} color={showLayerExplosion ? '#2563eb' : '#475569'} />
+              <span>{showLayerExplosion ? 'Layers (Active)' : 'Layers'}</span>
+            </button>
             <button
               onClick={handleResetCamera}
               title="Reset 3D camera"
@@ -1552,13 +1596,13 @@ ${data.clinical}
               Reset View
             </button>
             <button
-              onClick={handleCaptureSnapshot}
-              title="Capture UHD Viewport"
+              onClick={handleToggleLockState}
+              title={isStateLocked ? "3D Model State & Camera Position Locked! Click to update lock." : "Lock current 3D models state & camera view (remembers on refresh)"}
               style={{
                 padding: '6px 12px',
-                background: '#f1f5f9',
-                border: '1px solid #e2e8f0',
-                color: '#475569',
+                background: isStateLocked ? '#eff6ff' : '#f1f5f9',
+                border: isStateLocked ? '1px solid #3b82f6' : '1px solid #e2e8f0',
+                color: isStateLocked ? '#1d4ed8' : '#475569',
                 borderRadius: '6px',
                 fontSize: '12px',
                 fontWeight: '600',
@@ -1567,36 +1611,40 @@ ${data.clinical}
                 whiteSpace: 'nowrap',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '4px'
+                gap: '5px',
+                boxShadow: isStateLocked ? '0 0 0 1px #3b82f6' : 'none'
               }}
-              onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
-              onMouseOut={(e) => e.currentTarget.style.background = '#f1f5f9'}
+              onMouseOver={(e) => e.currentTarget.style.background = isStateLocked ? '#dbeafe' : '#e2e8f0'}
+              onMouseOut={(e) => e.currentTarget.style.background = isStateLocked ? '#eff6ff' : '#f1f5f9'}
             >
-              <Download size={14} /> Capture PNG
+              {isStateLocked ? <Lock size={14} color="#2563eb" /> : <Unlock size={14} />}
+              <span>{isStateLocked ? 'State Locked' : 'Lock State'}</span>
             </button>
-            <button
-              onClick={handleExportStudyGuide}
-              title="Export Study Guide PDF"
-              style={{
-                padding: '6px 12px',
-                background: '#f1f5f9',
-                border: '1px solid #e2e8f0',
-                color: '#475569',
-                borderRadius: '6px',
-                fontSize: '12px',
-                fontWeight: '600',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-                whiteSpace: 'nowrap',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px'
-              }}
-              onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
-              onMouseOut={(e) => e.currentTarget.style.background = '#f1f5f9'}
-            >
-              <Download size={14} /> Study Guide PDF
-            </button>
+            {isStateLocked && (
+              <button
+                onClick={handleClearLockState}
+                title="Unlock and clear saved position"
+                style={{
+                  padding: '6px 8px',
+                  background: '#f1f5f9',
+                  border: '1px solid #e2e8f0',
+                  color: '#64748b',
+                  borderRadius: '6px',
+                  fontSize: '11px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  whiteSpace: 'nowrap',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '3px'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.background = '#fee2e2'}
+                onMouseOut={(e) => e.currentTarget.style.background = '#f1f5f9'}
+              >
+                <X size={12} /> Clear Lock
+              </button>
+            )}
 
             {/* SOMA Explorer Title & Settings Gear section - width matches SOMA Explorer width exactly! */}
             <div style={{
@@ -1754,6 +1802,27 @@ ${data.clinical}
             alignItems: 'center'
           }}>
             <button
+              onClick={handleToggleLayerExplosion}
+              style={{
+                padding: '8px 12px',
+                background: showLayerExplosion ? '#eff6ff' : '#ffffff',
+                border: showLayerExplosion ? '1px solid #3b82f6' : '1px solid #cbd5e1',
+                color: showLayerExplosion ? '#1d4ed8' : '#475569',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
+                whiteSpace: 'nowrap',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+            >
+              <Layers size={14} color={showLayerExplosion ? '#2563eb' : '#475569'} />
+              <span>Layers</span>
+            </button>
+            <button
               onClick={handleResetCamera}
               style={{
                 padding: '8px 12px',
@@ -1796,7 +1865,9 @@ ${data.clinical}
               showCardio={showCardio}
               showHeart={showHeart}
               showNervous={showNervous}
+              nervousSubsystems={nervousSubsystems}
               showVisceral={showVisceral}
+              showLayerExplosion={showLayerExplosion}
               heartbeatActive={heartbeatActive}
               heartbeatBpm={heartbeatBpm}
               layerOpacities={layerOpacities}
@@ -1814,6 +1885,8 @@ ${data.clinical}
               }}
             />
 
+            <CameraStateBridge cameraRef={latestCameraRef} lockedState={initialLockedState} />
+
             <CameraControls
               activeOrgan={activeOrgan}
               highlightedOrgans={highlightedOrgans}
@@ -1822,7 +1895,10 @@ ${data.clinical}
               showHeart={showHeart}
               showCardio={showCardio}
               showNervous={showNervous}
+              nervousSubsystems={nervousSubsystems}
               showVisceral={showVisceral}
+              showLayerExplosion={showLayerExplosion}
+              hasLockedCamera={!!initialLockedState?.camera}
             />
 
             <OrbitControls
@@ -1835,6 +1911,33 @@ ${data.clinical}
               maxDistance={12.0}
             />
           </Canvas>
+
+          {/* Lock State notification toast */}
+          {lockToast && (
+            <div style={{
+              position: 'absolute',
+              top: '20px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: lockToast.type === 'locked' ? 'rgba(30, 58, 138, 0.94)' : 'rgba(15, 23, 42, 0.90)',
+              backdropFilter: 'blur(10px)',
+              border: lockToast.type === 'locked' ? '1px solid rgba(96, 165, 250, 0.4)' : '1px solid rgba(255, 255, 255, 0.15)',
+              color: '#ffffff',
+              padding: '10px 18px',
+              borderRadius: '8px',
+              fontSize: '13px',
+              fontWeight: '600',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.3)',
+              zIndex: 1000,
+              pointerEvents: 'none'
+            }}>
+              {lockToast.type === 'locked' ? <Lock size={16} color="#60a5fa" /> : <Unlock size={16} color="#cbd5e1" />}
+              <span>{lockToast.message}</span>
+            </div>
+          )}
 
           {/* Pathway Timeline progress HUD */}
           {pathwayPlaying && pathwaySteps[pathwayStep] && (
@@ -2588,30 +2691,109 @@ ${data.clinical}
                   )}
                 </div>
 
-                {/* Nervous */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                {/* Nervous System & Sub-systems */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
                       <input
                         type="checkbox"
                         checked={showNervous}
-                        onChange={(e) => setShowNervous(e.target.checked)}
+                        onChange={(e) => handleToggleNervous(e.target.checked)}
                         style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
                       />
                       <span>Nervous System</span>
                     </label>
                     <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.nervous * 100)}%</span>
                   </div>
+
                   {showNervous && (
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities.nervous}
-                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, nervous: parseFloat(e.target.value) }))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                    />
+                    <>
+                      <input
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.05"
+                        value={layerOpacities.nervous}
+                        onChange={(e) => setLayerOpacities(prev => ({ ...prev, nervous: parseFloat(e.target.value) }))}
+                        style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer', margin: '2px 0 6px 0' }}
+                      />
+
+                      {/* Nervous Sub-systems Division Checklist */}
+                      <div style={{
+                        marginLeft: '8px',
+                        paddingLeft: '10px',
+                        borderLeft: '2px solid #e2e8f0',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '5px',
+                        marginTop: '2px',
+                        marginBottom: '6px'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+                          <span style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            Sub-Systems
+                          </span>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectAllNervous(true)}
+                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '10px', color: '#2563eb', cursor: 'pointer', fontWeight: '700' }}
+                            >
+                              All
+                            </button>
+                            <span style={{ color: '#cbd5e1', fontSize: '10px' }}>|</span>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectAllNervous(false)}
+                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '10px', color: '#64748b', cursor: 'pointer', fontWeight: '600' }}
+                            >
+                              None
+                            </button>
+                          </div>
+                        </div>
+
+                        {[
+                          { id: 'brain', label: 'Brain & Encephalon', count: 215 },
+                          { id: 'cranialNerves', label: 'Cranial Nerves (I–XII)', count: 75 },
+                          { id: 'spinalCord', label: 'Spinal Cord & CSF', count: 44 },
+                          { id: 'peripheralNerves', label: 'Peripheral Nerves (PNS)', count: 188 },
+                          { id: 'autonomic', label: 'Autonomic System (ANS)', count: 6 },
+                          { id: 'specialSenses', label: 'Sensory Organs (Eyes/Ear)', count: 54 }
+                        ].map(sub => (
+                          <label
+                            key={sub.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              fontSize: '11px',
+                              color: nervousSubsystems[sub.id] ? '#1e293b' : '#94a3b8',
+                              fontWeight: nervousSubsystems[sub.id] ? '600' : '400',
+                              cursor: 'pointer',
+                              userSelect: 'none',
+                              padding: '2px 4px',
+                              borderRadius: '4px',
+                              transition: 'background 0.15s'
+                            }}
+                            onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                            onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input
+                                type="checkbox"
+                                checked={!!nervousSubsystems[sub.id]}
+                                onChange={() => handleToggleNervousSubsystem(sub.id)}
+                                style={{ width: '12px', height: '12px', accentColor: '#2563eb', cursor: 'pointer' }}
+                              />
+                              <span>{sub.label}</span>
+                            </div>
+                            <span style={{ fontSize: '9px', color: '#64748b', background: '#f1f5f9', padding: '1px 5px', borderRadius: '10px', fontWeight: '600' }}>
+                              {sub.count}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </>
                   )}
                 </div>
 
@@ -3111,23 +3293,7 @@ ${data.clinical}
               </div>
             </div>
 
-            {/* Redundant Export/Capture triggers */}
-            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '12px', paddingTop: '12px', marginBottom: '16px', display: 'flex', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={handleCaptureSnapshot}
-                style={{ flex: 1, padding: '8px 12px', fontSize: '11px', fontWeight: '700', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc', color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
-              >
-                <Download size={12} /> Capture PNG
-              </button>
-              <button
-                type="button"
-                onClick={handleExportStudyGuide}
-                style={{ flex: 1, padding: '8px 12px', fontSize: '11px', fontWeight: '700', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc', color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
-              >
-                <Download size={12} /> Export Study PDF
-              </button>
-            </div>
+
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
               <button

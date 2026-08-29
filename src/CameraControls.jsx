@@ -3,6 +3,7 @@ import { useThree, useFrame } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
 import { getOrganNode, computeBranchCentroid } from './AnatomicalOntology';
+import { getNervousMeshSubsystem, getLayerExplosionOffset } from './Model';
 
 const getAnatomicalName = (object) => {
   if (!object) return '';
@@ -101,15 +102,19 @@ export function CameraControls({
   showHeart = false, 
   showCardio = false, 
   showNervous = false,
+  nervousSubsystems = null,
   showSkeleton = false,
   showVisceral = false,
   showBody = true,
+  showLayerExplosion = false,
   isExploded = false,
+  hasLockedCamera = false,
   onCameraError,
   onCameraSuccess
 }) {
   const { camera, scene, controls } = useThree();
   const { active: loading } = useProgress();
+  const isInitialMount = useRef(true);
   
   // Track target positions for interpolation
   const targetPos = useRef(new THREE.Vector3(0, 0, 5));
@@ -149,7 +154,7 @@ export function CameraControls({
   const hasLoggedStatus = useRef(false);
 
   const updateCameraTargets = useCallback(() => {
-    console.log("[CameraControls] updateCameraTargets entry. zoomToWholeTour:", zoomToWholeTour, "activeOrgan:", activeOrgan, "highlightedOrgans count:", highlightedOrgans?.length);
+    console.log("[CameraControls] updateCameraTargets entry. zoomToWholeTour:", zoomToWholeTour, "activeOrgan:", activeOrgan, "highlightedOrgans count:", highlightedOrgans?.length, "showLayerExplosion:", showLayerExplosion);
     
     // Determine the current horizontal angle/direction of the camera
     const currentTarget = controls ? controls.target.clone() : new THREE.Vector3(0, -0.2, 0);
@@ -158,6 +163,48 @@ export function CameraControls({
     if (horizontalDir.lengthSq() < 0.0001) {
       horizontalDir.set(0, 0, 1);
     }
+
+    // 1. Layer Explosion Mode: Smoothly auto-focus to Side/Oblique Profile View of forward-stratified layers
+    if (showLayerExplosion) {
+      const layerMeshes = [];
+      scene.traverse((child) => {
+        if (child.isMesh && child.visible && getLayerExplosionOffset(child.name)) {
+          layerMeshes.push(child);
+        }
+      });
+
+      if (layerMeshes.length > 0) {
+        const combinedBox = new THREE.Box3();
+        layerMeshes.forEach((mesh, idx) => {
+          const box = new THREE.Box3().setFromObject(mesh);
+          if (idx === 0) combinedBox.copy(box);
+          else combinedBox.union(box);
+        });
+
+        const center = new THREE.Vector3();
+        combinedBox.getCenter(center);
+        
+        // Target center of the forward-expanded layer column in world coordinates
+        const targetLayerCenter = new THREE.Vector3(
+          0,
+          center.y,
+          center.z + (0.18 * 1.4) // Center of the forward-expanded layer sequence
+        );
+
+        // Center orbit controls on the stratified layered organ
+        targetLookAt.current.copy(targetLayerCenter);
+
+        // Position camera in clear lateral Side/Oblique Profile View (+X lateral perspective)
+        targetPos.current.set(
+          targetLayerCenter.x + 0.52,
+          targetLayerCenter.y + 0.04,
+          targetLayerCenter.z + 0.10
+        );
+        console.log("[CameraControls] Layer explosion Side View auto-focus. targetLayerCenter:", targetLayerCenter, "targetPos:", targetPos.current);
+        return true;
+      }
+    }
+
     if (zoomToWholeTour && tourRegions.length > 0) {
       let targetMeshes = [];
       const allKeys = tourRegions.flatMap(r => r.keys);
@@ -200,6 +247,60 @@ export function CameraControls({
     }
 
     if (!activeOrgan && (!highlightedOrgans || highlightedOrgans.length === 0)) {
+      // Dynamic camera auto-framing when Nervous Sub-systems are actively customized
+      if (showNervous && nervousSubsystems) {
+        const activeSubKeys = Object.entries(nervousSubsystems).filter(([k, v]) => v).map(([k]) => k);
+        const allOn = activeSubKeys.length === 6;
+        const isNervousIsolated = !showBody && !showSkeleton && !showCardio && !showVisceral;
+
+        if ((!allOn || isNervousIsolated) && activeSubKeys.length > 0) {
+          const visibleMeshes = [];
+          scene.traverse((child) => {
+            if (child.isMesh && child.visible) {
+              const sub = getNervousMeshSubsystem(child.name);
+              if (nervousSubsystems[sub]) {
+                visibleMeshes.push(child);
+              }
+            }
+          });
+
+          if (visibleMeshes.length > 0) {
+            const combinedBox = new THREE.Box3();
+            visibleMeshes.forEach((mesh, idx) => {
+              const box = new THREE.Box3().setFromObject(mesh);
+              if (idx === 0) combinedBox.copy(box);
+              else combinedBox.union(box);
+            });
+
+            const center = new THREE.Vector3();
+            combinedBox.getCenter(center);
+            const size = new THREE.Vector3();
+            combinedBox.getSize(size);
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const fovRad = camera.fov * (Math.PI / 180);
+            let distance = Math.abs(maxDim / Math.sin(fovRad / 2));
+
+            // Custom framing based on sub-system scope
+            if (activeSubKeys.length === 1 && activeSubKeys[0] === 'specialSenses') {
+              // Close-up framing on eye / ocular region
+              targetLookAt.current.set(0, center.y, 0);
+              distance = Math.max(distance * 1.05, 0.65);
+            } else if (activeSubKeys.length === 1 && activeSubKeys[0] === 'brain') {
+              targetLookAt.current.set(0, center.y, 0);
+              distance = Math.max(distance * 1.15, 0.9);
+            } else {
+              targetLookAt.current.set(0, center.y, 0);
+              distance = Math.max(distance * 1.2, 1.0);
+            }
+
+            targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
+            targetPos.current.y += maxDim * 0.05;
+            console.log("[CameraControls] Nervous subsystem auto-framing. activeSubKeys:", activeSubKeys, "center:", center, "distance:", distance);
+            return true;
+          }
+        }
+      }
+
       // Default camera state: Reset back to viewing the entire body preserving current viewing angle
       const defaultZ = (typeof window !== 'undefined' && window.innerWidth < 768) ? 5.5 : 4.5;
       targetLookAt.current.set(0, -0.2, 0);
@@ -362,11 +463,20 @@ export function CameraControls({
       return true;
     }
     return false;
-  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, controls, isExploded, showHeart, showCardio, showNervous]);
+  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, controls, isExploded, showHeart, showCardio, showNervous, nervousSubsystems, showLayerExplosion]);
 
   useEffect(() => {
+    // If a locked camera was restored on initial page load, preserve its exact view
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      if (hasLockedCamera) {
+        console.log("[CameraControls] Preserving restored locked camera state on mount.");
+        return;
+      }
+    }
+
     // Reset status flags when selection targets change
-    console.log("[CameraControls] Selection target changed. Resetting search state. activeOrgan:", activeOrgan, "highlightedOrgans:", highlightedOrgans, "zoomToWholeTour:", zoomToWholeTour);
+    console.log("[CameraControls] Selection target changed. Resetting search state. activeOrgan:", activeOrgan, "highlightedOrgans:", highlightedOrgans, "zoomToWholeTour:", zoomToWholeTour, "showLayerExplosion:", showLayerExplosion);
     retryCount.current = 0;
     hasLoggedStatus.current = false;
 
@@ -403,9 +513,11 @@ export function CameraControls({
     showHeart, 
     showCardio, 
     showNervous,
+    nervousSubsystems,
     showSkeleton,
     showVisceral,
     showBody,
+    showLayerExplosion,
     isExploded,
     updateCameraTargets,
     onCameraSuccess
