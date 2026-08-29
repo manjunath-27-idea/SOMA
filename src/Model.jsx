@@ -816,9 +816,17 @@ export function getNervousMeshSubsystem(meshName) {
   return 'brain';
 }
 
-// Comprehensive sub-system classifier for all 120 meshes of the Visceral System
-export function getVisceralMeshSubsystem(meshName) {
-  const n = (meshName || '').toLowerCase();
+// Comprehensive sub-system classifier for all meshes of the Visceral System
+export function getVisceralMeshSubsystem(meshName, object = null) {
+  let combinedNames = [meshName || ''];
+  if (object) {
+    let p = object.parent;
+    while (p && p.name && p.name !== 'Scene' && p.name !== 'Scene001') {
+      combinedNames.push(p.name);
+      p = p.parent;
+    }
+  }
+  const n = combinedNames.join(' ').toLowerCase().replace(/[_.]/g, ' ');
 
   // 1. Respiratory System (Airway, Larynx, Trachea, Bronchi, Lungs & Pleura)
   if (
@@ -852,7 +860,7 @@ export function getVisceralMeshSubsystem(meshName) {
   // 4. Reproductive System (Male & Female Genital Organs, Testes, Epididymis, Deferent/Ejaculatory Ducts, Seminal, Prostate, Penis)
   if (
     n.includes('testis') || n.includes('testes') || n.includes('epididym') || n.includes('prostate') || 
-    n.includes('seminal') || n.includes('ductus deferens') || n.includes('vas deferens') || 
+    n.includes('seminal') || n.includes('ductus') || n.includes('deferens') || n.includes('vas deferens') || 
     n.includes('ejaculatory') || n.includes('penis') || n.includes('scrotum') || n.includes('ovary') || 
     n.includes('ovaries') || n.includes('uterine') || n.includes('uterus') || n.includes('fallopian') || 
     n.includes('vagina') || n.includes('vulva') || n.includes('bulbourethral') || n.includes('spermatic') ||
@@ -2321,7 +2329,7 @@ export function Model({
     if (visceral && visceral.scene) {
       visceral.scene.traverse((child) => {
         if (child.isMesh) {
-          const subSystem = getVisceralMeshSubsystem(child.name);
+          const subSystem = getVisceralMeshSubsystem(child.name, child);
           const isSubEnabled = !visceralSubsystems || visceralSubsystems[subSystem] !== false;
 
           if (!isSubEnabled || layerOpacities.visceral < 0.15) {
@@ -2400,7 +2408,7 @@ export function Model({
         return;
       }
 
-      const visceralSub = getVisceralMeshSubsystem(e.object.name);
+      const visceralSub = getVisceralMeshSubsystem(e.object.name, e.object);
       if (visceralSubsystems && visceralSubsystems[visceralSub] === false) {
         if (hoveredMeshName) {
           setHoveredMeshName(null);
@@ -2438,7 +2446,7 @@ export function Model({
         return;
       }
 
-      const visceralSub = getVisceralMeshSubsystem(e.object.name);
+      const visceralSub = getVisceralMeshSubsystem(e.object.name, e.object);
       if (visceralSubsystems && visceralSubsystems[visceralSub] === false) {
         return;
       }

@@ -317,7 +317,7 @@ export function CameraControls({
           const visibleMeshes = [];
           scene.traverse((child) => {
             if (child.isMesh && child.visible) {
-              const sub = getVisceralMeshSubsystem(child.name);
+              const sub = getVisceralMeshSubsystem(child.name, child);
               if (visceralSubsystems[sub]) {
                 visibleMeshes.push(child);
               }
