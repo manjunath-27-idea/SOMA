@@ -70,134 +70,7 @@ const FresnelShader = {
   `
 };
 
-// Procedural Photorealistic Warm Golden-Amber Chestnut Iris Texture Generator (Matching Reference Image)
-let cachedIrisTexture = null;
-function getIrisTexture() {
-  if (cachedIrisTexture) return cachedIrisTexture;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
-  const ctx = canvas.getContext('2d');
-  const cx = 512;
-  const cy = 512;
-  const outerR = 500;
-
-  // 1. Base Radial Gradient (Dark Espresso Limbal Border to Warm Amber Chestnut Stroma)
-  const grad = ctx.createRadialGradient(cx, cy, outerR * 0.1, cx, cy, outerR);
-  grad.addColorStop(0.0, '#000000');
-  grad.addColorStop(0.18, '#2a0e05'); // Dark mahogany pupillary border
-  grad.addColorStop(0.38, '#78350f'); // Deep chestnut brown stroma
-  grad.addColorStop(0.62, '#b45309'); // Warm copper ciliary zone
-  grad.addColorStop(0.82, '#d97706'); // Golden honey outer stroma
-  grad.addColorStop(0.93, '#261005'); // Dark brown limbal ring
-  grad.addColorStop(1.0, '#0f0704');  // Dark charcoal espresso outer border
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1024, 1024);
-  // 2. High-Density Radial Fibrous Crypts & Stroma Threads
-  ctx.save();
-  ctx.translate(cx, cy);
-  const numFibres = 780;
-  for (let i = 0; i < numFibres; i++) {
-    const angle = (i / numFibres) * Math.PI * 2 + (Math.random() - 0.5) * 0.008;
-    ctx.rotate(angle);
-    ctx.beginPath();
-    ctx.moveTo(outerR * 0.22, 0);
-    const rEnd = outerR * (0.86 + Math.random() * 0.14);
-    const midR = outerR * (0.42 + Math.random() * 0.28);
-    const midOffsetY = (Math.random() - 0.5) * 18;
-
-    ctx.quadraticCurveTo(midR, midOffsetY, rEnd, 0);
-
-    const rnd = Math.random();
-    if (rnd > 0.75) ctx.strokeStyle = 'rgba(245, 158, 11, 0.65)';       // Golden amber highlight
-    else if (rnd > 0.45) ctx.strokeStyle = 'rgba(180, 83, 9, 0.58)';   // Warm copper midtone
-    else if (rnd > 0.20) ctx.strokeStyle = 'rgba(120, 53, 15, 0.65)';   // Deep brown crypt shadow
-    else ctx.strokeStyle = 'rgba(254, 243, 199, 0.42)';                 // Golden-white specular thread
-
-    ctx.lineWidth = 0.8 + Math.random() * 1.8;
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // 3. Inner Sphincter & Collarette Zone (Rich Mahogany & Warm Copper Ring)
-  const collaretteGrad = ctx.createRadialGradient(cx, cy, outerR * 0.22, cx, cy, outerR * 0.54);
-  collaretteGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.95)');
-  collaretteGrad.addColorStop(0.22, 'rgba(67, 20, 7, 0.95)');  // Dark mahogany sphincter
-  collaretteGrad.addColorStop(0.55, 'rgba(180, 83, 9, 0.88)'); // Warm copper collarette
-  collaretteGrad.addColorStop(0.82, 'rgba(217, 119, 6, 0.7)'); // Golden amber fringe
-  collaretteGrad.addColorStop(1.0, 'rgba(120, 53, 15, 0.0)');  // Smooth blend into stroma
-  ctx.fillStyle = collaretteGrad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, outerR * 0.54, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 4. Soft Limbal Ring (Espresso Charcoal Border)
-  ctx.strokeStyle = 'rgba(15, 7, 4, 0.94)';
-  ctx.lineWidth = 36;
-  ctx.beginPath();
-  ctx.arc(cx, cy, outerR - 18, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // 5. Pitch-Black Pupil Center Core
-  ctx.fillStyle = '#000000';
-  ctx.beginPath();
-  ctx.arc(cx, cy, outerR * 0.22, 0, Math.PI * 2);
-  ctx.fill();
-
-  cachedIrisTexture = new THREE.CanvasTexture(canvas);
-  cachedIrisTexture.needsUpdate = true;
-  return cachedIrisTexture;
-}
-
-// Procedural 3D Radial Iris Normal Map Generator
-let cachedIrisNormalMap = null;
-function getIrisNormalMap() {
-  if (cachedIrisNormalMap) return cachedIrisNormalMap;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
-  const ctx = canvas.getContext('2d');
-  const imgData = ctx.createImageData(1024, 1024);
-  const data = imgData.data;
-
-  const cx = 512;
-  const cy = 512;
-  const outerR = 500;
-
-  for (let y = 0; y < 1024; y++) {
-    for (let x = 0; x < 1024; x++) {
-      const idx = (y * 1024 + x) * 4;
-      const dx = x - cx;
-      const dy = y - cy;
-      const r = Math.hypot(dx, dy);
-
-      if (r > outerR || r < outerR * 0.22) {
-        data[idx] = 128;
-        data[idx + 1] = 128;
-        data[idx + 2] = 255;
-        data[idx + 3] = 255;
-      } else {
-        const angle = Math.atan2(dy, dx);
-        const val = Math.sin(angle * 64) * Math.cos(r * 0.06) * 0.35;
-        const nx = Math.cos(angle) * val;
-        const ny = Math.sin(angle) * val;
-        const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
-
-        data[idx] = Math.floor((nx * 0.5 + 0.5) * 255);
-        data[idx + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
-        data[idx + 2] = Math.floor((nz * 0.5 + 0.5) * 255);
-        data[idx + 3] = 255;
-      }
-    }
-  }
-
-  ctx.putImageData(imgData, 0, 0);
-  cachedIrisNormalMap = new THREE.CanvasTexture(canvas);
-  cachedIrisNormalMap.needsUpdate = true;
-  return cachedIrisNormalMap;
-}
 
 // Pristine Smooth Sclera Base Texture Generator (Blood Vessels Removed)
 let cachedScleraTexture = null;
@@ -221,8 +94,6 @@ function getScleraTexture() {
   cachedScleraTexture.needsUpdate = true;
   return cachedScleraTexture;
 }
-
-
 
 const getGlbUrl = (path) => {
   const cleanPath = path.replace(/^\.\//, '');
@@ -870,6 +741,120 @@ function HeartPrimitive({
   );
 }
 
+// Comprehensive sub-system classifier for all 582 meshes of the Nervous System
+export function getNervousMeshSubsystem(meshName) {
+  const n = (meshName || '').toLowerCase();
+
+  // 1. Sensory Organs (Visual & Auditory / Vestibular)
+  if (
+    n.includes('cornea') || n.includes('iris') || n.includes('pupil') || n.includes('lens') || 
+    n.includes('retina') || n.includes('sclera') || n.includes('vitreous') || n.includes('zonular') || 
+    n.includes('eyeball') || n.includes('cochlea') || n.includes('vestibular') || n.includes('tympan') || 
+    n.includes('semicircular') || n.includes('labyrinth') || n.includes('lacrimal') || n.includes('canaliculus') ||
+    n.includes('vestibule') || n.includes('auditory tube')
+  ) {
+    return 'specialSenses';
+  }
+
+  // 2. Autonomic Nervous System (Sympathetic & Parasympathetic)
+  if (
+    n.includes('sympathetic') || n.includes('splanchnic') || n.includes('ganglia of sympathetic') || 
+    n.includes('sympathetic trunk') || n.includes('parasympathetic')
+  ) {
+    return 'autonomic';
+  }
+
+  // 3. Cranial Nerves & Brainstem Nuclei (CN I - CN XII)
+  if (
+    n.includes('cranial') || n.includes('olfactory nerve') || n.includes('olfactory bulb') || n.includes('olfactory tract') || n.includes('optic') || 
+    n.includes('oculomotor') || n.includes('trochlear') || n.includes('trigeminal') || n.includes('abducens') || 
+    n.includes('facial nerve') || n.includes('vestibulocochlear') || n.includes('glossopharyngeal') || 
+    n.includes('vagus') || n.includes('accessory nerve') || n.includes('hypoglossal') || 
+    n.includes('mandibular nerve') || n.includes('maxillary nerve') || n.includes('ophthalmic nerve') ||
+    n.includes('buccal nerve') || n.includes('mental nerve') || n.includes('mylohyoid') || 
+    n.includes('inferior alveolar nerve') || n.includes('lingual nerve') ||
+    n.includes('nucleus of') || n.includes('nuclei') || n.includes('chorda tympani') ||
+    n.includes('salivatory nucleus') || n.includes('nucleus ambiguus')
+  ) {
+    return 'cranialNerves';
+  }
+
+  // 4. Spinal Cord, Spinal Tracts & Ventricular / CSF System
+  if (
+    n.includes('spinal cord') || n.includes('conus medullaris') || n.includes('cauda equina') || 
+    n.includes('filum terminale') || n.includes('ventricle') || n.includes('aqueduct') || 
+    n.includes('choroid plexus') || n.includes('central canal') || n.includes('spinal dura') ||
+    n.includes('tract') || n.includes('fasciculus') || n.includes('spinal ganglion') ||
+    n.includes('root of spinal nerve') || n.includes('intermediolateral nucleus') ||
+    n.includes('intermediomedial nucleus') || n.includes('lateral intermediate substance') ||
+    n.includes('nucleus proprius') || n.includes('spinal reticular process')
+  ) {
+    return 'spinalCord';
+  }
+
+  // 5. Peripheral Nerves & Plexuses (PNS)
+  if (
+    n.includes('plexus') || n.includes('cervical nerve') || n.includes('thoracic nerve') || 
+    n.includes('lumbar nerve') || n.includes('sacral nerve') || n.includes('coccygeal') || 
+    n.includes('sciatic') || n.includes('femoral') || n.includes('radial') || n.includes('ulnar') || 
+    n.includes('median') || n.includes('phrenic') || n.includes('tibial') || n.includes('fibular') || 
+    n.includes('peroneal') || n.includes('intercostal') || n.includes('obturator') || 
+    n.includes('ilio') || n.includes('genitofemoral') || n.includes('saphenous') || 
+    n.includes('cutaneous') || n.includes('muscular branch') || n.includes('palmar') || 
+    n.includes('digital branch') || n.includes('plantar') || n.includes('sural') || 
+    n.includes('gluteal') || n.includes('pudendal') || n.includes('axillary') || n.includes('suprascapular') ||
+    n.includes('pectoral nerve') || n.includes('subscapular nerve') || n.includes('thoracodorsal') ||
+    n.includes('interosseous nerve') || n.includes('dorsal scapular') || n.includes('subclavian nerve') ||
+    n.includes('piriformis') || n.includes('quadratus femoris') || n.includes('nerve')
+  ) {
+    return 'peripheralNerves';
+  }
+
+  // 6. Brain & Encephalon (Default CNS)
+  return 'brain';
+}
+
+// Computes 3D layer explosion displacement vector for eye hierarchies (expands strictly forward in +Z)
+export function getLayerExplosionOffset(meshName) {
+  if (!meshName) return null;
+  const n = meshName.toLowerCase();
+
+  // 1. EYE LAYERS (Exact anatomical progression matching medical stratification from back to front)
+  if (n.includes('cornea')) {
+    return new THREE.Vector3(0, 0, 0.35); // 1. Cornea (Anterior Optical Dome)
+  }
+  if (n.includes('anterior chamber') || n.includes('anterior segment')) {
+    return new THREE.Vector3(0, 0, 0.30); // 2. Anterior Chamber & Aqueous Fluid
+  }
+  if (n.includes('iris') || n.includes('pupil')) {
+    return new THREE.Vector3(0, 0, 0.25); // 3. Iris Diaphragm & Pupil
+  }
+  if (n.includes('lens')) {
+    return new THREE.Vector3(0, 0, 0.20); // 4. Crystalline Biconvex Lens
+  }
+  if (n.includes('zonular') || n.includes('ciliary')) {
+    return new THREE.Vector3(0, 0, 0.15); // 5. Ciliary Body & Zonular Fibres
+  }
+  if (n.includes('vitreous')) {
+    return new THREE.Vector3(0, 0, 0.10); // 6. Vitreous Gel Body (Humor)
+  }
+  if (n.includes('retina')) {
+    return new THREE.Vector3(0, 0, 0.06); // 7. Sensory Neural Retina
+  }
+  if (n.includes('posterior segment') || n.includes('choroid')) {
+    return new THREE.Vector3(0, 0, 0.03); // 8. Choroid (Middle Vascular Uveal Tunic)
+  }
+  if (n.includes('sclera') || n.includes('eyeball')) {
+    return new THREE.Vector3(0, 0, 0.01); // 9. Sclera (Outer Fibrous Protective Shell)
+  }
+  if (n.includes('suspend') || n.includes('lacrimal') || n.includes('canaliculus')) {
+    return new THREE.Vector3(0, 0.01, 0.01); // Lacrimal & Suspensory Ligaments
+  }
+
+  // Ear / auditory sensory structures remain undisturbed at their exact anatomical positions
+  return null;
+}
+
 function HeartModel({ showHeart, ...props }) {
   if (!showHeart) return null;
   return <HeartPrimitive {...props} />;
@@ -887,6 +872,15 @@ export function Model({
   showHeart = true,
   showNervous = true,
   showVisceral = true,
+  showLayerExplosion = false,
+  nervousSubsystems = {
+    brain: true,
+    cranialNerves: true,
+    spinalCord: true,
+    peripheralNerves: true,
+    autonomic: true,
+    specialSenses: true
+  },
   heartbeatActive = false,
   heartbeatBpm = 72,
   layerOpacities = { body: 0.15, skeleton: 1.0, cardio: 1.0, heart: 1.0, nervous: 1.0, visceral: 1.0 },
@@ -1051,6 +1045,9 @@ export function Model({
     initialized: false
   });
 
+  // Stores initial rest positions of all layered meshes
+  const meshOriginalPositionsRef = useRef(new Map());
+
   useEffect(() => {
     const handleMouseLeave = () => { isMouseInViewportRef.current = false; };
     const handleMouseEnter = () => { isMouseInViewportRef.current = true; };
@@ -1095,17 +1092,38 @@ export function Model({
       fresnelMatRef.current.uniforms.uClipEnabledZ.value = clipEnabledZ ? 1.0 : 0.0;
     }
 
-    // 1. Model turntable rotation (paused when an organ is actively selected)
-    if (modelRef.current && !activeOrgan) {
+    // 1. Model turntable rotation (paused when an organ is actively selected or layer explosion is active)
+    if (modelRef.current && !activeOrgan && !showLayerExplosion) {
       modelRef.current.rotation.x = 0;
       modelRef.current.rotation.z = 0;
       modelRef.current.rotation.y += delta * 0.15;
+    } else if (modelRef.current && showLayerExplosion) {
+      // Hold fixed orientation during stratified layer inspection
+      modelRef.current.rotation.x = 0;
+      modelRef.current.rotation.z = 0;
+    }
+
+    // 2. Layer Explosion Smooth Mesh Displacement
+    if (nervous && nervous.scene) {
+      nervous.scene.traverse((child) => {
+        if (child.isMesh) {
+          const offset = getLayerExplosionOffset(child.name);
+          if (offset) {
+            if (!meshOriginalPositionsRef.current.has(child.id)) {
+              meshOriginalPositionsRef.current.set(child.id, child.position.clone());
+            }
+            const orig = meshOriginalPositionsRef.current.get(child.id);
+            const targetPos = showLayerExplosion ? orig.clone().add(offset) : orig;
+            child.position.lerp(targetPos, Math.min(1.0, delta * 6.0));
+          }
+        }
+      });
     }
 
     // Heartbeat animation is handled via HeartPrimitive custom shaders
 
     // 3. Real-Time 3D Ocular Dynamics, Pupillary Accommodation & Bio-Electric Pulse Sync
-    if (showNervous && eyeTrackingRef.current.initialized) {
+    if (showNervous && eyeTrackingRef.current.initialized && !showLayerExplosion) {
       const {
         leftEyeMeshes,
         rightEyeMeshes,
@@ -1416,6 +1434,7 @@ export function Model({
             meshOrMatName.includes('cornea') ||
             meshOrMatName.includes('iris') ||
             meshOrMatName.includes('lens') ||
+            meshOrMatName.includes('retina') ||
             isPupil ||
             meshOrMatName.includes('sclera') ||
             meshOrMatName.includes('eyeball') ||
@@ -1481,8 +1500,25 @@ export function Model({
               originalMat.color.getHexString() === 'cccccc'
             );
 
-            const isNervousStructure = meshOrMatName.includes('nerve') || 
-                                       meshOrMatName.includes('olfactory') || 
+            const isBrainStructure = meshOrMatName.includes('brain') || 
+                                     meshOrMatName.includes('cerebrum') || 
+                                     meshOrMatName.includes('cerebellum') || 
+                                     meshOrMatName.includes('stem') || 
+                                     meshOrMatName.includes('thalamus') || 
+                                     meshOrMatName.includes('lobe') ||
+                                     meshOrMatName.includes('sulcus') ||
+                                     meshOrMatName.includes('gyrus') ||
+                                     meshOrMatName.includes('cortex') ||
+                                     meshOrMatName.includes('insula') ||
+                                     meshOrMatName.includes('peduncle') ||
+                                     meshOrMatName.includes('colliculus') ||
+                                     meshOrMatName.includes('corpus callosum') ||
+                                     meshOrMatName.includes('fornix') ||
+                                     meshOrMatName.includes('commissure') ||
+                                     meshOrMatName.includes('hippocampus');
+
+            const isNervousStructure = !isBrainStructure && (
+                                       meshOrMatName.includes('nerve') || 
                                        meshOrMatName.includes('bulb') || 
                                        meshOrMatName.includes('tract') || 
                                        meshOrMatName.includes('spinal') || 
@@ -1492,14 +1528,8 @@ export function Model({
                                        meshOrMatName.includes('ganglion') || 
                                        meshOrMatName.includes('root') || 
                                        meshOrMatName.includes('cord') || 
-                                       meshOrMatName.includes('nervous');
-
-            const isBrainStructure = meshOrMatName.includes('brain') || 
-                                     meshOrMatName.includes('cerebrum') || 
-                                     meshOrMatName.includes('cerebellum') || 
-                                     meshOrMatName.includes('stem') || 
-                                     meshOrMatName.includes('thalamus') || 
-                                     meshOrMatName.includes('lobe');
+                                       meshOrMatName.includes('nervous')
+            );
 
             const isCornea = meshOrMatName.includes('cornea');
             const isIris = meshOrMatName.includes('iris');
@@ -1514,50 +1544,61 @@ export function Model({
               clonedMat.opacity = 0.0;
               clonedMat.depthWrite = false;
             } else if (isCornea) {
-              // Crystal-clear wet glass Cornea dome with sharp specular catchlights
+              // Crystal Optical Glass Cornea: Clearly visible glass dome with soft cyan reflection
               child.visible = true;
-              clonedMat.color.set('#ffffff');
-              clonedMat.roughness = 0.01;      // Glass smoothness for specular catchlights
-              clonedMat.metalness = 0.0;
-              clonedMat.ior = 1.376;
+              clonedMat.color.set('#bae6fd'); // Delicate optical glass cyan tint
+              clonedMat.map = null;
+              clonedMat.normalMap = null;
+              clonedMat.roughness = 0.10;
+              clonedMat.metalness = 0.05;
+              clonedMat.clearcoat = 1.0;
+              clonedMat.clearcoatRoughness = 0.05;
               clonedMat.transparent = true;
-              clonedMat.opacity = 0.12;        // Ultra-clear glass so iris & pupil are vivid
-              clonedMat.depthWrite = false;    // Prevents depth occlusion of inner iris cavity
-              clonedMat.side = THREE.DoubleSide;
+              clonedMat.opacity = 0.45; // Visible to the naked eye while fully transparent
+              clonedMat.depthWrite = false; // Inner iris, pupil and lens remain 100% visible
+              clonedMat.side = THREE.DoubleSide; // Renders the full curved dome glass profile
             } else if (isIris) {
-              // Photorealistic Dual-Tone Iris: Blue-gray ciliary stroma, amber collarette & pitch-black pupil disc
+              // Natural deep human Iris with pupil
               child.visible = true;
-              clonedMat.map = getIrisTexture();
-              clonedMat.normalMap = getIrisNormalMap();
-              clonedMat.normalScale = new THREE.Vector2(0.6, 0.6);
-              clonedMat.color.set('#ffffff');
-              clonedMat.roughness = 0.2;
+              clonedMat.color.set('#0a0a0a'); // Deep human black iris
+              clonedMat.map = null;
+              clonedMat.normalMap = null;
+              clonedMat.roughness = 0.35;
               clonedMat.metalness = 0.0;
               clonedMat.transparent = false;
               clonedMat.opacity = 1.0;
               clonedMat.depthWrite = true;
               clonedMat.side = THREE.DoubleSide;
             } else if (isLens) {
-              // Subtle internal lens
+              // Distinct Biconvex Optical Glass Crystalline Lens
               child.visible = false;
+              clonedMat.color.set('#38bdf8'); // Clear optical blue glass
+              clonedMat.map = null;
+              clonedMat.normalMap = null;
+              clonedMat.roughness = 0.08;
+              clonedMat.metalness = 0.05;
+              clonedMat.clearcoat = 1.0;
+              clonedMat.clearcoatRoughness = 0.04;
               clonedMat.transparent = true;
-              clonedMat.opacity = 0.0;
+              clonedMat.opacity = 0.65; // Clearly visible biconvex glass lens
               clonedMat.depthWrite = false;
+              clonedMat.side = THREE.DoubleSide; // Highlights both convex/concave glass curvatures
             } else if (isSclera && !isInternalStructure) {
-              // Pristine Ivory Sclera: Smooth white eyeball sphere behind cornea
+              // Pristine Ivory Sclera: Natural soft eyeball sphere without excessive glossy rim
               child.visible = true;
               clonedMat.map = getScleraTexture();
               clonedMat.normalMap = null;
               clonedMat.color.set('#ffffff');
-              clonedMat.roughness = 0.08;
-              clonedMat.clearcoat = 1.0;
-              clonedMat.clearcoatRoughness = 0.03;
+              clonedMat.roughness = 0.3;
+              clonedMat.clearcoat = 0.15;
+              clonedMat.clearcoatRoughness = 0.2;
               clonedMat.metalness = 0.0;
             } else if (isPupil) {
               child.visible = true;
-              clonedMat.color.set('#000000'); // Ultra-absorbent absolute black core
+              clonedMat.color.set('#000000'); // Ultra-absorbent absolute black pupil core
               clonedMat.roughness = 1.0;
               clonedMat.metalness = 0.0;
+              clonedMat.depthWrite = true;
             } else if (isBrainStructure) {
               if (isPlainWhite) clonedMat.color.set('#f472b6'); // Soft brain pink
               else if (originalMat.color) clonedMat.color.copy(originalMat.color);
@@ -1861,13 +1902,116 @@ export function Model({
 
     // Heart materials are managed inside HeartPrimitive component
 
-    // 5. Update Nervous scene materials
+    // 5. Update Nervous scene materials & sub-system visibility
     if (nervous && nervous.scene) {
       nervous.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
           const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`nervous_${child.name}`);
+
+          const sub = getNervousMeshSubsystem(child.name);
+          const isSubEnabled = !nervousSubsystems || nervousSubsystems[sub] !== false;
+
+          // Check if mesh is an internal placeholder structure
+          const meshOrMatName = `${child.name} ${child.material?.name || ''}`.toLowerCase();
+          const isInternalStructure = meshOrMatName.includes('anterior segment') || 
+                                      meshOrMatName.includes('anterior chamber') || 
+                                      meshOrMatName.includes('zonular') || 
+                                      meshOrMatName.includes('vitreous');
+          const isLens = meshOrMatName.includes('lens');
+          const isLayerMesh = !!getLayerExplosionOffset(child.name);
+
+          if (isInternalStructure) {
+            if (showLayerExplosion && isLayerMesh && isSubEnabled && layerOpacities.nervous >= 0.15) {
+              child.visible = true;
+              child.raycast = THREE.Mesh.prototype.raycast;
+              child.material.transparent = true;
+              child.material.depthWrite = true;
+              if (meshOrMatName.includes('anterior segment') || meshOrMatName.includes('anterior chamber')) {
+                child.material.color.set('#38bdf8');
+                child.material.opacity = 0.55;
+              } else if (meshOrMatName.includes('zonular')) {
+                child.material.color.set('#fde047');
+                child.material.opacity = 0.85;
+              } else if (meshOrMatName.includes('vitreous')) {
+                child.material.color.set('#7dd3fc');
+                child.material.opacity = 0.45;
+              }
+              child.material.needsUpdate = true;
+              return;
+            } else {
+              child.visible = false;
+              child.raycast = () => null;
+              return;
+            }
+          }
+
+          if (isLens) {
+            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous >= 0.15) {
+              child.visible = true;
+              child.raycast = THREE.Mesh.prototype.raycast;
+              child.material.color.set('#38bdf8'); // Clear optical blue biconvex glass
+              child.material.roughness = 0.08;
+              child.material.metalness = 0.05;
+              child.material.clearcoat = 1.0;
+              child.material.clearcoatRoughness = 0.04;
+              child.material.transparent = true;
+              child.material.opacity = 0.65; // Clearly visible biconvex optical glass lens
+              child.material.depthWrite = false;
+              child.material.side = THREE.DoubleSide; // Highlights both convex/concave glass curvatures
+              child.material.needsUpdate = true;
+            } else {
+              child.visible = false;
+              child.raycast = () => null;
+              return;
+            }
+          }
+
+          const isChoroid = meshOrMatName.includes('posterior segment') || meshOrMatName.includes('choroid');
+          if (isChoroid) {
+            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous >= 0.15) {
+              child.visible = true;
+              child.raycast = THREE.Mesh.prototype.raycast;
+              child.material.color.set('#881337'); // Authentic deep vascular burgundy/wine Choroid
+              child.material.roughness = 0.55;
+              child.material.transparent = false;
+              child.material.opacity = 0.95;
+              child.material.depthWrite = true;
+              child.material.needsUpdate = true;
+            } else {
+              child.visible = false;
+              child.raycast = () => null;
+              return;
+            }
+          }
+
+          const isCorneaMesh = meshOrMatName.includes('cornea');
+          if (isCorneaMesh) {
+            child.visible = true;
+            child.raycast = THREE.Mesh.prototype.raycast;
+            if (!isSelected && !isHovered) {
+              child.material.color.set('#bae6fd'); // Crystal glass tint visible on white background
+              child.material.opacity = 0.45 * layerOpacities.nervous;
+              child.material.transparent = true;
+              child.material.depthWrite = false;
+              child.material.side = THREE.DoubleSide;
+              child.material.roughness = 0.10;
+              child.material.clearcoat = 1.0;
+              child.material.needsUpdate = true;
+              return;
+            }
+          }
+
+          if (!isSubEnabled || layerOpacities.nervous < 0.15) {
+            child.visible = false;
+            child.raycast = () => null;
+            return;
+          }
+
+          // Apply sub-system visibility & raycasting
+          child.visible = true;
+          child.raycast = THREE.Mesh.prototype.raycast;
 
           const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
           const childPlanes = applyPlanes ? planes : null;
@@ -1950,15 +2094,25 @@ export function Model({
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, highlightedOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, highlightedOrgans, layerOpacities, nervousSubsystems, showLayerExplosion, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
   // Handle pointer interactions
   const handlePointerMove = (e) => {
     e.stopPropagation();
     if (e.face && e.object && e.object.isMesh) {
       const mat = e.object.material;
-      // Disable hover on meshes that have gone under transparency
-      if (mat && mat.transparent && mat.opacity < 0.95) {
+      // Disable hover on hidden meshes or transparent meshes (< 0.15)
+      if (!e.object.visible || (mat && mat.transparent && mat.opacity < 0.15)) {
+        if (hoveredMeshName) {
+          setHoveredMeshName(null);
+          if (onHoverOrgan) onHoverOrgan(null);
+        }
+        return;
+      }
+
+      // If mesh belongs to a disabled nervous subsystem, ignore
+      const sub = getNervousMeshSubsystem(e.object.name);
+      if (nervousSubsystems && nervousSubsystems[sub] === false) {
         if (hoveredMeshName) {
           setHoveredMeshName(null);
           if (onHoverOrgan) onHoverOrgan(null);
@@ -1984,8 +2138,14 @@ export function Model({
     e.stopPropagation();
     if (e.object && e.object.isMesh) {
       const mat = e.object.material;
-      // Disable clicks on transparent meshes
-      if (mat && mat.transparent && mat.opacity < 0.95) {
+      // Disable clicks on hidden or transparent meshes
+      if (!e.object.visible || (mat && mat.transparent && mat.opacity < 0.15)) {
+        return;
+      }
+
+      // If mesh belongs to a disabled nervous subsystem, ignore
+      const sub = getNervousMeshSubsystem(e.object.name);
+      if (nervousSubsystems && nervousSubsystems[sub] === false) {
         return;
       }
 
