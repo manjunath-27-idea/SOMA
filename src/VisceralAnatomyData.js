@@ -2,22 +2,22 @@ export const visceralAnatomyData = {
   "(Accessory parotid gland).l": {
     "id": "(Accessory parotid gland).l",
     "system": "Visceral",
-    "group": "Endocrine System",
+    "group": "Digestive System",
     "name": "Left Accessory Parotid Gland",
     "side": "Left",
     "description": "The Left Accessory Parotid Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the endocrine system.",
-    "clinical": "Subject to clinical conditions affecting the endocrine system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "(Accessory parotid gland).r": {
     "id": "(Accessory parotid gland).r",
     "system": "Visceral",
-    "group": "Endocrine System",
+    "group": "Digestive System",
     "name": "Right Accessory Parotid Gland",
     "side": "Right",
     "description": "The Right Accessory Parotid Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the endocrine system.",
-    "clinical": "Subject to clinical conditions affecting the endocrine system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "(Anteromedial basal segmental bronchus of left lung)": {
     "id": "(Anteromedial basal segmental bronchus of left lung)",
@@ -302,22 +302,22 @@ export const visceralAnatomyData = {
   "Ejaculatory duct.l": {
     "id": "Ejaculatory duct.l",
     "system": "Visceral",
-    "group": "Digestive System",
+    "group": "Reproductive System",
     "name": "Left Ejaculatory Duct",
     "side": "Left",
     "description": "The Left Ejaculatory Duct is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the digestive system.",
-    "clinical": "Subject to clinical conditions affecting the digestive system."
+    "function": "Performs specific physiological functions within the reproductive system.",
+    "clinical": "Subject to clinical conditions affecting the reproductive system."
   },
   "Ejaculatory duct.r": {
     "id": "Ejaculatory duct.r",
     "system": "Visceral",
-    "group": "Digestive System",
+    "group": "Reproductive System",
     "name": "Right Ejaculatory Duct",
     "side": "Right",
     "description": "The Right Ejaculatory Duct is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the digestive system.",
-    "clinical": "Subject to clinical conditions affecting the digestive system."
+    "function": "Performs specific physiological functions within the reproductive system.",
+    "clinical": "Subject to clinical conditions affecting the reproductive system."
   },
   "Epididymis.l": {
     "id": "Epididymis.l",
@@ -342,12 +342,12 @@ export const visceralAnatomyData = {
   "Epiglottis": {
     "id": "Epiglottis",
     "system": "Visceral",
-    "group": "Digestive System",
+    "group": "Respiratory System",
     "name": "Epiglottis",
     "side": "Central",
     "description": "The Epiglottis is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the digestive system.",
-    "clinical": "Subject to clinical conditions affecting the digestive system."
+    "function": "Performs specific physiological functions within the respiratory system.",
+    "clinical": "Subject to clinical conditions affecting the respiratory system."
   },
   "Free taenia": {
     "id": "Free taenia",
@@ -362,12 +362,12 @@ export const visceralAnatomyData = {
   "Gallbladder": {
     "id": "Gallbladder",
     "system": "Visceral",
-    "group": "Urinary System",
+    "group": "Digestive System",
     "name": "Gallbladder",
     "side": "Central",
     "description": "The Gallbladder is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the urinary system.",
-    "clinical": "Subject to clinical conditions affecting the urinary system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "Gingiva": {
     "id": "Gingiva",
@@ -692,12 +692,12 @@ export const visceralAnatomyData = {
   "Mucosa of nasal cavity": {
     "id": "Mucosa of nasal cavity",
     "system": "Visceral",
-    "group": "Digestive System",
+    "group": "Respiratory System",
     "name": "Mucosa of nasal cavity",
     "side": "Central",
     "description": "The Mucosa of nasal cavity is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the digestive system.",
-    "clinical": "Subject to clinical conditions affecting the digestive system."
+    "function": "Performs specific physiological functions within the respiratory system.",
+    "clinical": "Subject to clinical conditions affecting the respiratory system."
   },
   "Mucosa of stomach": {
     "id": "Mucosa of stomach",
@@ -712,12 +712,12 @@ export const visceralAnatomyData = {
   "Nasopharynx": {
     "id": "Nasopharynx",
     "system": "Visceral",
-    "group": "Digestive System",
+    "group": "Respiratory System",
     "name": "Nasopharynx",
     "side": "Central",
     "description": "The Nasopharynx is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the digestive system.",
-    "clinical": "Subject to clinical conditions affecting the digestive system."
+    "function": "Performs specific physiological functions within the respiratory system.",
+    "clinical": "Subject to clinical conditions affecting the respiratory system."
   },
   "Neurohypophysis": {
     "id": "Neurohypophysis",
@@ -812,22 +812,22 @@ export const visceralAnatomyData = {
   "Parotid gland.l": {
     "id": "Parotid gland.l",
     "system": "Visceral",
-    "group": "Endocrine System",
+    "group": "Digestive System",
     "name": "Left Parotid Gland",
     "side": "Left",
     "description": "The Left Parotid Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the endocrine system.",
-    "clinical": "Subject to clinical conditions affecting the endocrine system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "Parotid gland.r": {
     "id": "Parotid gland.r",
     "system": "Visceral",
-    "group": "Endocrine System",
+    "group": "Digestive System",
     "name": "Right Parotid Gland",
     "side": "Right",
     "description": "The Right Parotid Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the endocrine system.",
-    "clinical": "Subject to clinical conditions affecting the endocrine system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "Pineal gland": {
     "id": "Pineal gland",
@@ -1022,22 +1022,22 @@ export const visceralAnatomyData = {
   "Sublingual gland.l": {
     "id": "Sublingual gland.l",
     "system": "Visceral",
-    "group": "Endocrine System",
+    "group": "Digestive System",
     "name": "Left Sublingual Gland",
     "side": "Left",
     "description": "The Left Sublingual Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the endocrine system.",
-    "clinical": "Subject to clinical conditions affecting the endocrine system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "Sublingual gland.r": {
     "id": "Sublingual gland.r",
     "system": "Visceral",
-    "group": "Endocrine System",
+    "group": "Digestive System",
     "name": "Right Sublingual Gland",
     "side": "Right",
     "description": "The Right Sublingual Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the endocrine system.",
-    "clinical": "Subject to clinical conditions affecting the endocrine system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "Submandibular duct.l": {
     "id": "Submandibular duct.l",
@@ -1062,22 +1062,22 @@ export const visceralAnatomyData = {
   "Submandibular gland.l": {
     "id": "Submandibular gland.l",
     "system": "Visceral",
-    "group": "Endocrine System",
+    "group": "Digestive System",
     "name": "Left Submandibular Gland",
     "side": "Left",
     "description": "The Left Submandibular Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the endocrine system.",
-    "clinical": "Subject to clinical conditions affecting the endocrine system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "Submandibular gland.r": {
     "id": "Submandibular gland.r",
     "system": "Visceral",
-    "group": "Endocrine System",
+    "group": "Digestive System",
     "name": "Right Submandibular Gland",
     "side": "Right",
     "description": "The Right Submandibular Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the endocrine system.",
-    "clinical": "Subject to clinical conditions affecting the endocrine system."
+    "function": "Performs specific physiological functions within the digestive system.",
+    "clinical": "Subject to clinical conditions affecting the digestive system."
   },
   "Superior lingular segmental bronchus of left lung (BIV)": {
     "id": "Superior lingular segmental bronchus of left lung (BIV)",
@@ -1152,22 +1152,22 @@ export const visceralAnatomyData = {
   "Suprarenal gland.l": {
     "id": "Suprarenal gland.l",
     "system": "Visceral",
-    "group": "Urinary System",
+    "group": "Endocrine System",
     "name": "Left Suprarenal Gland",
     "side": "Left",
     "description": "The Left Suprarenal Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the urinary system.",
-    "clinical": "Subject to clinical conditions affecting the urinary system."
+    "function": "Performs specific physiological functions within the endocrine system.",
+    "clinical": "Subject to clinical conditions affecting the endocrine system."
   },
   "Suprarenal gland.r": {
     "id": "Suprarenal gland.r",
     "system": "Visceral",
-    "group": "Urinary System",
+    "group": "Endocrine System",
     "name": "Right Suprarenal Gland",
     "side": "Right",
     "description": "The Right Suprarenal Gland is a key component of the visceral system.",
-    "function": "Performs specific physiological functions within the urinary system.",
-    "clinical": "Subject to clinical conditions affecting the urinary system."
+    "function": "Performs specific physiological functions within the endocrine system.",
+    "clinical": "Subject to clinical conditions affecting the endocrine system."
   },
   "Testis.l": {
     "id": "Testis.l",
