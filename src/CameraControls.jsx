@@ -145,6 +145,14 @@ export function CameraControls({
 
   const updateCameraTargets = useCallback(() => {
     console.log("[CameraControls] updateCameraTargets entry. zoomToWholeTour:", zoomToWholeTour, "activeOrgan:", activeOrgan, "highlightedOrgans count:", highlightedOrgans?.length);
+    
+    // Determine the current horizontal angle/direction of the camera
+    const currentTarget = controls ? controls.target.clone() : new THREE.Vector3(0, -0.2, 0);
+    const currentDir = new THREE.Vector3().subVectors(camera.position, currentTarget);
+    const horizontalDir = new THREE.Vector3(currentDir.x, 0, currentDir.z).normalize();
+    if (horizontalDir.lengthSq() < 0.0001) {
+      horizontalDir.set(0, 0, 1);
+    }
     if (zoomToWholeTour && tourRegions.length > 0) {
       let targetMeshes = [];
       const allKeys = tourRegions.flatMap(r => r.keys);
@@ -187,10 +195,10 @@ export function CameraControls({
     }
 
     if (!activeOrgan && (!highlightedOrgans || highlightedOrgans.length === 0)) {
-      // Default camera state: Reset back to viewing the entire body
+      // Default camera state: Reset back to viewing the entire body preserving current viewing angle
       const defaultZ = (typeof window !== 'undefined' && window.innerWidth < 768) ? 5.5 : 4.5;
-      targetPos.current.set(0, 0, defaultZ);
       targetLookAt.current.set(0, -0.2, 0);
+      targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, defaultZ);
       console.log("[CameraControls] Default camera reset. targetPos:", targetPos.current, "targetLookAt:", targetLookAt.current);
       return true;
     }
@@ -271,7 +279,7 @@ export function CameraControls({
           const isHeart = isHeartMesh(activeOrgan);
           const multiplier = isHeart ? 0.70 : 1.4;
           distance = Math.max(distance * multiplier, isHeart ? 0.30 : 0.6);
-          targetPos.current.set(0, center.y, distance * 1.1);
+          targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance * 1.1);
         } else {
           const isHeart = isHeartMesh(activeOrgan);
 
@@ -280,12 +288,12 @@ export function CameraControls({
               // Isolated heart-only mode: use heart center as the orbital midpoint
               targetLookAt.current.copy(center);
               distance = Math.max(distance * 0.65, 0.28);
-              targetPos.current.set(center.x, center.y, center.z + distance);
+              targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
             } else {
               // Heart selected within the whole model: keep camera target centered horizontally to prevent shifting
               targetLookAt.current.set(0, center.y, 0);
               distance = Math.max(distance * 0.75, 0.35);
-              targetPos.current.set(0, center.y, distance);
+              targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
             }
           } else {
             // Other organs
@@ -313,12 +321,14 @@ export function CameraControls({
           // Center controls directly on the heart for nice close-up orbital viewing
           targetLookAt.current.copy(center);
           distance = Math.max(distance * 0.7, 0.7);
-          targetPos.current.set(0, center.y + 0.05, distance);
+          targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
+          targetPos.current.y += 0.05;
         } else {
           // Center the camera targets on the vertical axis (x=0, z=0) to ensure turntable rotation remains smooth and centered!
           targetLookAt.current.set(0, center.y, 0);
           distance = Math.max(distance * 1.2, 1.2);
-          targetPos.current.set(0, center.y + 0.1, distance);
+          targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
+          targetPos.current.y += 0.1;
         }
       }
 
@@ -326,7 +336,7 @@ export function CameraControls({
       return true;
     }
     return false;
-  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, isExploded, showHeart, showCardio, showNervous]);
+  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, controls, isExploded, showHeart, showCardio, showNervous]);
 
   useEffect(() => {
     // Reset status flags when selection targets change
