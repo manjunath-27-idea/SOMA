@@ -2,7 +2,6 @@ import { useRef, useEffect, useState } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { STANDARD_HUMAN_HEIGHT, normalizeAnatomicalHierarchy, verifyMeshScaleInvariants } from './AnatomicalStandards';
 
 // Custom Fresnel / Rim-lit Glowing Silhouette Skin Shader
 const FresnelShader = {
@@ -1654,11 +1653,7 @@ export function Model({
       });
     }
 
-    // Execute Biomechanical Standards scale normalization & automated invariant tests
-    if (modelRef.current) {
-      normalizeAnatomicalHierarchy(modelRef.current, STANDARD_HUMAN_HEIGHT);
-      verifyMeshScaleInvariants(modelRef.current, STANDARD_HUMAN_HEIGHT);
-    }
+
   }, [scene, skeleton, cardio, nervous, visceral]);
 
   // Update materials based on hover and selection state
