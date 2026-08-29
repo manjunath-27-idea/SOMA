@@ -96,8 +96,10 @@ function getScleraTexture() {
 }
 
 const getGlbUrl = (path) => {
-  const cleanPath = path.replace(/^\.\//, '');
-  return `./${cleanPath}`;
+  const base = import.meta.env.BASE_URL || '/';
+  const cleanBase = base.endsWith('/') ? base : `${base}/`;
+  const cleanPath = (path || '').replace(/^\.?\//, '');
+  return `${cleanBase}${cleanPath}`;
 };
 
 const getAnatomicalName = (object) => {
@@ -1010,11 +1012,11 @@ export function Model({
   }));
 
   // Load the glTF models from the public directory
-  const { scene } = useGLTF('./human_model.glb');
-  const skeleton = useGLTF('./SkeletonJoints.glb');
-  const cardio = useGLTF('./Cardiovascular_system.glb');
-  const nervous = useGLTF('./Nervous_system.glb');
-  const visceral = useGLTF('./Visceral_systems.glb');
+  const { scene } = useGLTF(getGlbUrl('human_model.glb'));
+  const skeleton = useGLTF(getGlbUrl('SkeletonJoints.glb'));
+  const cardio = useGLTF(getGlbUrl('Cardiovascular_system.glb'));
+  const nervous = useGLTF(getGlbUrl('Nervous_system.glb'));
+  const visceral = useGLTF(getGlbUrl('Visceral_systems.glb'));
   const [hoveredMeshName, setHoveredMeshName] = useState(null);
   const modelRef = useRef();
 
@@ -2229,8 +2231,8 @@ export function Model({
 }
 
 // Pre-load the glTF files for better responsiveness
-useGLTF.preload('./human_model.glb');
-useGLTF.preload('./SkeletonJoints.glb');
-useGLTF.preload('./Cardiovascular_system.glb');
-useGLTF.preload('./Nervous_system.glb');
-useGLTF.preload('./Visceral_systems.glb');
+useGLTF.preload(getGlbUrl('human_model.glb'));
+useGLTF.preload(getGlbUrl('SkeletonJoints.glb'));
+useGLTF.preload(getGlbUrl('Cardiovascular_system.glb'));
+useGLTF.preload(getGlbUrl('Nervous_system.glb'));
+useGLTF.preload(getGlbUrl('Visceral_systems.glb'));
