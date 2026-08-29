@@ -1712,7 +1712,7 @@ export function Model({
 
         if (isSelected) {
           // Selected state: show original color when transparency is applied, else solid blue
-          child.material = orig ? orig.clone() : new THREE.MeshStandardMaterial();
+          child.material = orig && orig.material ? orig.material.clone() : new THREE.MeshStandardMaterial();
           const isTrans = layerOpacities.body < 0.99;
           if (isTrans && orig) {
             child.material.color.copy(orig.color);
@@ -1731,7 +1731,7 @@ export function Model({
           child.material.needsUpdate = true;
         } else if (isHovered) {
           // Hovered state: Soft light blue (solid color)
-          child.material = orig ? orig.clone() : new THREE.MeshStandardMaterial();
+          child.material = orig && orig.material ? orig.material.clone() : new THREE.MeshStandardMaterial();
           child.material.color.set('#cbd5e1');
           child.material.opacity = 0.95;
           child.material.transparent = true;
@@ -1745,8 +1745,8 @@ export function Model({
           child.material.needsUpdate = true;
         } else {
           // Reverted body skin to its original material/color
-          if (orig) {
-            child.material = orig;
+          if (orig && orig.material) {
+            child.material = orig.material;
             child.material.opacity = layerOpacities.body;
             child.material.transparent = layerOpacities.body < 0.99;
           } else {
