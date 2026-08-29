@@ -164,11 +164,11 @@ export function CameraControls({
       horizontalDir.set(0, 0, 1);
     }
 
-    // 1. Layer Explosion Mode: Smoothly auto-focus to Side/Oblique Profile View of forward-stratified layers
+    // 1. Layer Explosion Mode: Smoothly auto-focus to Side/Oblique Profile View of stratified layers
     if (showLayerExplosion) {
       const layerMeshes = [];
       scene.traverse((child) => {
-        if (child.isMesh && child.visible && getLayerExplosionOffset(child.name)) {
+        if (child.isMesh && child.visible && getLayerExplosionOffset(child.name, child)) {
           layerMeshes.push(child);
         }
       });
@@ -183,24 +183,35 @@ export function CameraControls({
 
         const center = new THREE.Vector3();
         combinedBox.getCenter(center);
-        
-        // Target center of the forward-expanded layer column in world coordinates
-        const targetLayerCenter = new THREE.Vector3(
-          0,
-          center.y,
-          center.z + (0.18 * 1.4) // Center of the forward-expanded layer sequence
-        );
+        const size = new THREE.Vector3();
+        combinedBox.getSize(size);
+        const maxDim = Math.max(size.x, size.y, size.z);
 
-        // Center orbit controls on the stratified layered organ
-        targetLookAt.current.copy(targetLayerCenter);
+        const isBrainFocus = !nervousSubsystems || nervousSubsystems.brain !== false;
 
-        // Position camera in clear lateral Side/Oblique Profile View (+X lateral perspective)
-        targetPos.current.set(
-          targetLayerCenter.x + 0.52,
-          targetLayerCenter.y + 0.04,
-          targetLayerCenter.z + 0.10
-        );
-        console.log("[CameraControls] Layer explosion Side View auto-focus. targetLayerCenter:", targetLayerCenter, "targetPos:", targetPos.current);
+        if (isBrainFocus) {
+          // Dynamic oblique 3/4 framing showing both left/right cerebral expansion & deep core
+          targetLookAt.current.set(center.x, center.y, center.z);
+          targetPos.current.set(
+            center.x + Math.max(maxDim * 1.3, 0.75),
+            center.y + 0.20,
+            center.z + Math.max(maxDim * 1.3, 0.75)
+          );
+        } else {
+          // Target center of the forward-expanded eye layer column in world coordinates
+          const targetLayerCenter = new THREE.Vector3(
+            0,
+            center.y,
+            center.z + (0.18 * 1.4)
+          );
+          targetLookAt.current.copy(targetLayerCenter);
+          targetPos.current.set(
+            targetLayerCenter.x + 0.52,
+            targetLayerCenter.y + 0.04,
+            targetLayerCenter.z + 0.10
+          );
+        }
+        console.log("[CameraControls] Layer explosion auto-focus. isBrainFocus:", isBrainFocus, "targetLookAt:", targetLookAt.current, "targetPos:", targetPos.current);
         return true;
       }
     }

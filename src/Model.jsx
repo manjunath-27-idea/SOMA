@@ -991,12 +991,12 @@ export function getVisceralBiologicalMaterial(meshName) {
   return null;
 }
 
-// Computes 3D layer explosion displacement vector for eye hierarchies (expands strictly forward in +Z)
-export function getLayerExplosionOffset(meshName) {
+// Computes 3D layer explosion displacement vector for eye hierarchies and full brain anatomical stratification
+export function getLayerExplosionOffset(meshName, object = null) {
   if (!meshName) return null;
-  const n = meshName.toLowerCase();
+  const n = meshName.toLowerCase().replace(/[_.]/g, ' ');
 
-  // 1. EYE LAYERS (Exact anatomical progression matching medical stratification from back to front)
+  // 1. EYE LAYERS (Exact anatomical progression matching medical stratification from back to front in +Z)
   if (n.includes('cornea')) {
     return new THREE.Vector3(0, 0, 0.35); // 1. Cornea (Anterior Optical Dome)
   }
@@ -1028,7 +1028,91 @@ export function getLayerExplosionOffset(meshName) {
     return new THREE.Vector3(0, 0.01, 0.01); // Lacrimal & Suspensory Ligaments
   }
 
-  // Ear / auditory sensory structures remain undisturbed at their exact anatomical positions
+  // 2. BRAIN ANATOMICAL STRATIFICATION (Expands outward from the middle/sagittal center)
+  const isBrainRegion = 
+    n.includes('cerebr') || n.includes('cortex') || n.includes('lobe') || n.includes('gyrus') || 
+    n.includes('sulcus') || n.includes('ventricle') || n.includes('thalam') || n.includes('hypothalam') || 
+    n.includes('epithalam') || n.includes('caudate') || n.includes('putamen') || n.includes('pallidus') || 
+    n.includes('striatum') || n.includes('capsule') || n.includes('claustrum') || n.includes('substantia') || 
+    n.includes('hippocamp') || n.includes('amygdal') || n.includes('fornix') || n.includes('callosum') || 
+    n.includes('cingulat') || n.includes('commissur') || n.includes('cerebell') || n.includes('vermis') || 
+    n.includes('floccul') || n.includes('tonsil of cerebell') || n.includes('culmen') || n.includes('declive') || 
+    n.includes('folium') || n.includes('tuber') || n.includes('pyramis') || n.includes('uvula') || 
+    n.includes('nodule') || n.includes('semilunar') || n.includes('quadrangular') || n.includes('biventral') || 
+    n.includes('gracile lobule') || n.includes('central lobule') || n.includes('pons') || n.includes('medulla') || 
+    n.includes('midbrain') || n.includes('olive') || n.includes('colliculus') || n.includes('peduncle') || 
+    n.includes('falx') || n.includes('dura') || n.includes('tentorium') || n.includes('lat fis') || 
+    n.includes('habenula') || n.includes('mamillary') || n.includes('septal');
+
+  if (isBrainRegion) {
+    let posX = 0;
+    if (object && object.position) {
+      posX = object.position.x;
+    }
+    const isLeft = n.endsWith('l') || n.includes(' l ') || n.includes('left') || n.endsWith(' 1') || posX > 0.005;
+    const isRight = n.endsWith('r') || n.includes(' r ') || n.includes('right') || (!n.endsWith(' 1') && posX < -0.005);
+    const sideSign = isLeft ? 1.0 : (isRight ? -1.0 : 0.0);
+
+    // 2.1 Sagittal dural divider & cranial vault (Falx cerebri) expands vertically upward
+    if (n.includes('falx') || n.includes('dura') || n.includes('tentorium')) {
+      return new THREE.Vector3(0, 0.22, 0.02);
+    }
+
+    // 2.2 Cerebellum & Cerebellar Lobules (expands backward -Z, downward -Y, and laterally)
+    if (
+      n.includes('cerebell') || n.includes('vermis') || n.includes('floccul') || 
+      n.includes('culmen') || n.includes('declive') || n.includes('folium') || 
+      n.includes('tuber') || n.includes('pyramis') || n.includes('uvula') || 
+      n.includes('nodule') || n.includes('semilunar') || n.includes('quadrangular') || 
+      n.includes('biventral') || n.includes('gracile lobule') || n.includes('central lobule')
+    ) {
+      return new THREE.Vector3(sideSign * 0.08, -0.08, -0.16);
+    }
+
+    // 2.3 Ventricular System & CSF Pathways (expands forward +Z and slightly +Y for maximum exposure)
+    if (n.includes('ventricle') || n.includes('choroid plexus') || n.includes('aqueduct')) {
+      return new THREE.Vector3(sideSign * 0.04, 0.06, 0.10);
+    }
+
+    // 2.4 Corpus Callosum, Fornix & Cingulate Gyrus (expands upward +Y)
+    if (n.includes('corpus callosum') || n.includes('fornix') || n.includes('cingulat') || n.includes('septum pellucidum') || n.includes('commissur')) {
+      return new THREE.Vector3(sideSign * 0.05, 0.12, 0.02);
+    }
+
+    // 2.5 Deep Basal Ganglia & Diencephalon (Thalamus, Hypothalamus, Caudate, Putamen, Globus Pallidus, Amygdala, Hippocampus)
+    if (
+      n.includes('thalam') || n.includes('hypothalam') || n.includes('epithalam') || 
+      n.includes('caudate') || n.includes('putamen') || n.includes('pallidus') || 
+      n.includes('lentiform') || n.includes('claustrum') || n.includes('internal capsule') || 
+      n.includes('external capsule') || n.includes('stria terminalis') || n.includes('hippocamp') || 
+      n.includes('amygdal') || n.includes('dentate gyrus') || n.includes('parahippocampal') || 
+      n.includes('mamillary') || n.includes('habenula') || n.includes('subthalam')
+    ) {
+      return new THREE.Vector3(sideSign * 0.07, 0.03, 0.02);
+    }
+
+    // 2.6 Brainstem & Cranial Nerves Core (Midbrain, Pons, Medulla Oblongata, Cranial Nerves)
+    if (
+      n.includes('pons') || n.includes('medulla') || n.includes('midbrain') || 
+      n.includes('olive') || n.includes('pyramid') || n.includes('colliculus') || 
+      n.includes('peduncle') || n.includes('interpeduncular') || n.includes('crus cerebri') || 
+      n.includes('nerve') || n.includes('nucleus') || n.includes('tract') || 
+      n.includes('chiasm') || n.includes('ganglion')
+    ) {
+      return new THREE.Vector3(sideSign * 0.03, -0.04, -0.02);
+    }
+
+    // 2.7 Outer Cerebral Cortex Lobes, Gyri & Sulci (Frontal, Parietal, Temporal, Occipital, Insula)
+    if (sideSign !== 0) {
+      // Left hemisphere expands outward to Left (+X in Three.js coordinates)
+      // Right hemisphere expands outward to Right (-X in Three.js coordinates)
+      return new THREE.Vector3(sideSign * 0.22, 0.05, 0.04);
+    }
+
+    // Default sagittal brain mesh displacement
+    return new THREE.Vector3(0, 0.15, 0.05);
+  }
+
   return null;
 }
 
@@ -1500,7 +1584,7 @@ export function Model({
     if (nervous && nervous.scene) {
       nervous.scene.traverse((child) => {
         if (child.isMesh) {
-          const offset = getLayerExplosionOffset(child.name);
+          const offset = getLayerExplosionOffset(child.name, child);
           if (offset) {
             if (!meshOriginalPositionsRef.current.has(child.id)) {
               meshOriginalPositionsRef.current.set(child.id, child.position.clone());
@@ -2320,7 +2404,7 @@ export function Model({
                                       meshOrMatName.includes('zonular') || 
                                       meshOrMatName.includes('vitreous');
           const isLens = meshOrMatName.includes('lens');
-          const isLayerMesh = !!getLayerExplosionOffset(child.name);
+          const isLayerMesh = !!getLayerExplosionOffset(child.name, child);
 
           if (isInternalStructure) {
             if (showLayerExplosion && isLayerMesh && isSubEnabled && layerOpacities.nervous >= 0.15) {
