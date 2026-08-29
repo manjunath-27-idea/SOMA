@@ -63,7 +63,9 @@ function StudioLighting() {
   );
 }
 import { askGeminiTutor } from './GeminiService';
-import { Send, Settings, RefreshCw, Layers, MessageSquare, Info, AlertCircle, HelpCircle, PanelRight, PanelRightClose, PanelRightOpen, X, Play, Pause, ChevronLeft, ChevronRight } from 'lucide-react';
+import { playS1, playS2, playClickIndicator, setAudioVolume } from './AudioService';
+import { ClinicalSimulator } from './ClinicalSimulator';
+import { Send, Settings, RefreshCw, Layers, MessageSquare, Info, AlertCircle, HelpCircle, PanelRight, PanelRightClose, PanelRightOpen, X, Play, Pause, ChevronLeft, ChevronRight, Mic, Volume2, Scissors, User, Download } from 'lucide-react';
 
 function App() {
   const [input, setInput] = useState('');
@@ -72,8 +74,47 @@ function App() {
   const [highlightedOrgans, setHighlightedOrgans] = useState([]);
   const [tooltipData, setTooltipData] = useState({ visible: false, x: 0, y: 0, name: '', system: '', latinName: '' });
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
+  const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
+  const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('soma_selected_model') || 'google/gemini-2.5-flash');
+  
+  // Dual-State Spatial States
+  const [gender, setGender] = useState('male');
+  const [layerOpacities, setLayerOpacities] = useState({
+    body: 0.15,
+    skeleton: 1.0,
+    cardio: 1.0,
+    heart: 1.0,
+    nervous: 1.0,
+    visceral: 1.0
+  });
+
+  // Multi-Planar Clipping Planes
+  const [clipX, setClipX] = useState(0.0);
+  const [clipY, setClipY] = useState(0.0);
+  const [clipZ, setClipZ] = useState(0.0);
+  const [clipEnabledX, setClipEnabledX] = useState(false);
+  const [clipEnabledY, setClipEnabledY] = useState(false);
+  const [clipEnabledZ, setClipEnabledZ] = useState(false);
+
+  // Audio and Speech Integration
+  const [enableArrhythmia, setEnableArrhythmia] = useState('none');
+  const [enableTTS, setEnableTTS] = useState(false);
+  const [enableSTT, setEnableSTT] = useState(false);
+  const [volume, setVolume] = useState(0.5);
+
+  // Explorer vs Clinical Mode Tab selection
+  const [activeTab, setActiveTab] = useState('explorer');
+
+  // Pathway timeline sequence runner states
+  const [pathwayPlaying, setPathwayPlaying] = useState(false);
+  const [pathwayStep, setPathwayStep] = useState(0);
+  const [pathwaySteps, setPathwaySteps] = useState([]);
+
   const [showSettings, setShowSettings] = useState(false);
   const [settingsKeyInput, setSettingsKeyInput] = useState('');
+  const [settingsOpenaiKeyInput, setSettingsOpenaiKeyInput] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
+  const [settingsModelInput, setSettingsModelInput] = useState(() => localStorage.getItem('soma_selected_model') || 'google/gemini-2.5-flash');
+
   const [puterUser, setPuterUser] = useState(null);
   const [puterSignedIn, setPuterSignedIn] = useState(false);
   const [loadingPuterAuth, setLoadingPuterAuth] = useState(false);
@@ -140,6 +181,201 @@ function App() {
   const [heartbeatActive, setHeartbeatActive] = useState(false);
   const [heartbeatBpm, setHeartbeatBpm] = useState(72);
   const [blenderTexts, setBlenderTexts] = useState(null);
+
+  // Central State Dispatcher (Synchronizing viewport controls, UI sliders, and AI)
+  const dispatch = (action) => {
+    console.log('[Dispatcher] Dispatched Action:', action);
+    switch (action.type) {
+      case 'SELECT_ORGAN':
+        handleSelectOrgan(action.organId);
+        break;
+      case 'HIGHLIGHT_ORGANS':
+        setHighlightedOrgans(action.organIds || []);
+        break;
+      case 'ISOLATE_SYSTEM': {
+        const sys = action.system.toLowerCase();
+        setShowBody(sys === 'body');
+        setShowSkeleton(sys === 'skeleton' || sys === 'skeletal');
+        setShowCardio(sys === 'cardiovascular' || sys === 'cardio' || sys === 'heart');
+        setShowHeart(sys === 'heart');
+        setShowNervous(sys === 'nervous');
+        setShowVisceral(sys === 'visceral');
+        break;
+      }
+      case 'SET_TRANSPARENCY':
+        setLayerOpacities(prev => ({
+          ...prev,
+          [action.layer]: action.value
+        }));
+        break;
+      case 'RESET_CAMERA':
+        handleResetCamera();
+        break;
+      case 'SLICE_ANATOMY':
+        if (action.axis === 'X') {
+          setClipX(action.height);
+          setClipEnabledX(action.enabled);
+        } else if (action.axis === 'Y') {
+          setClipY(action.height);
+          setClipEnabledY(action.enabled);
+        } else if (action.axis === 'Z') {
+          setClipZ(action.height);
+          setClipEnabledZ(action.enabled);
+        }
+        break;
+      case 'SET_GENDER':
+        setGender(action.gender);
+        break;
+      case 'SET_ARRHYTHMIA':
+        setEnableArrhythmia(action.arrhythmia || 'none');
+        if (action.arrhythmia && action.arrhythmia !== 'none') {
+          setHeartbeatActive(true);
+        }
+        break;
+      case 'PLAY_PATHWAY':
+        startPathway(action.pathway);
+        break;
+      default:
+        console.warn('[Dispatcher] Unrecognized Action Type:', action.type);
+    }
+  };
+
+  // Text-To-Speech (TTS) voice announcer
+  const speakAnatomy = (text) => {
+    if (!enableTTS) return;
+    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+    
+    // Clean highlight tags and commands from narration output
+    const cleanText = text
+      .replace(/\[Highlight:.*?\]/g, '')
+      .replace(/\[COMMANDS\][\s\S]*?\[\/COMMANDS\]/g, '')
+      .trim();
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
+    window.speechSynthesis.speak(utterance);
+  };
+
+  // Speech-To-Text (STT) mic listener
+  const startSpeechRecognition = () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert('Speech recognition is not supported in this browser.');
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    
+    rec.onstart = () => {
+      console.log('[STT] Voice dictation listening...');
+    };
+    rec.onresult = (e) => {
+      const resultText = e.results[0][0].transcript;
+      setInput(resultText);
+    };
+    rec.onerror = (e) => {
+      console.error('[STT] Recognition error:', e.error);
+    };
+    rec.start();
+  };
+
+  // Timeline runner pathways
+  const startPathway = (pathwayId) => {
+    let steps = [];
+    if (pathwayId === 'cardiac_cycle') {
+      steps = [
+        { organId: 'Heart.Right atrium.l.001', text: "Atrial Systole: Atria contract, pushing blood through tricuspid and mitral valves into ventricles.", duration: 4000 },
+        { organId: 'Heart.Left ventricle.l.001', text: "Ventricular Systole: Ventricles contract, ejecting blood into pulmonary artery and aorta under high pressure.", duration: 5000 },
+        { organId: 'Heart.Mitral valve.r.001', text: "Diastole & Recoil: Ventricles relax, and semilunar valves snap shut (creating S2 'dub' heartbeat sound cue).", duration: 4500 }
+      ];
+    } else if (pathwayId === 'cervical_nerve') {
+      steps = [
+        { organId: 'Neck.Cervical plexus.l.001', text: "Cervical plexus (roots C1-C4) coordinates autonomic/sensory innervation for the neck and upper thorax.", duration: 4500 },
+        { organId: 'Chest.Phrenic nerve.l.001', text: "Phrenic nerve path: Passes down from cervical segments, running between heart and lungs to reach diaphragm.", duration: 4500 },
+        { organId: 'Chest.Diaphragm.l.001', text: "Respiration endpoint: Diaphragmatic contraction pulls down chest cavity volume, driving inhalation.", duration: 5000 }
+      ];
+    } else if (pathwayId === 'swallowing_reflex') {
+      steps = [
+        { organId: 'Head.Tongue.l.001', text: "Oral Phase: Tongue elevates and rolls back the food bolus towards the posterior oropharynx wall.", duration: 4500 },
+        { organId: 'Neck.Epiglottis.l.001', text: "Pharyngeal Phase: Laryngeal elevation closes the epiglottis flap, blocking the trachea airway path.", duration: 5000 },
+        { organId: 'Abdomen.Oesophagus.l.001', text: "Esophageal Phase: Upper sphincter relaxes, and wave-like peristalsis pushes bolus down to stomach entryway.", duration: 4500 }
+      ];
+    }
+    
+    if (steps.length > 0) {
+      setPathwaySteps(steps);
+      setPathwayStep(0);
+      setPathwayPlaying(true);
+      handleSelectOrgan(steps[0].organId);
+    }
+  };
+
+  useEffect(() => {
+    if (!pathwayPlaying || pathwaySteps.length === 0) return;
+    
+    const currentStep = pathwaySteps[pathwayStep];
+    const timer = setTimeout(() => {
+      if (pathwayStep < pathwaySteps.length - 1) {
+        const nextIdx = pathwayStep + 1;
+        setPathwayStep(nextIdx);
+        handleSelectOrgan(pathwaySteps[nextIdx].organId);
+      } else {
+        setPathwayPlaying(false);
+        setPathwaySteps([]);
+        setPathwayStep(0);
+      }
+    }, currentStep.duration);
+    
+    return () => clearTimeout(timer);
+  }, [pathwayPlaying, pathwayStep, pathwaySteps]);
+
+  // AI JSON commands parser
+  const executeAICommands = (responseText) => {
+    try {
+      const match = responseText.match(/\[COMMANDS\]([\s\S]*?)\[\/COMMANDS\]/);
+      if (match && match[1]) {
+        const cleanJson = match[1].trim();
+        const commands = JSON.parse(cleanJson);
+        if (Array.isArray(commands)) {
+          commands.forEach((cmd) => {
+            let type = '';
+            if (cmd.action === 'zoomToOrgan') type = 'SELECT_ORGAN';
+            else if (cmd.action === 'highlightOrgans') type = 'HIGHLIGHT_ORGANS';
+            else if (cmd.action === 'isolateSystem') type = 'ISOLATE_SYSTEM';
+            else if (cmd.action === 'setTransparency') type = 'SET_TRANSPARENCY';
+            else if (cmd.action === 'sliceAnatomy') type = 'SLICE_ANATOMY';
+            else if (cmd.action === 'playPathway') type = 'PLAY_PATHWAY';
+            else if (cmd.action === 'resetCamera') type = 'RESET_CAMERA';
+            else if (cmd.action === 'setArrhythmia') type = 'SET_ARRHYTHMIA';
+            else if (cmd.action === 'setGender') type = 'SET_GENDER';
+
+            if (type) {
+              dispatch({
+                type,
+                organId: cmd.organId,
+                organIds: cmd.organIds,
+                system: cmd.system,
+                layer: cmd.layer,
+                value: cmd.value,
+                axis: cmd.axis,
+                height: cmd.height,
+                enabled: cmd.enabled,
+                pathway: cmd.pathway,
+                arrhythmia: cmd.type || cmd.arrhythmia,
+                gender: cmd.gender
+              });
+            }
+          });
+        }
+      }
+    } catch (err) {
+      console.error('[AI Commands] Failed to parse:', err);
+    }
+  };
 
   const { active, progress } = useProgress();
   const [showLoader, setShowLoader] = useState(true);
@@ -308,10 +544,17 @@ function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isPending]);
 
-  // Save API Key to localStorage
-  const handleSaveApiKey = (key) => {
+  // Save API Keys and Model selection to localStorage
+  const handleSaveApiKey = (key, openaiKey, model) => {
     setApiKey(key);
     localStorage.setItem('soma_gemini_api_key', key);
+    
+    setOpenaiApiKey(openaiKey);
+    localStorage.setItem('soma_openai_api_key', openaiKey || '');
+    
+    setSelectedModel(model);
+    localStorage.setItem('soma_selected_model', model || 'google/gemini-2.5-flash');
+    
     setShowSettings(false);
   };
 
@@ -447,11 +690,20 @@ function App() {
     if (apiKey || (typeof window !== 'undefined' && window.puter)) {
       // ONLINE MODE: Call Gemini
       try {
-        const response = await askGeminiTutor(newMessages, apiKey, activeOrgan);
+        const response = await askGeminiTutor(newMessages, apiKey, openaiApiKey, selectedModel, activeOrgan);
+
+        // Parse and execute commands
+        executeAICommands(response.text);
+
+        // Clean up commands block for clean presentation
+        const cleanText = response.text.replace(/\[COMMANDS\][\s\S]*?\[\/COMMANDS\]/g, '').trim();
+
+        // Speak response if TTS is enabled
+        speakAnatomy(cleanText);
 
         setMessages([
           ...newMessages,
-          { role: 'ai', text: response.text }
+          { role: 'ai', text: cleanText }
         ]);
 
         if (response.highlight) {
@@ -807,6 +1059,174 @@ ${data.clinical}
         (selectedSystem === "Nervous" ? nervousMeshes :
           (selectedSystem === "Visceral" ? visceralMeshes : [...bodyMeshes, ...skeletonMeshes])));
 
+  // Captures a UHD snapshot of the 3D Canvas
+  const handleCaptureSnapshot = () => {
+    const canvas = document.querySelector('canvas');
+    if (!canvas) return;
+    try {
+      const link = document.createElement('a');
+      link.download = `soma_snapshot_${activeOrgan ? activeOrgan.split('.')[1] : 'view'}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    } catch (err) {
+      console.error('[Capture] Failed to export snapshot:', err);
+    }
+  };
+
+  // Compiles and exports the SOMA PDF Study Guide
+  const handleExportStudyGuide = () => {
+    const canvas = document.querySelector('canvas');
+    const imgData = canvas ? canvas.toDataURL('image/png') : null;
+    
+    const organId = activeOrgan;
+    const data = organId ? (
+      anatomyData[organId] || skeletonAnatomyData[organId] || cardioAnatomyData[organId] || heartAnatomyData[organId] || nervousAnatomyData[organId] || visceralAnatomyData[organId]
+    ) : null;
+    
+    const organName = data ? data.name : 'General Human Anatomy';
+    const systemName = data ? (data.system || 'Integrated') : 'All Systems';
+    const desc = data ? data.description : 'Explore the full-body interactive systems of human anatomy.';
+    const clinical = data ? data.clinical : 'Explore common clinical pathologies in the simulator mode.';
+
+    let quizHTML = '';
+    const sysLower = systemName.toLowerCase();
+    const organLower = organName.toLowerCase();
+    
+    if (sysLower.includes('skelet') || organLower.includes('bone') || organLower.includes('joint') || organLower.includes('vertebra')) {
+      quizHTML = `
+        <div class="question">
+          <p><strong>1. SOMA integrates 396 meshes for skeletal analysis. How many biological bones are in the adult human body?</strong></p>
+          <p>A) 396 &nbsp;&nbsp;&nbsp;&nbsp; B) 206 &nbsp;&nbsp;&nbsp;&nbsp; C) 190 &nbsp;&nbsp;&nbsp;&nbsp; D) 270</p>
+        </div>
+        <div class="question">
+          <p><strong>2. Which type of dense regular connective tissue primarily attaches bone to bone across joints?</strong></p>
+          <p>A) Tendons &nbsp;&nbsp;&nbsp;&nbsp; B) Ligaments &nbsp;&nbsp;&nbsp;&nbsp; C) Cartilage &nbsp;&nbsp;&nbsp;&nbsp; D) Fascia</p>
+        </div>
+        <div class="question">
+          <p><strong>3. Which vertebral segment is vulnerable to herniated disc radiculopathy under high axial load?</strong></p>
+          <p>A) Cervical (C1-C7) &nbsp;&nbsp;&nbsp;&nbsp; B) Lumbar (L4-L5) &nbsp;&nbsp;&nbsp;&nbsp; C) Thoracic (T1-T12) &nbsp;&nbsp;&nbsp;&nbsp; D) Sacrum</p>
+        </div>
+      `;
+    } else if (sysLower.includes('cardio') || sysLower.includes('heart') || organLower.includes('valve') || organLower.includes('artery') || organLower.includes('vein')) {
+      quizHTML = `
+        <div class="question">
+          <p><strong>1. During the cardiac cycle, which chamber receives oxygenated blood from the pulmonary veins?</strong></p>
+          <p>A) Right Atrium &nbsp;&nbsp;&nbsp;&nbsp; B) Left Atrium &nbsp;&nbsp;&nbsp;&nbsp; C) Left Ventricle &nbsp;&nbsp;&nbsp;&nbsp; D) Right Ventricle</p>
+        </div>
+        <div class="question">
+          <p><strong>2. Which valve controls blood flow between the left atrium and left ventricle?</strong></p>
+          <p>A) Tricuspid Valve &nbsp;&nbsp;&nbsp;&nbsp; B) Mitral (Bicuspid) Valve &nbsp;&nbsp;&nbsp;&nbsp; C) Aortic Semilunar Valve &nbsp;&nbsp;&nbsp;&nbsp; D) Pulmonary Valve</p>
+        </div>
+        <div class="question">
+          <p><strong>3. What electrical cardiac system structure acts as SOMA's primary pace-maker?</strong></p>
+          <p>A) AV Node &nbsp;&nbsp;&nbsp;&nbsp; B) Bundle of His &nbsp;&nbsp;&nbsp;&nbsp; C) Sinoatrial (SA) Node &nbsp;&nbsp;&nbsp;&nbsp; D) Purkinje Fibers</p>
+        </div>
+      `;
+    } else if (sysLower.includes('nerv') || organLower.includes('nerve') || organLower.includes('plexus')) {
+      quizHTML = `
+        <div class="question">
+          <p><strong>1. Which nerve plexus controls autonomic innervation and motor signals for breathing via the phrenic nerve?</strong></p>
+          <p>A) Brachial Plexus &nbsp;&nbsp;&nbsp;&nbsp; B) Cervical Plexus &nbsp;&nbsp;&nbsp;&nbsp; C) Lumbar Plexus &nbsp;&nbsp;&nbsp;&nbsp; D) Sacral Plexus</p>
+        </div>
+        <div class="question">
+          <p><strong>2. Radiculopathy pain down the posterior aspect of the thigh is typically caused by compression of which large nerve?</strong></p>
+          <p>A) Femoral Nerve &nbsp;&nbsp;&nbsp;&nbsp; B) Sciatic Nerve &nbsp;&nbsp;&nbsp;&nbsp; C) Phrenic Nerve &nbsp;&nbsp;&nbsp;&nbsp; D) Vagus Nerve</p>
+        </div>
+        <div class="question">
+          <p><strong>3. The Vagus nerve (Cranial Nerve X) carries parasympathetic motor fibers to regulate:</strong></p>
+          <p>A) Jaw biting force &nbsp;&nbsp;&nbsp;&nbsp; B) Eye movements &nbsp;&nbsp;&nbsp;&nbsp; C) Heart rate & digestion &nbsp;&nbsp;&nbsp;&nbsp; D) Facial expressions</p>
+        </div>
+      `;
+    } else {
+      quizHTML = `
+        <div class="question">
+          <p><strong>1. Which organ is primarily responsible for the production of bile?</strong></p>
+          <p>A) Gallbladder &nbsp;&nbsp;&nbsp;&nbsp; B) Pancreas &nbsp;&nbsp;&nbsp;&nbsp; C) Liver &nbsp;&nbsp;&nbsp;&nbsp; D) Stomach</p>
+        </div>
+        <div class="question">
+          <p><strong>2. What sphincter prevents retrograde backflow of gastric acid from the stomach into the esophagus?</strong></p>
+          <p>A) Pyloric Sphincter &nbsp;&nbsp;&nbsp;&nbsp; B) Lower Esophageal Sphincter &nbsp;&nbsp;&nbsp;&nbsp; C) Ileocecal Valve &nbsp;&nbsp;&nbsp;&nbsp; D) Anal Sphincter</p>
+        </div>
+        <div class="question">
+          <p><strong>3. What pathological condition involves obstruction of urinary flow, leading to backpressure and hydronephrosis?</strong></p>
+          <p>A) Nephrolithiasis (Kidney Stone) &nbsp;&nbsp;&nbsp;&nbsp; B) GERD &nbsp;&nbsp;&nbsp;&nbsp; C) Mitral Stenosis &nbsp;&nbsp;&nbsp;&nbsp; D) Sciatica</p>
+        </div>
+      `;
+    }
+
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+    
+    printWindow.document.write(`
+      <html>
+        <head>
+          <title>SOMA Study Guide - ${organName}</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; padding: 40px; color: #1e293b; line-height: 1.6; }
+            h1 { font-size: 26px; border-bottom: 2px solid #3b82f6; padding-bottom: 10px; color: #0f172a; margin-top: 0; }
+            h2 { font-size: 18px; color: #3b82f6; margin-top: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+            p { font-size: 14px; margin: 8px 0; }
+            .meta-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+            .meta-table td { padding: 8px; border: 1px solid #e2e8f0; font-size: 13px; }
+            .meta-table td.label { font-weight: 700; background: #f8fafc; width: 25%; }
+            .screenshot-container { text-align: center; margin: 20px 0; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px; background: #ffffff; }
+            .screenshot-container img { max-width: 100%; max-height: 350px; border-radius: 4px; object-fit: contain; }
+            .question { background: #f8fafc; padding: 12px 16px; border-radius: 6px; border-left: 4px solid #3b82f6; margin: 12px 0; }
+            .footer { font-size: 11px; text-align: center; color: #94a3b8; margin-top: 50px; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+            @media print {
+              body { padding: 20px; }
+              .question { page-break-inside: avoid; }
+            }
+          </style>
+        </head>
+        <body>
+          <h1>SOMA CLINICAL STUDY GUIDE</h1>
+          
+          <table class="meta-table">
+            <tr>
+              <td class="label">Structure / Region</td>
+              <td><strong>${organName}</strong></td>
+            </tr>
+            <tr>
+              <td class="label">Anatomical System</td>
+              <td>${systemName} System</td>
+            </tr>
+            <tr>
+              <td class="label">Integration ID</td>
+              <td><code>${organId || 'Full View'}</code></td>
+            </tr>
+          </table>
+
+          <h2>3D Viewport Reference</h2>
+          <div class="screenshot-container">
+            ${imgData ? `<img src="${imgData}" />` : '<p style="color:#94a3b8">3D Viewport Capture Unavailable</p>'}
+          </div>
+
+          <h2>Clinical & Physiological Overview</h2>
+          <p><strong>Description:</strong> ${desc}</p>
+          <p><strong>Clinical Correlation:</strong> ${clinical}</p>
+
+          <h2>Anatomical Knowledge Verification</h2>
+          <p style="font-size:12px; color:#64748b; margin-bottom:15px;">Solve the following clinical questions to verify your anatomical understanding:</p>
+          ${quizHTML}
+
+          <div class="footer">
+            Generated dynamically by SOMA Spatial AI Engine &copy; ${new Date().getFullYear()} Manjunath.
+          </div>
+          
+          <script>
+            window.onload = function() {
+              setTimeout(function() {
+                window.print();
+              }, 500);
+            };
+          </script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
   // Reset anatomical model camera focus
   const handleResetCamera = () => {
     setActiveOrgan(null);
@@ -1089,6 +1509,52 @@ ${data.clinical}
             >
               Reset View
             </button>
+            <button
+              onClick={handleCaptureSnapshot}
+              title="Capture UHD Viewport"
+              style={{
+                padding: '6px 12px',
+                background: '#f1f5f9',
+                border: '1px solid #e2e8f0',
+                color: '#475569',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                whiteSpace: 'nowrap',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+              onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
+              onMouseOut={(e) => e.currentTarget.style.background = '#f1f5f9'}
+            >
+              <Download size={14} /> Capture PNG
+            </button>
+            <button
+              onClick={handleExportStudyGuide}
+              title="Export Study Guide PDF"
+              style={{
+                padding: '6px 12px',
+                background: '#f1f5f9',
+                border: '1px solid #e2e8f0',
+                color: '#475569',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: '600',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                whiteSpace: 'nowrap',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px'
+              }}
+              onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
+              onMouseOut={(e) => e.currentTarget.style.background = '#f1f5f9'}
+            >
+              <Download size={14} /> Study Guide PDF
+            </button>
 
             {/* SOMA Explorer Title & Settings Gear section - width matches SOMA Explorer width exactly! */}
             <div style={{
@@ -1291,6 +1757,19 @@ ${data.clinical}
               showVisceral={showVisceral}
               heartbeatActive={heartbeatActive}
               heartbeatBpm={heartbeatBpm}
+              layerOpacities={layerOpacities}
+              clipX={clipX}
+              clipY={clipY}
+              clipZ={clipZ}
+              clipEnabledX={clipEnabledX}
+              clipEnabledY={clipEnabledY}
+              clipEnabledZ={clipEnabledZ}
+              enableArrhythmia={enableArrhythmia}
+              onPlayHeartSound={(type) => {
+                if (type === 'S1') playS1();
+                else if (type === 'S2') playS2();
+                else playClickIndicator();
+              }}
             />
 
             <CameraControls
@@ -1314,6 +1793,52 @@ ${data.clinical}
               maxDistance={12.0}
             />
           </Canvas>
+
+          {/* Pathway Timeline progress HUD */}
+          {pathwayPlaying && pathwaySteps[pathwayStep] && (
+            <div style={{
+              position: 'absolute',
+              bottom: '24px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: '90%',
+              maxWidth: '480px',
+              background: 'rgba(15, 23, 42, 0.85)',
+              backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              borderRadius: '12px',
+              padding: '16px 20px',
+              color: '#ffffff',
+              zIndex: 100,
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.3)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '10px', fontWeight: '800', textTransform: 'uppercase', color: '#38bdf8', letterSpacing: '0.05em' }}>
+                  Anatomical Pathway Timeline
+                </span>
+                <span style={{ fontSize: '11px', fontWeight: '700', color: '#94a3b8' }}>
+                  Step {pathwayStep + 1} of {pathwaySteps.length}
+                </span>
+              </div>
+              
+              <p style={{ margin: 0, fontSize: '13px', lineHeight: '1.5', fontWeight: '500', color: '#f8fafc' }}>
+                {pathwaySteps[pathwayStep].text}
+              </p>
+
+              {/* Progress Bar */}
+              <div style={{ width: '100%', height: '4px', background: 'rgba(255, 255, 255, 0.2)', borderRadius: '2px', overflow: 'hidden', marginTop: '4px' }}>
+                <div style={{
+                  width: `${((pathwayStep + 1) / pathwaySteps.length) * 100}%`,
+                  height: '100%',
+                  background: '#38bdf8',
+                  transition: 'width 0.4s ease-out'
+                }} />
+              </div>
+            </div>
+          )}
 
           {/* Glassmorphic Tour Controls Overlay */}
           {tourActive && tourRegions.length > 0 && tourRegions[tourIndex] && (
@@ -1710,6 +2235,53 @@ ${data.clinical}
             onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
           />
           <button
+            type="button"
+            onClick={startSpeechRecognition}
+            title="Voice Input (Speech-to-Text)"
+            style={{
+              padding: '10px',
+              background: '#f1f5f9',
+              border: '1px solid #cbd5e1',
+              borderRadius: '8px',
+              color: '#475569',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'background 0.2s'
+            }}
+            onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
+            onMouseOut={(e) => e.currentTarget.style.background = '#f1f5f9'}
+          >
+            <Mic size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const nextVal = !enableTTS;
+              setEnableTTS(nextVal);
+              if (!nextVal) {
+                window.speechSynthesis.cancel();
+              }
+            }}
+            title={enableTTS ? "Disable Voice Narration" : "Enable Voice Narration (Text-to-Speech)"}
+            style={{
+              padding: '10px',
+              background: enableTTS ? '#eff6ff' : '#f1f5f9',
+              border: '1px solid',
+              borderColor: enableTTS ? '#3b82f6' : '#cbd5e1',
+              borderRadius: '8px',
+              color: enableTTS ? '#3b82f6' : '#475569',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              transition: 'background 0.2s'
+            }}
+          >
+            <Volume2 size={16} />
+          </button>
+          <button
             type="submit"
             disabled={isPending || !input.trim()}
             style={{
@@ -1803,74 +2375,349 @@ ${data.clinical}
           </div>
         )}
 
-        {/* Layer Visibility Controls */}
-        <div style={{ padding: '12px 20px', borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', background: isMobile ? 'transparent' : '#f8fafc', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#6e7176ff', letterSpacing: '0.05em' }}>
-            Model Layers
+        {/* RIGHT SIDEBAR TABS: Explorer vs Clinical Case Simulator */}
+        {sidebarOpen && (
+          <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', background: '#f1f5f9', padding: '4px 6px', gap: '4px', flexShrink: 0 }}>
+            <button
+              onClick={() => setActiveTab('explorer')}
+              style={{
+                flex: 1,
+                padding: '6px 12px',
+                fontSize: '11px',
+                fontWeight: '700',
+                borderRadius: '6px',
+                border: 'none',
+                background: activeTab === 'explorer' ? '#ffffff' : 'transparent',
+                color: activeTab === 'explorer' ? '#0f172a' : '#64748b',
+                boxShadow: activeTab === 'explorer' ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
+                cursor: 'pointer',
+                transition: 'all 0.15s'
+              }}
+            >
+              📐 System Explorer
+            </button>
+            <button
+              onClick={() => setActiveTab('clinical')}
+              style={{
+                flex: 1,
+                padding: '6px 12px',
+                fontSize: '11px',
+                fontWeight: '700',
+                borderRadius: '6px',
+                border: 'none',
+                background: activeTab === 'clinical' ? '#ffffff' : 'transparent',
+                color: activeTab === 'clinical' ? '#0f172a' : '#64748b',
+                boxShadow: activeTab === 'clinical' ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
+                cursor: 'pointer',
+                transition: 'all 0.15s'
+              }}
+            >
+              🩺 Clinical Cases
+            </button>
           </div>
-          <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input
-                type="checkbox"
-                checked={showBody}
-                onChange={(e) => setShowBody(e.target.checked)}
-                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
-              />
-              <span>Body Mesh</span>
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input
-                type="checkbox"
-                checked={showSkeleton}
-                onChange={(e) => setShowSkeleton(e.target.checked)}
-                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
-              />
-              <span>Skeleton</span>
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input
-                type="checkbox"
-                checked={showCardio}
-                onChange={(e) => {
-                  setShowCardio(e.target.checked);
-                  if (!e.target.checked) {
-                    setShowHeart(false);
-                  }
-                }}
-                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
-              />
-              <span>Cardiovascular</span>
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: showCardio ? 'pointer' : 'default', userSelect: 'none', marginLeft: '20px', opacity: showCardio ? 1.0 : 0.5 }}>
-              <input
-                type="checkbox"
-                checked={showHeart}
-                disabled={!showCardio}
-                onChange={(e) => setShowHeart(e.target.checked)}
-                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: showCardio ? 'pointer' : 'default' }}
-              />
-              <span>Heart</span>
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input
-                type="checkbox"
-                checked={showNervous}
-                onChange={(e) => setShowNervous(e.target.checked)}
-                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
-              />
-              <span>Nervous System</span>
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-              <input
-                type="checkbox"
-                checked={showVisceral}
-                onChange={(e) => setShowVisceral(e.target.checked)}
-                style={{ width: '15px', height: '15px', accentColor: '#3b82f6', cursor: 'pointer' }}
-              />
-              <span>Visceral System</span>
-            </label>
+        )}
+
+        {activeTab === 'clinical' ? (
+          <div style={{ flex: 1, overflowY: 'auto' }}>
+            <ClinicalSimulator
+              activeOrgan={activeOrgan}
+              onSelectOrgan={handleSelectOrgan}
+              setMessages={setMessages}
+              messages={messages}
+            />
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Layer Visibility & Opacity Controls */}
+            <div style={{ padding: '12px 20px', borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', background: isMobile ? 'transparent' : '#f8fafc', display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: 0 }}>
+              <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#6e7176ff', letterSpacing: '0.05em' }}>
+                Model Layers & Opacity
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {/* Body Mesh */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={showBody}
+                        onChange={(e) => setShowBody(e.target.checked)}
+                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                      />
+                      <span>Body Skin</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.body * 100)}%</span>
+                  </div>
+                  {showBody && (
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities.body}
+                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, body: parseFloat(e.target.value) }))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                    />
+                  )}
+                </div>
+
+                {/* Skeleton */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={showSkeleton}
+                        onChange={(e) => setShowSkeleton(e.target.checked)}
+                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                      />
+                      <span>Skeleton</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.skeleton * 100)}%</span>
+                  </div>
+                  {showSkeleton && (
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities.skeleton}
+                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, skeleton: parseFloat(e.target.value) }))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                    />
+                  )}
+                </div>
+
+                {/* Cardiovascular */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={showCardio}
+                        onChange={(e) => {
+                          setShowCardio(e.target.checked);
+                          if (!e.target.checked) setShowHeart(false);
+                        }}
+                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                      />
+                      <span>Cardiovascular</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.cardio * 100)}%</span>
+                  </div>
+                  {showCardio && (
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities.cardio}
+                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, cardio: parseFloat(e.target.value) }))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                    />
+                  )}
+                </div>
+
+                {/* Heart */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '14px', opacity: showCardio ? 1.0 : 0.4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: showCardio ? 'pointer' : 'default', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={showHeart}
+                        disabled={!showCardio}
+                        onChange={(e) => setShowHeart(e.target.checked)}
+                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: showCardio ? 'pointer' : 'default' }}
+                      />
+                      <span>Detailed Heart</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.heart * 100)}%</span>
+                  </div>
+                  {showHeart && showCardio && (
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities.heart}
+                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, heart: parseFloat(e.target.value) }))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                    />
+                  )}
+                </div>
+
+                {/* Nervous */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={showNervous}
+                        onChange={(e) => setShowNervous(e.target.checked)}
+                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                      />
+                      <span>Nervous System</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.nervous * 100)}%</span>
+                  </div>
+                  {showNervous && (
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities.nervous}
+                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, nervous: parseFloat(e.target.value) }))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                    />
+                  )}
+                </div>
+
+                {/* Visceral */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={showVisceral}
+                        onChange={(e) => setShowVisceral(e.target.checked)}
+                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                      />
+                      <span>Visceral System</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.visceral * 100)}%</span>
+                  </div>
+                  {showVisceral && (
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities.visceral}
+                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, visceral: parseFloat(e.target.value) }))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Multi-Planar Clipping Planes Section */}
+            <div style={{ padding: '12px 20px', borderBottom: '1px solid #e2e8f0', background: '#ffffff', display: 'flex', flexDirection: 'column', gap: '8px', flexShrink: 0 }}>
+              <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#6e7176ff', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Scissors size={12} /> Multi-Planar Slicing
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {/* X Plane */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: '#475569', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={clipEnabledX}
+                        onChange={(e) => setClipEnabledX(e.target.checked)}
+                        style={{ width: '13px', height: '13px', accentColor: '#ef4444' }}
+                      />
+                      <span>Sagittal (X-Cut)</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#ef4444', fontWeight: '600' }}>{clipX.toFixed(2)}</span>
+                  </div>
+                  {clipEnabledX && (
+                    <input
+                      type="range"
+                      min="-1.0"
+                      max="1.0"
+                      step="0.02"
+                      value={clipX}
+                      onChange={(e) => setClipX(parseFloat(e.target.value))}
+                      style={{ width: '100%', height: '3px', accentColor: '#ef4444' }}
+                    />
+                  )}
+                </div>
+
+                {/* Y Plane */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: '#475569', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={clipEnabledY}
+                        onChange={(e) => setClipEnabledY(e.target.checked)}
+                        style={{ width: '13px', height: '13px', accentColor: '#22c55e' }}
+                      />
+                      <span>Transverse (Y-Cut)</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#22c55e', fontWeight: '600' }}>{clipY.toFixed(2)}</span>
+                  </div>
+                  {clipEnabledY && (
+                    <input
+                      type="range"
+                      min="-1.5"
+                      max="1.5"
+                      step="0.02"
+                      value={clipY}
+                      onChange={(e) => setClipY(parseFloat(e.target.value))}
+                      style={{ width: '100%', height: '3px', accentColor: '#22c55e' }}
+                    />
+                  )}
+                </div>
+
+                {/* Z Plane */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: '#475569', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={clipEnabledZ}
+                        onChange={(e) => setClipEnabledZ(e.target.checked)}
+                        style={{ width: '13px', height: '13px', accentColor: '#3b82f6' }}
+                      />
+                      <span>Coronal (Z-Cut)</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#3b82f6', fontWeight: '600' }}>{clipZ.toFixed(2)}</span>
+                  </div>
+                  {clipEnabledZ && (
+                    <input
+                      type="range"
+                      min="-1.0"
+                      max="1.0"
+                      step="0.02"
+                      value={clipZ}
+                      onChange={(e) => setClipZ(parseFloat(e.target.value))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6' }}
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Model Physiology Controls */}
+            <div style={{ padding: '12px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '8px', flexShrink: 0 }}>
+              <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#6e7176ff', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <User size={12} /> Model Physiology
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {/* Arrhythmia Switch */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Heart rhythm</span>
+                  <select
+                    value={enableArrhythmia}
+                    onChange={(e) => {
+                      setEnableArrhythmia(e.target.value);
+                      if (e.target.value !== 'none') {
+                        setHeartbeatActive(true);
+                      }
+                    }}
+                    style={{ padding: '4px 6px', fontSize: '11px', border: '1px solid #cbd5e1', borderRadius: '4px', background: '#ffffff', outline: 'none', color: '#475569', fontWeight: '600' }}
+                  >
+                    <option value="none">Sinus (Normal)</option>
+                    <option value="tachycardia">Tachycardia (Fast)</option>
+                    <option value="bradycardia">Bradycardia (Slow)</option>
+                    <option value="v-fib">V-Fib (Chaotic)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
 
         {/* Top Half: Systems and Regions Explorer */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', borderBottom: '1px solid #e2e8f0' }}>
@@ -2099,7 +2946,9 @@ ${data.clinical}
             )}
           </div>
         </div>
-      </div>
+      </>
+    )}
+  </div>
 
       {/* SETTINGS DRAWER MODAL */}
       {showSettings && (
@@ -2110,50 +2959,82 @@ ${data.clinical}
               Enter your Gemini API Key to enable general reasoning and anatomical queries. The key is stored locally in your browser.
             </p>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '20px' }}>
+             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
               <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Gemini API Key</label>
               <input
                 type="password"
                 value={settingsKeyInput}
                 onChange={(e) => setSettingsKeyInput(e.target.value)}
                 placeholder="AIzaSy..."
-                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-color 0.2s', outline: 'none' }}
+                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
                 onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
                 onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
               />
             </div>
 
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>OpenAI API Key (Optional)</label>
+              <input
+                type="password"
+                value={settingsOpenaiKeyInput}
+                onChange={(e) => setSettingsOpenaiKeyInput(e.target.value)}
+                placeholder="sk-proj-..."
+                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
+                onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+                onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '16px' }}>
+              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Preferred AI Tutor Model</label>
+              <select
+                value={settingsModelInput}
+                onChange={(e) => setSettingsModelInput(e.target.value)}
+                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', outline: 'none', background: '#ffffff', color: '#475569' }}
+              >
+                <optgroup label="Google Gemini (Key or Puter Profile)">
+                  <option value="google/gemini-2.5-flash">Gemini 2.5 Flash (Default)</option>
+                  <option value="google/gemini-2.5-pro">Gemini 2.5 Pro (Clinical Analysis)</option>
+                  <option value="google/gemini-1.5-flash">Gemini 1.5 Flash</option>
+                </optgroup>
+                <optgroup label="OpenAI GPT (OpenAI Key Required)">
+                  <option value="gpt-4o">GPT-4o (Clinical)</option>
+                  <option value="gpt-4o-mini">GPT-4o mini (Fast)</option>
+                </optgroup>
+              </select>
+            </div>
+
             {/* Puter Account Integration */}
-            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '16px', paddingTop: '16px', marginBottom: '20px' }}>
-              <h4 style={{ margin: '0 0 10px 0', fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>Puter Account Profile</h4>
+            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '12px', paddingTop: '12px', marginBottom: '16px' }}>
+              <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>Puter Account Profile</h4>
               {loadingPuterAuth ? (
                 <p style={{ fontSize: '12px', color: '#64748b' }}>Checking authentication...</p>
               ) : puterSignedIn ? (
-                <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#3b82f6', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '700', fontSize: '14px' }}>
+                <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: '#3b82f6', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '700', fontSize: '12px' }}>
                       {puterUser?.username?.charAt(0).toUpperCase() || 'U'}
                     </div>
                     <div>
-                      <p style={{ margin: 0, fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>@{puterUser?.username || 'User'}</p>
-                      <p style={{ margin: 0, fontSize: '11px', color: '#64748b' }}>Connected via Puter.js</p>
+                      <p style={{ margin: 0, fontSize: '12px', fontWeight: '600', color: '#1e293b' }}>@{puterUser?.username || 'User'}</p>
+                      <p style={{ margin: 0, fontSize: '10px', color: '#64748b' }}>Connected via Puter.js</p>
                     </div>
                   </div>
                   <button
                     onClick={handlePuterSignOut}
-                    style={{ marginTop: '12px', padding: '6px 12px', fontSize: '11px', fontWeight: '600', color: '#dc2626', background: '#fef2f2', border: '1px solid #fee2e2', borderRadius: '6px', cursor: 'pointer', width: '100%' }}
+                    style={{ marginTop: '8px', padding: '5px 10px', fontSize: '11px', fontWeight: '600', color: '#dc2626', background: '#fef2f2', border: '1px solid #fee2e2', borderRadius: '6px', cursor: 'pointer', width: '100%' }}
                   >
                     Disconnect Profile
                   </button>
                 </div>
               ) : (
                 <div>
-                  <p style={{ margin: '0 0 10px 0', fontSize: '12px', color: '#64748b', lineHeight: '1.4' }}>
+                  <p style={{ margin: '0 0 8px 0', fontSize: '11px', color: '#64748b', lineHeight: '1.4' }}>
                     Authenticate with your Puter profile to get keyless, serverless AI tutoring instantly.
                   </p>
                   <button
                     onClick={handlePuterSignIn}
-                    style={{ padding: '8px 14px', border: 'none', background: '#3b82f6', color: '#ffffff', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
+                    style={{ padding: '8px 12px', border: 'none', background: '#3b82f6', color: '#ffffff', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                   >
                     <span>🔑</span> Connect Puter Profile
                   </button>
@@ -2161,7 +3042,46 @@ ${data.clinical}
               )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+            {/* Heartbeat volume controls */}
+            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '12px', paddingTop: '12px', marginBottom: '16px' }}>
+              <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>Audio Synthesizer Controls</h4>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '12px', color: '#475569', fontWeight: '600' }}>Heartbeat Vol ({Math.round(volume * 100)}%)</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={volume}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    setVolume(v);
+                    setAudioVolume(v);
+                  }}
+                  style={{ width: '150px', height: '4px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                />
+              </div>
+            </div>
+
+            {/* Redundant Export/Capture triggers */}
+            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '12px', paddingTop: '12px', marginBottom: '16px', display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={handleCaptureSnapshot}
+                style={{ flex: 1, padding: '8px 12px', fontSize: '11px', fontWeight: '700', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc', color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+              >
+                <Download size={12} /> Capture PNG
+              </button>
+              <button
+                type="button"
+                onClick={handleExportStudyGuide}
+                style={{ flex: 1, padding: '8px 12px', fontSize: '11px', fontWeight: '700', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc', color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+              >
+                <Download size={12} /> Export Study PDF
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
               <button
                 onClick={() => setShowSettings(false)}
                 style={{ padding: '8px 14px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#475569', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}
@@ -2170,7 +3090,7 @@ ${data.clinical}
               </button>
               <button
                 onClick={() => {
-                  handleSaveApiKey(settingsKeyInput);
+                  handleSaveApiKey(settingsKeyInput, settingsOpenaiKeyInput, settingsModelInput);
                 }}
                 style={{ padding: '8px 14px', border: 'none', background: '#3b82f6', color: '#ffffff', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
               >

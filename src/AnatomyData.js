@@ -51,8 +51,8 @@ export const anatomyData = {
     "name": "Right Hypogastric Region",
     "side": "Right",
     "description": "The lower central region of the abdomen, below the umbilical region and above the pubic bone.",
-    "function": "Houses parts of the small intestine, urinary bladder, and uterus/prostate.",
-    "clinical": "Site of pain related to urinary tract infections (cystitis) or menstrual cramping."
+    "function": "Houses parts of the small intestine, urinary bladder, and prostate.",
+    "clinical": "Site of pain related to urinary tract infections (cystitis) or prostate inflammation."
   },
   "Abdomen.Inguinal region.l.001": {
     "id": "Abdomen.Inguinal region.l.001",
@@ -60,7 +60,7 @@ export const anatomyData = {
     "name": "Left Inguinal Region (Groin)",
     "side": "Left",
     "description": "The lower lateral region of the abdomen, near the junction of the trunk and thigh.",
-    "function": "Contains the inguinal canals, spermatic cords in males, or round ligament in females.",
+    "function": "Contains the inguinal canals and spermatic cords.",
     "clinical": "A common area for inguinal hernias and lymph node enlargement."
   },
   "Abdomen.Inguinal region.r.001": {
@@ -69,7 +69,7 @@ export const anatomyData = {
     "name": "Right Inguinal Region (Groin)",
     "side": "Right",
     "description": "The lower lateral region of the abdomen, near the junction of the trunk and thigh.",
-    "function": "Contains the inguinal canals, spermatic cords in males, or round ligament in females.",
+    "function": "Contains the inguinal canals and spermatic cords.",
     "clinical": "A common area for inguinal hernias and lymph node enlargement."
   },
   "Abdomen.Lateral region of abdomen.l.001": {
@@ -708,7 +708,7 @@ export const anatomyData = {
     "name": "Left Mammary Region",
     "side": "Left",
     "description": "The anterior chest region containing the mammary glands.",
-    "function": "Lactation in females; contains fat, connective tissue, and ducts.",
+    "function": "Contains fat, connective tissue, and mammary gland structures.",
     "clinical": "Important for breast cancer screening, self-exams, and clinical palpation."
   },
   "Chest.Inframammary region.r.001": {
@@ -717,7 +717,7 @@ export const anatomyData = {
     "name": "Right Mammary Region",
     "side": "Right",
     "description": "The anterior chest region containing the mammary glands.",
-    "function": "Lactation in females; contains fat, connective tissue, and ducts.",
+    "function": "Contains fat, connective tissue, and mammary gland structures.",
     "clinical": "Important for breast cancer screening, self-exams, and clinical palpation."
   },
   "Chest.Lateral region of thorax.l.001": {
@@ -744,7 +744,7 @@ export const anatomyData = {
     "name": "Left Mammary Region",
     "side": "Left",
     "description": "The anterior chest region containing the mammary glands.",
-    "function": "Lactation in females; contains fat, connective tissue, and ducts.",
+    "function": "Contains fat, connective tissue, and mammary gland structures.",
     "clinical": "Important for breast cancer screening, self-exams, and clinical palpation."
   },
   "Chest.Mammary region.r.001": {
@@ -753,7 +753,7 @@ export const anatomyData = {
     "name": "Right Mammary Region",
     "side": "Right",
     "description": "The anterior chest region containing the mammary glands.",
-    "function": "Lactation in females; contains fat, connective tissue, and ducts.",
+    "function": "Contains fat, connective tissue, and mammary gland structures.",
     "clinical": "Important for breast cancer screening, self-exams, and clinical palpation."
   },
   "Chest.Muscular triangle.l.001": {

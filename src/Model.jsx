@@ -1,8 +1,75 @@
 import { useRef, useEffect, useState } from 'react';
 import { useGLTF } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { STANDARD_HUMAN_HEIGHT, normalizeAnatomicalHierarchy, verifyMeshScaleInvariants } from './AnatomicalStandards';
+
+// Custom Fresnel / Rim-lit Glowing Silhouette Skin Shader
+const FresnelShader = {
+  vertexShader: `
+    varying vec3 vNormal;
+    varying vec3 vViewPosition;
+    varying vec4 vWorldPosition;
+    void main() {
+      vec3 transformed = vec3(position);
+      vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+      vNormal = normalize(normalMatrix * normal);
+      vViewPosition = -mvPosition.xyz;
+      vWorldPosition = modelMatrix * vec4(transformed, 1.0);
+      gl_Position = projectionMatrix * mvPosition;
+    }
+  `,
+  fragmentShader: `
+    uniform vec3 uColor;
+    uniform float uOpacity;
+    uniform float uFresnelBias;
+    uniform float uFresnelScale;
+    uniform float uFresnelPower;
+    varying vec3 vNormal;
+    varying vec3 vViewPosition;
+    varying vec4 vWorldPosition;
+    
+    uniform float uClipX;
+    uniform float uClipY;
+    uniform float uClipZ;
+    uniform float uClipEnabledX;
+    uniform float uClipEnabledY;
+    uniform float uClipEnabledZ;
+    uniform vec3 uClipGlowColor;
+
+    void main() {
+      vec3 normal = normalize(vNormal);
+      vec3 viewDir = normalize(vViewPosition);
+      
+      // Fresnel outline calculation
+      float intensity = uFresnelBias + uFresnelScale * pow(1.0 - max(0.0, dot(normal, viewDir)), uFresnelPower);
+      intensity = clamp(intensity, 0.0, 1.0);
+      
+      vec4 finalColor = vec4(uColor, intensity * uOpacity);
+
+      // Apply clipping highlight boundary glow
+      float minGlow = 0.0;
+      if (uClipEnabledX > 0.5) {
+        float dist = abs(vWorldPosition.x - uClipX);
+        if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
+      }
+      if (uClipEnabledY > 0.5) {
+        float dist = abs(vWorldPosition.y - uClipY);
+        if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
+      }
+      if (uClipEnabledZ > 0.5) {
+        float dist = abs(vWorldPosition.z - uClipZ);
+        if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
+      }
+
+      if (minGlow > 0.01) {
+        finalColor.rgb = mix(finalColor.rgb, uClipGlowColor, minGlow * 0.85);
+      }
+
+      gl_FragColor = finalColor;
+    }
+  `
+};
 
 // Procedural Photorealistic Warm Golden-Amber Chestnut Iris Texture Generator (Matching Reference Image)
 let cachedIrisTexture = null;
@@ -28,21 +95,17 @@ function getIrisTexture() {
   grad.addColorStop(1.0, '#0f0704');  // Dark charcoal espresso outer border
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 1024);
-
-  // 2. Radial Dual-Tone Stroma Crypts & Fibers (640 high-density organic spokes)
+  // 2. High-Density Radial Fibrous Crypts & Stroma Threads
   ctx.save();
   ctx.translate(cx, cy);
-  const fiberCount = 640;
-  for (let i = 0; i < fiberCount; i++) {
-    ctx.rotate((1 / fiberCount) * Math.PI * 2);
-
-    const rStart = outerR * (0.22 + Math.random() * 0.04);
-    const rEnd = outerR * (0.88 + Math.random() * 0.06);
-
+  const numFibres = 780;
+  for (let i = 0; i < numFibres; i++) {
+    const angle = (i / numFibres) * Math.PI * 2 + (Math.random() - 0.5) * 0.008;
+    ctx.rotate(angle);
     ctx.beginPath();
-    ctx.moveTo(rStart, 0);
-
-    const midR = (rStart + rEnd) * 0.5;
+    ctx.moveTo(outerR * 0.22, 0);
+    const rEnd = outerR * (0.86 + Math.random() * 0.14);
+    const midR = outerR * (0.42 + Math.random() * 0.28);
     const midOffsetY = (Math.random() - 0.5) * 18;
 
     ctx.quadraticCurveTo(midR, midOffsetY, rEnd, 0);
@@ -162,7 +225,155 @@ function getScleraTexture() {
 
 
 
-export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, highlightedOrgans = [], showBody = true, showSkeleton = true, showCardio = true, showHeart = true, showNervous = true, showVisceral = true, heartbeatActive = false, heartbeatBpm = 72 }) {
+export function Model({
+  activeOrgan,
+  hoveredOrgan,
+  onSelectOrgan,
+  onHoverOrgan,
+  highlightedOrgans = [],
+  showBody = true,
+  showSkeleton = true,
+  showCardio = true,
+  showHeart = true,
+  showNervous = true,
+  showVisceral = true,
+  heartbeatActive = false,
+  heartbeatBpm = 72,
+  layerOpacities = { body: 0.15, skeleton: 1.0, cardio: 1.0, heart: 1.0, nervous: 1.0, visceral: 1.0 },
+  clipX = 0,
+  clipY = 0,
+  clipZ = 0,
+  clipEnabledX = false,
+  clipEnabledY = false,
+  clipEnabledZ = false,
+  enableArrhythmia = 'none',
+  onPlayHeartSound = null
+}) {
+  const { gl } = useThree();
+  useEffect(() => {
+    gl.localClippingEnabled = true;
+  }, [gl]);
+
+  // Setup shared shader uniforms for global sync
+  const globalUniformsRef = useRef({
+    uTime: { value: 0 },
+    uGenderMorph: { value: 0 },
+    uClipX: { value: 0 },
+    uClipY: { value: 0 },
+    uClipZ: { value: 0 },
+    uClipEnabledX: { value: 0 },
+    uClipEnabledY: { value: 0 },
+    uClipEnabledZ: { value: 0 },
+    uClipGlowColor: { value: new THREE.Color('#06b6d4') }
+  });
+
+  const genderMorphRef = useRef(0);
+  const planeX = useRef(new THREE.Plane(new THREE.Vector3(1, 0, 0), 0));
+  const planeY = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+  const planeZ = useRef(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0));
+
+  // Custom compiled shader wrapper
+  const compileCustomShader = (material, isCardio = false) => {
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = globalUniformsRef.current.uTime;
+      shader.uniforms.uGenderMorph = globalUniformsRef.current.uGenderMorph;
+      shader.uniforms.uClipX = globalUniformsRef.current.uClipX;
+      shader.uniforms.uClipY = globalUniformsRef.current.uClipY;
+      shader.uniforms.uClipZ = globalUniformsRef.current.uClipZ;
+      shader.uniforms.uClipEnabledX = globalUniformsRef.current.uClipEnabledX;
+      shader.uniforms.uClipEnabledY = globalUniformsRef.current.uClipEnabledY;
+      shader.uniforms.uClipEnabledZ = globalUniformsRef.current.uClipEnabledZ;
+      shader.uniforms.uClipGlowColor = globalUniformsRef.current.uClipGlowColor;
+
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <common>',
+        `#include <common>
+         varying vec4 vWorldPosition;`
+      );
+
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         vWorldPosition = modelMatrix * vec4(position, 1.0);`
+      );
+
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        `#include <common>
+         varying vec4 vWorldPosition;
+         uniform float uTime;
+         uniform float uClipX;
+         uniform float uClipY;
+         uniform float uClipZ;
+         uniform float uClipEnabledX;
+         uniform float uClipEnabledY;
+         uniform float uClipEnabledZ;
+         uniform vec3 uClipGlowColor;`
+      );
+
+      let outputGlowInject = `
+        // Custom clipping plane edge glow rendering
+        float minGlow = 0.0;
+        if (uClipEnabledX > 0.5) {
+          float dist = abs(vWorldPosition.x - uClipX);
+          if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
+        }
+        if (uClipEnabledY > 0.5) {
+          float dist = abs(vWorldPosition.y - uClipY);
+          if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
+        }
+        if (uClipEnabledZ > 0.5) {
+          float dist = abs(vWorldPosition.z - uClipZ);
+          if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
+        }
+        
+        if (minGlow > 0.01) {
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uClipGlowColor, minGlow * 0.85);
+        }
+      `;
+
+      if (isCardio) {
+        outputGlowInject = `
+          // Scrolling blood flow packet pulses along vascular structures (fallback to world-space curve coordinate)
+          float flowCoord = vWorldPosition.y + vWorldPosition.x * 0.3 + vWorldPosition.z * 0.3;
+          float pulse = sin(flowCoord * 40.0 - uTime * 6.0) * 0.5 + 0.5;
+          // Apply pulse as a glowing overlay
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 1.8 + vec3(0.2), pulse * 0.35);
+          ` + outputGlowInject;
+      }
+
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+         ${outputGlowInject}`
+      );
+    };
+  };
+
+  // Custom skin Fresnel / Rim-lit Glowing Material
+  const fresnelMatRef = useRef(new THREE.ShaderMaterial({
+    vertexShader: FresnelShader.vertexShader,
+    fragmentShader: FresnelShader.fragmentShader,
+    uniforms: {
+      uColor: { value: new THREE.Color('#06b6d4') },
+      uOpacity: { value: 0.15 },
+      uFresnelBias: { value: 0.05 },
+      uFresnelScale: { value: 0.95 },
+      uFresnelPower: { value: 3.0 },
+      uGenderMorph: { value: 0.0 },
+      uClipX: { value: 0 },
+      uClipY: { value: 0 },
+      uClipZ: { value: 0 },
+      uClipEnabledX: { value: 0 },
+      uClipEnabledY: { value: 0 },
+      uClipEnabledZ: { value: 0 },
+      uClipGlowColor: { value: new THREE.Color('#06b6d4') }
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  }));
+
   // Load the glTF models from the public directory
   const { scene } = useGLTF('./human_model.glb');
   const skeleton = useGLTF('./SkeletonJoints.glb');
@@ -227,6 +438,28 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
 
   // Slow continuous rotation in Y direction and elastic heartbeat animation
   useFrame((state, delta) => {
+    // Update global uniforms
+    globalUniformsRef.current.uTime.value = state.clock.getElapsedTime();
+    
+    
+    // Update clipping constants
+    globalUniformsRef.current.uClipX.value = clipX;
+    globalUniformsRef.current.uClipY.value = clipY;
+    globalUniformsRef.current.uClipZ.value = clipZ;
+    globalUniformsRef.current.uClipEnabledX.value = clipEnabledX ? 1.0 : 0.0;
+    globalUniformsRef.current.uClipEnabledY.value = clipEnabledY ? 1.0 : 0.0;
+    globalUniformsRef.current.uClipEnabledZ.value = clipEnabledZ ? 1.0 : 0.0;
+
+    if (fresnelMatRef.current) {
+      fresnelMatRef.current.uniforms.uOpacity.value = layerOpacities.body;
+      fresnelMatRef.current.uniforms.uClipX.value = clipX;
+      fresnelMatRef.current.uniforms.uClipY.value = clipY;
+      fresnelMatRef.current.uniforms.uClipZ.value = clipZ;
+      fresnelMatRef.current.uniforms.uClipEnabledX.value = clipEnabledX ? 1.0 : 0.0;
+      fresnelMatRef.current.uniforms.uClipEnabledY.value = clipEnabledY ? 1.0 : 0.0;
+      fresnelMatRef.current.uniforms.uClipEnabledZ.value = clipEnabledZ ? 1.0 : 0.0;
+    }
+
     // 1. Model turntable rotation (paused when an organ is actively selected)
     if (modelRef.current && !activeOrgan) {
       modelRef.current.rotation.x = 0;
@@ -237,24 +470,53 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
     // 2. Phased elastic heartbeat animation (sequential chamber contraction + recoil jiggle)
     // ONLY applied to Heart.glb, leaving Cardiovascular system completely static
     if (heartbeatActive) {
-      const bps = heartbeatBpm / 60; // Beats per second
+      let currentBpm = heartbeatBpm;
+      if (enableArrhythmia === 'tachycardia') currentBpm = 118;
+      else if (enableArrhythmia === 'bradycardia') currentBpm = 44;
+      else if (enableArrhythmia === 'v-fib') currentBpm = 260;
+
+      const bps = currentBpm / 60; // Beats per second
+      const prevP = heartbeatPhaseRef.current % 1.0;
       heartbeatPhaseRef.current += delta * bps;
       const p = heartbeatPhaseRef.current % 1.0; // Normalized cardiac cycle phase [0.0, 1.0)
+
+      // Audio cues synchronization with muscle contraction/valves closure phases
+      if (onPlayHeartSound) {
+        if (enableArrhythmia === 'v-fib') {
+          if (Math.random() < 0.08) {
+            onPlayHeartSound('click'); // chaotic quivering clicks
+          }
+        } else {
+          // Play S1 (lub) at start of beat, S2 (dub) at mid-beat valve snap-shut
+          if (p < prevP) {
+            onPlayHeartSound('S1');
+          } else if (prevP < 0.48 && p >= 0.48) {
+            onPlayHeartSound('S2');
+          }
+        }
+      }
 
       let atriaScale = 1.0;
       let ventricleScale = 1.0;
 
-      // Phase A: Atrial Systole (Phase 0.0 to 0.15) - Atria contract to pump blood into ventricles
-      if (p < 0.15) {
-        const pAtria = p / 0.15;
-        atriaScale = 1.0 - 0.08 * Math.sin(pAtria * Math.PI);
-        ventricleScale = 1.0 + 0.02 * Math.sin(pAtria * Math.PI); // Passive ventricular filling expansion
-      }
-      // Phase B: Ventricular Systole (Phase 0.15 to 0.50) - Ventricles contract strongly to eject blood
-      else if (p >= 0.15 && p < 0.50) {
-        const pVent = (p - 0.15) / 0.35;
-        ventricleScale = 1.0 - 0.14 * Math.sin(pVent * Math.PI);
-        atriaScale = 1.0 + 0.03 * Math.sin(pVent * Math.PI); // Atria relax and refill passively
+      if (enableArrhythmia === 'v-fib') {
+        const t = state.clock.getElapsedTime();
+        const quiver = Math.sin(t * 70.0) * 0.04 + Math.cos(t * 110.0) * 0.02;
+        atriaScale = 1.0 + quiver;
+        ventricleScale = 1.0 + quiver * 0.7;
+      } else {
+        // Phase A: Atrial Systole (Phase 0.0 to 0.15) - Atria contract to pump blood into ventricles
+        if (p < 0.15) {
+          const pAtria = p / 0.15;
+          atriaScale = 1.0 - 0.08 * Math.sin(pAtria * Math.PI);
+          ventricleScale = 1.0 + 0.02 * Math.sin(pAtria * Math.PI); // Passive ventricular filling expansion
+        }
+        // Phase B: Ventricular Systole (Phase 0.15 to 0.50) - Ventricles contract strongly to eject blood
+        else if (p >= 0.15 && p < 0.50) {
+          const pVent = (p - 0.15) / 0.35;
+          ventricleScale = 1.0 - 0.14 * Math.sin(pVent * Math.PI);
+          atriaScale = 1.0 + 0.03 * Math.sin(pVent * Math.PI); // Atria relax and refill passively
+        }
       }
 
       // Phase C: Decaying Elastic Recoil Jiggle (Physics-based vibrations on valve closure / muscle contraction)
@@ -1044,6 +1306,21 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
       return base1 === base2;
     };
 
+    // Calculate active clipping planes
+    const planes = [];
+    if (clipEnabledX) {
+      planeX.current.constant = clipX;
+      planes.push(planeX.current);
+    }
+    if (clipEnabledY) {
+      planeY.current.constant = clipY;
+      planes.push(planeY.current);
+    }
+    if (clipEnabledZ) {
+      planeZ.current.constant = clipZ;
+      planes.push(planeZ.current);
+    }
+
     // 1. Update Body scene materials
     scene.traverse((child) => {
       // Hide hair meshes/groups permanently
@@ -1065,75 +1342,94 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
         const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
         const orig = originalMaterialsRef.current.get(`body_${child.name}`);
 
+        // Disable raycasting/pointer clicks on body skin mesh if body opacity is very low
+        if (layerOpacities.body < 0.15) {
+          child.raycast = () => null;
+        } else {
+          child.raycast = THREE.Mesh.prototype.raycast;
+        }
+
+        const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+        const childPlanes = applyPlanes ? planes : null;
+
         if (isSelected) {
-          // Selected state: Medium-dark corporate blue (solid color)
-          child.material.color.set('#3b82f6');
-          child.material.map = null;
-          child.material.normalMap = null;
-          child.material.bumpMap = null;
-          child.material.roughnessMap = null;
-          child.material.metalnessMap = null;
+          // Selected state: show original color when transparency is applied, else solid blue
+          child.material = orig ? orig.clone() : new THREE.MeshStandardMaterial();
+          const isTrans = layerOpacities.body < 0.99;
+          if (isTrans && orig) {
+            child.material.color.copy(orig.color);
+          } else {
+            child.material.color.set('#3b82f6');
+          }
           child.material.opacity = 1.0;
           child.material.transparent = false;
+          child.material.clippingPlanes = childPlanes;
           if ('roughness' in child.material) child.material.roughness = 0.4;
           if ('metalness' in child.material) child.material.metalness = 0.2;
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, false);
+          }
           child.material.needsUpdate = true;
         } else if (isHovered) {
           // Hovered state: Soft light blue (solid color)
+          child.material = orig ? orig.clone() : new THREE.MeshStandardMaterial();
           child.material.color.set('#cbd5e1');
-          child.material.map = null;
-          child.material.normalMap = null;
-          child.material.bumpMap = null;
-          child.material.roughnessMap = null;
-          child.material.metalnessMap = null;
           child.material.opacity = 0.95;
           child.material.transparent = true;
+          child.material.clippingPlanes = childPlanes;
           if ('roughness' in child.material) child.material.roughness = 0.6;
           if ('metalness' in child.material) child.material.metalness = 0.1;
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, false);
+          }
           child.material.needsUpdate = true;
         } else {
-          // Normal state: Revert to actual body color and restore original GLB textures
+          // Reverted body skin to its original material/color
           if (orig) {
-            child.material.color.copy(orig.color);
-            child.material.map = orig.map;
-            child.material.normalMap = orig.normalMap;
-            child.material.bumpMap = orig.bumpMap;
-            child.material.roughnessMap = orig.roughnessMap;
-            child.material.metalnessMap = orig.metalnessMap;
-            child.material.opacity = orig.opacity;
-            child.material.transparent = orig.transparent;
-            if ('roughness' in child.material) child.material.roughness = orig.roughness;
-            if ('metalness' in child.material) child.material.metalness = orig.metalness;
-            child.material.needsUpdate = true;
+            child.material = orig;
+            child.material.opacity = layerOpacities.body;
+            child.material.transparent = layerOpacities.body < 0.99;
           } else {
-            child.material.color.set('#f8fafc');
-            child.material.opacity = 0.85;
-            child.material.transparent = true;
-            if ('roughness' in child.material) child.material.roughness = 0.7;
-            if ('metalness' in child.material) child.material.metalness = 0.1;
-            child.material.needsUpdate = true;
+            child.material = fresnelMatRef.current;
           }
+          child.material.clippingPlanes = childPlanes;
         }
       }
     });
 
-    // 2. Update Skeleton scene materials
+      // 2. Update Skeleton scene materials
     if (skeleton && skeleton.scene) {
       skeleton.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
           const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const isLigament = child.name.toLowerCase().includes('ligament') || child.name.toLowerCase().includes('capsule') || child.name.toLowerCase().includes('tendon');
+
+          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+          const childPlanes = applyPlanes ? planes : null;
+          child.material.clippingPlanes = childPlanes;
+
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, false);
+          }
 
           if (isSelected) {
-            // Selected state for bones: Medium-dark corporate blue (solid color)
-            child.material.color.set('#3b82f6');
+            // Selected state: show original styled bone/ligament color when transparency is applied, else solid blue
+            const isTrans = layerOpacities.skeleton < 0.99;
+            if (isTrans) {
+              child.material.color.set(isLigament ? '#f8fafc' : '#eae6df');
+            } else {
+              child.material.color.set('#3b82f6');
+            }
             child.material.opacity = 1.0;
             child.material.transparent = false;
             child.material.roughness = 0.4;
             child.material.metalness = 0.2;
             child.material.needsUpdate = true;
           } else if (isHovered) {
-            // Hovered state for bones: Soft light blue (solid color)
             child.material.color.set('#cbd5e1');
             child.material.opacity = 0.95;
             child.material.transparent = true;
@@ -1141,12 +1437,18 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
             child.material.metalness = 0.1;
             child.material.needsUpdate = true;
           } else {
-            // Normal bone state: Clean matte bone-white
-            child.material.color.set('#eae6df');
-            child.material.opacity = 1.0;
-            child.material.transparent = false;
-            child.material.roughness = 0.8;
-            child.material.metalness = 0.05;
+            // Style ligaments and joints pearlescent white, otherwise ivory bone-white
+            if (isLigament) {
+              child.material.color.set('#f8fafc');
+              child.material.roughness = 0.25;
+              child.material.metalness = 0.15;
+            } else {
+              child.material.color.set('#eae6df');
+              child.material.roughness = 0.8;
+              child.material.metalness = 0.05;
+            }
+            child.material.opacity = layerOpacities.skeleton;
+            child.material.transparent = layerOpacities.skeleton < 0.99;
             child.material.needsUpdate = true;
           }
         }
@@ -1161,44 +1463,38 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`cardio_${child.name}`);
 
+          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+          const childPlanes = applyPlanes ? planes : null;
+          child.material.clippingPlanes = childPlanes;
+
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, true); // True triggers flowlines pulsing animation
+          }
+
           if (isSelected) {
-            child.material.color.set('#3b82f6');
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
+            // Selected state: show original vascular color when transparency is applied, else solid blue
+            const isTrans = layerOpacities.cardio < 0.99;
+            if (isTrans && orig) {
+              child.material.color.copy(orig.color);
+            } else {
+              child.material.color.set('#3b82f6');
+            }
             child.material.opacity = 1.0;
             child.material.transparent = false;
-            if ('roughness' in child.material) child.material.roughness = 0.4;
-            if ('metalness' in child.material) child.material.metalness = 0.2;
             child.material.needsUpdate = true;
           } else if (isHovered) {
             child.material.color.set('#cbd5e1');
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
             child.material.opacity = 0.95;
             child.material.transparent = true;
-            if ('roughness' in child.material) child.material.roughness = 0.6;
-            if ('metalness' in child.material) child.material.metalness = 0.1;
             child.material.needsUpdate = true;
           } else {
             if (orig) {
               child.material.color.copy(orig.color);
-              child.material.map = orig.map;
-              child.material.normalMap = orig.normalMap;
-              child.material.bumpMap = orig.bumpMap;
-              child.material.roughnessMap = orig.roughnessMap;
-              child.material.metalnessMap = orig.metalnessMap;
-              child.material.opacity = orig.opacity;
-              child.material.transparent = orig.transparent;
-              if ('roughness' in child.material) child.material.roughness = orig.roughness;
-              if ('metalness' in child.material) child.material.metalness = orig.metalness;
-              child.material.needsUpdate = true;
             }
+            child.material.opacity = layerOpacities.cardio;
+            child.material.transparent = layerOpacities.cardio < 0.99;
+            child.material.needsUpdate = true;
           }
         }
       });
@@ -1212,48 +1508,43 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`heart_${child.uuid}`);
 
+          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+          const childPlanes = applyPlanes ? planes : null;
+          child.material.clippingPlanes = childPlanes;
+
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, false);
+          }
+
           if (isSelected) {
-            child.material.color.set('#3b82f6');
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
+            // Selected state: show original color when transparency is applied, else solid blue
+            const isTrans = layerOpacities.heart < 0.99;
+            if (isTrans && orig) {
+              child.material.color.copy(orig.color);
+            } else {
+              child.material.color.set('#3b82f6');
+            }
             child.material.opacity = 1.0;
             child.material.transparent = false;
-            if ('roughness' in child.material) child.material.roughness = 0.4;
-            if ('metalness' in child.material) child.material.metalness = 0.2;
             child.material.needsUpdate = true;
           } else if (isHovered) {
             child.material.color.set('#cbd5e1');
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
             child.material.opacity = 0.95;
             child.material.transparent = true;
-            if ('roughness' in child.material) child.material.roughness = 0.6;
-            if ('metalness' in child.material) child.material.metalness = 0.1;
             child.material.needsUpdate = true;
           } else {
             if (orig) {
               child.material.color.copy(orig.color);
-              child.material.map = orig.map;
-              child.material.normalMap = orig.normalMap;
-              child.material.bumpMap = orig.bumpMap;
-              child.material.roughnessMap = orig.roughnessMap;
-              child.material.metalnessMap = orig.metalnessMap;
-              child.material.opacity = orig.opacity;
-              child.material.transparent = orig.transparent;
-              if ('roughness' in child.material) child.material.roughness = orig.roughness;
-              if ('metalness' in child.material) child.material.metalness = orig.metalness;
-              child.material.needsUpdate = true;
             }
+            child.material.opacity = layerOpacities.heart;
+            child.material.transparent = layerOpacities.heart < 0.99;
+            child.material.needsUpdate = true;
           }
         }
       });
     }
+
     // 5. Update Nervous scene materials
     if (nervous && nervous.scene) {
       nervous.scene.traverse((child) => {
@@ -1262,49 +1553,38 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`nervous_${child.name}`);
 
+          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+          const childPlanes = applyPlanes ? planes : null;
+          child.material.clippingPlanes = childPlanes;
+
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, false);
+          }
+
           if (isSelected) {
-            child.material.color.set('#2563eb');
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
+            // Selected state: show original color when transparency is applied, else solid blue
+            const isTrans = layerOpacities.nervous < 0.99;
+            if (isTrans && orig) {
+              child.material.color.copy(orig.color);
+            } else {
+              child.material.color.set('#2563eb');
+            }
             child.material.opacity = 1.0;
             child.material.transparent = false;
-            if ('roughness' in child.material) child.material.roughness = 0.4;
-            if ('metalness' in child.material) child.material.metalness = 0.2;
             child.material.needsUpdate = true;
           } else if (isHovered) {
-            child.material.color.set('#60a5fa'); // Luminous vivid blue hover glow
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
+            child.material.color.set('#60a5fa');
             child.material.opacity = 0.95;
             child.material.transparent = true;
-            if ('roughness' in child.material) child.material.roughness = 0.5;
-            if ('metalness' in child.material) child.material.metalness = 0.1;
             child.material.needsUpdate = true;
           } else {
             if (orig) {
               child.material.color.copy(orig.color);
-              child.material.map = orig.map;
-              child.material.normalMap = orig.normalMap;
-              child.material.bumpMap = orig.bumpMap;
-              child.material.roughnessMap = orig.roughnessMap;
-              child.material.metalnessMap = orig.metalnessMap;
-              child.material.opacity = orig.opacity;
-              child.material.transparent = orig.transparent;
-              if ('roughness' in child.material) child.material.roughness = orig.roughness;
-              if ('metalness' in child.material) child.material.metalness = orig.metalness;
-              if ('clearcoat' in child.material && orig.clearcoat !== undefined) child.material.clearcoat = orig.clearcoat;
-              if ('clearcoatRoughness' in child.material && orig.clearcoatRoughness !== undefined) child.material.clearcoatRoughness = orig.clearcoatRoughness;
-              if ('ior' in child.material && orig.ior !== undefined) child.material.ior = orig.ior;
-              if ('depthWrite' in child.material && orig.depthWrite !== undefined) child.material.depthWrite = orig.depthWrite;
-              if ('side' in child.material && orig.side !== undefined) child.material.side = orig.side;
-              child.material.needsUpdate = true;
             }
+            child.material.opacity = layerOpacities.nervous;
+            child.material.transparent = layerOpacities.nervous < 0.99;
+            child.material.needsUpdate = true;
           }
         }
       });
@@ -1318,56 +1598,58 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
           const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`visceral_${child.name}`);
 
+          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+          const childPlanes = applyPlanes ? planes : null;
+          child.material.clippingPlanes = childPlanes;
+
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, false);
+          }
+
           if (isSelected) {
-            child.material.color.set('#2563eb');
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
+            // Selected state: show original color when transparency is applied, else solid blue
+            const isTrans = layerOpacities.visceral < 0.99;
+            if (isTrans && orig) {
+              child.material.color.copy(orig.color);
+            } else {
+              child.material.color.set('#2563eb');
+            }
             child.material.opacity = 1.0;
             child.material.transparent = false;
-            if ('roughness' in child.material) child.material.roughness = 0.4;
-            if ('metalness' in child.material) child.material.metalness = 0.2;
             child.material.needsUpdate = true;
           } else if (isHovered) {
-            child.material.color.set('#60a5fa'); // Luminous vivid blue hover glow
-            child.material.map = null;
-            child.material.normalMap = null;
-            child.material.bumpMap = null;
-            child.material.roughnessMap = null;
-            child.material.metalnessMap = null;
+            child.material.color.set('#60a5fa');
             child.material.opacity = 0.95;
             child.material.transparent = true;
-            if ('roughness' in child.material) child.material.roughness = 0.5;
-            if ('metalness' in child.material) child.material.metalness = 0.1;
             child.material.needsUpdate = true;
           } else {
             if (orig) {
               child.material.color.copy(orig.color);
-              child.material.map = orig.map;
-              child.material.normalMap = orig.normalMap;
-              child.material.bumpMap = orig.bumpMap;
-              child.material.roughnessMap = orig.roughnessMap;
-              child.material.metalnessMap = orig.metalnessMap;
-              child.material.opacity = orig.opacity;
-              child.material.transparent = orig.transparent;
-              if ('roughness' in child.material) child.material.roughness = orig.roughness;
-              if ('metalness' in child.material) child.material.metalness = orig.metalness;
-              if ('depthWrite' in child.material && orig.depthWrite !== undefined) child.material.depthWrite = orig.depthWrite;
-              if ('side' in child.material && orig.side !== undefined) child.material.side = orig.side;
-              child.material.needsUpdate = true;
             }
+            child.material.opacity = layerOpacities.visceral;
+            child.material.transparent = layerOpacities.visceral < 0.99;
+            child.material.needsUpdate = true;
           }
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, heart, nervous, visceral, highlightedOrgans]);
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, heart, nervous, visceral, highlightedOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
   // Handle pointer interactions
   const handlePointerMove = (e) => {
     e.stopPropagation();
     if (e.face && e.object && e.object.isMesh) {
+      const mat = e.object.material;
+      // Disable hover on meshes that have gone under transparency
+      if (mat && mat.transparent && mat.opacity < 0.95) {
+        if (hoveredMeshName) {
+          setHoveredMeshName(null);
+          if (onHoverOrgan) onHoverOrgan(null);
+        }
+        return;
+      }
+
       const meshName = e.object.name;
       if (meshName !== hoveredMeshName) {
         setHoveredMeshName(meshName);
@@ -1385,6 +1667,12 @@ export function Model({ activeOrgan, hoveredOrgan, onSelectOrgan, onHoverOrgan, 
   const handlePointerClick = (e) => {
     e.stopPropagation();
     if (e.object && e.object.isMesh) {
+      const mat = e.object.material;
+      // Disable clicks on transparent meshes
+      if (mat && mat.transparent && mat.opacity < 0.95) {
+        return;
+      }
+
       const meshName = e.object.name;
       if (onSelectOrgan) {
         onSelectOrgan(meshName);

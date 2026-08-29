@@ -344,11 +344,29 @@ Explain SOMA's interactive capabilities clearly:
 4. **Slash Command Shortcuts:** Advise them to use slash commands like "/Head" or "/Right atrium" in the chat box to quickly focus the camera.
 Always provide 2-3 sample queries to get them started (e.g. "Tell me about the frontal bone", "What does the left atrium do?").
 
-GENERAL CONVERSATION & GENERAL BIOLOGY STANDARDS (EVOLVING AI):
-- Casual & Meta Conversation: You are fully capable of engaging in casual, polite, and general human chat (greetings, how you are doing, who created you, etc.). Respond naturally, warmly, and intelligently, maintaining your identity as SOMA's Spatial AI Tutor without dryly refusing.
-- General Biology, Physiology & Medical Science: You understand all domains of biology (genetics, molecular biology, cell division, immunology, biochemistry, pathology, etc.). When asked about these topics, answer with state-of-the-art scientific depth. Connect these broader physiological/biochemical concepts back to SOMA's structural 3D systems (e.g. how DNA relates to bone growth, or how immunology happens in the spleen/lymph nodes, highlighting them using highlight tags if they exist in SOMA's model).
+Provide formal, clear, and structured explanations. Do not use markdown headers that are too large (use ### instead of #). Keep responses educational, clean, and professional.
 
-Provide formal, clear, and structured explanations. Do not use markdown headers that are too large (use ### instead of #). Keep responses educational, clean, and professional.`;
+[COMMANDS_PROTOCOL]
+If the user asks you to perform a spatial action (slice, zoom, isolate, highlight, scale opacity, toggle gender, play pathway, trigger arrhythmia, or reset camera), you MUST append a JSON commands block at the very end of your response text using this exact format:
+
+[COMMANDS]
+[
+  { "action": "zoomToOrgan", "organId": "Heart.Mitral valve.r.001" },
+  { "action": "isolateSystem", "system": "Cardiovascular" }
+]
+[/COMMANDS]
+
+Supported action structures:
+- { "action": "zoomToOrgan", "organId": "NodeName" }
+- { "action": "highlightOrgans", "organIds": ["NodeName1", "NodeName2"] }
+- { "action": "isolateSystem", "system": "Skeleton" | "Cardiovascular" | "Nervous" | "Visceral" | "Body" }
+- { "action": "setTransparency", "layer": "body" | "skeleton" | "cardio" | "heart" | "nervous" | "visceral", "value": 0.0 - 1.0 }
+- { "action": "sliceAnatomy", "axis": "X" | "Y" | "Z", "height": -1.0 - 1.0, "enabled": true | false }
+- { "action": "playPathway", "pathway": "cardiac_cycle" | "cervical_nerve" | "swallowing_reflex" }
+- { "action": "resetCamera" }
+- { "action": "setArrhythmia", "type": "none" | "tachycardia" | "bradycardia" | "v-fib" }
+
+Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matches the array schema. Do not write anything else inside this block.`;
 
   // Fetch relevant biological and integration records dynamically from the local database
   const lastUserMessage = messageHistory[messageHistory.length - 1]?.text || '';
