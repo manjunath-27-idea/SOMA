@@ -2493,11 +2493,14 @@ export function Model({
             }
             child.material.opacity = 1.0;
             child.material.transparent = false;
+            child.material.depthWrite = true;
+            child.material.side = THREE.DoubleSide;
             child.material.needsUpdate = true;
           } else if (isHovered) {
             child.material.color.set('#60a5fa');
             child.material.opacity = 0.95;
             child.material.transparent = true;
+            child.material.depthWrite = true;
             child.material.needsUpdate = true;
           } else {
             if (bioMat) {
@@ -2510,7 +2513,9 @@ export function Model({
               child.material.metalness = orig.metalness;
             }
             child.material.opacity = layerOpacities.visceral;
-            child.material.transparent = layerOpacities.visceral < 0.99;
+            child.material.transparent = layerOpacities.visceral < 0.95;
+            child.material.depthWrite = true;
+            child.material.side = THREE.DoubleSide;
             child.material.needsUpdate = true;
           }
         }

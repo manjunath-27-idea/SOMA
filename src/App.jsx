@@ -299,6 +299,10 @@ function App() {
   const handleToggleVisceral = (checked) => {
     setShowVisceral(checked);
     if (checked) {
+      setLayerOpacities(prev => ({
+        ...prev,
+        visceral: prev.visceral < 0.5 ? 1.0 : prev.visceral
+      }));
       const allOff = Object.values(visceralSubsystems).every(v => !v);
       if (allOff) {
         setVisceralSubsystems({
@@ -313,6 +317,10 @@ function App() {
   };
 
   const handleToggleVisceralSubsystem = (key) => {
+    setLayerOpacities(prev => ({
+      ...prev,
+      visceral: prev.visceral < 0.5 ? 1.0 : prev.visceral
+    }));
     setVisceralSubsystems(prev => {
       const next = { ...prev, [key]: !prev[key] };
       const anyOn = Object.values(next).some(v => v);
@@ -324,6 +332,12 @@ function App() {
   };
 
   const handleSelectAllVisceral = (enabled) => {
+    if (enabled) {
+      setLayerOpacities(prev => ({
+        ...prev,
+        visceral: prev.visceral < 0.5 ? 1.0 : prev.visceral
+      }));
+    }
     setVisceralSubsystems({
       digestive: enabled,
       respiratory: enabled,
