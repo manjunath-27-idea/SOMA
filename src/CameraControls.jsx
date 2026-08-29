@@ -2,8 +2,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
-import { getOrganNode, computeBranchCentroid } from './AnatomicalOntology';
-import { getNervousMeshSubsystem, getLayerExplosionOffset } from './Model';
+import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getLayerExplosionOffset } from './Model';
 
 const getAnatomicalName = (object) => {
   if (!object) return '';
@@ -105,6 +104,7 @@ export function CameraControls({
   nervousSubsystems = null,
   showSkeleton = false,
   showVisceral = false,
+  visceralSubsystems = null,
   showBody = true,
   showLayerExplosion = false,
   isExploded = false,
@@ -296,6 +296,50 @@ export function CameraControls({
             targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
             targetPos.current.y += maxDim * 0.05;
             console.log("[CameraControls] Nervous subsystem auto-framing. activeSubKeys:", activeSubKeys, "center:", center, "distance:", distance);
+            return true;
+          }
+        }
+      }
+
+      // Dynamic camera auto-framing when Visceral Sub-systems are actively customized
+      if (showVisceral && visceralSubsystems) {
+        const activeVisceralKeys = Object.entries(visceralSubsystems).filter(([k, v]) => v).map(([k]) => k);
+        const allOn = activeVisceralKeys.length === 5;
+        const isVisceralIsolated = !showBody && !showSkeleton && !showCardio && !showNervous;
+
+        if ((!allOn || isVisceralIsolated) && activeVisceralKeys.length > 0) {
+          const visibleMeshes = [];
+          scene.traverse((child) => {
+            if (child.isMesh && child.visible) {
+              const sub = getVisceralMeshSubsystem(child.name);
+              if (visceralSubsystems[sub]) {
+                visibleMeshes.push(child);
+              }
+            }
+          });
+
+          if (visibleMeshes.length > 0) {
+            const combinedBox = new THREE.Box3();
+            visibleMeshes.forEach((mesh, idx) => {
+              const box = new THREE.Box3().setFromObject(mesh);
+              if (idx === 0) combinedBox.copy(box);
+              else combinedBox.union(box);
+            });
+
+            const center = new THREE.Vector3();
+            combinedBox.getCenter(center);
+            const size = new THREE.Vector3();
+            combinedBox.getSize(size);
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const fovRad = camera.fov * (Math.PI / 180);
+            let distance = Math.abs(maxDim / Math.sin(fovRad / 2));
+
+            targetLookAt.current.set(0, center.y, 0);
+            distance = Math.max(distance * 1.25, 0.9);
+
+            targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance);
+            targetPos.current.y += maxDim * 0.05;
+            console.log("[CameraControls] Visceral subsystem auto-framing. activeVisceralKeys:", activeVisceralKeys, "center:", center, "distance:", distance);
             return true;
           }
         }
@@ -516,6 +560,7 @@ export function CameraControls({
     nervousSubsystems,
     showSkeleton,
     showVisceral,
+    visceralSubsystems,
     showBody,
     showLayerExplosion,
     isExploded,

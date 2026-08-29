@@ -816,6 +816,53 @@ export function getNervousMeshSubsystem(meshName) {
   return 'brain';
 }
 
+// Comprehensive sub-system classifier for all 120 meshes of the Visceral System
+export function getVisceralMeshSubsystem(meshName) {
+  const n = (meshName || '').toLowerCase();
+
+  // 1. Respiratory System (Airway, Larynx, Trachea, Bronchi, Lungs & Pleura)
+  if (
+    n.includes('lung') || n.includes('bronch') || n.includes('trachea') || n.includes('larynx') || 
+    n.includes('epiglott') || n.includes('cricoid') || n.includes('thyroid cartilage') || 
+    n.includes('arytenoid') || n.includes('vocal') || n.includes('pleura') || n.includes('carina') ||
+    n.includes('respiratory') || n.includes('alveol') || n.includes('nasal cavity')
+  ) {
+    return 'respiratory';
+  }
+
+  // 2. Urinary / Excretory System (Kidneys, Renal Pelvis, Calyces, Ureters, Bladder & Urethra)
+  if (
+    n.includes('kidney') || n.includes('renal') || n.includes('ureter') || n.includes('bladder') || 
+    n.includes('urethra') || n.includes('calyx') || n.includes('nephron') || n.includes('urinary')
+  ) {
+    return 'urinary';
+  }
+
+  // 3. Endocrine System (Pituitary, Pineal, Thyroid, Parathyroids, Adrenal / Suprarenal Glands)
+  if (
+    n.includes('thyroid gland') || n.includes('parathyroid') || n.includes('thymus') || 
+    n.includes('suprarenal') || n.includes('adrenal') || n.includes('hypophysis') || 
+    n.includes('pineal') || n.includes('islet')
+  ) {
+    return 'endocrine';
+  }
+
+  // 4. Reproductive System (Male & Female Genital Organs & Ducts)
+  if (
+    n.includes('testis') || n.includes('testes') || n.includes('epididym') || n.includes('prostate') || 
+    n.includes('seminal') || n.includes('ductus deferens') || n.includes('vas deferens') || 
+    n.includes('ejaculatory') || n.includes('penis') || n.includes('scrotum') || n.includes('ovary') || 
+    n.includes('ovaries') || n.includes('uterine') || n.includes('uterus') || n.includes('fallopian') || 
+    n.includes('vagina') || n.includes('vulva') || n.includes('bulbourethral') || n.includes('spermatic') ||
+    n.includes('genital')
+  ) {
+    return 'reproductive';
+  }
+
+  // 5. Digestive System (G.I. Tract, Liver, Gallbladder, Pancreas & Peritoneum)
+  return 'digestive';
+}
+
 // Computes 3D layer explosion displacement vector for eye hierarchies (expands strictly forward in +Z)
 export function getLayerExplosionOffset(meshName) {
   if (!meshName) return null;
@@ -1091,6 +1138,13 @@ export function Model({
     peripheralNerves: true,
     autonomic: true,
     specialSenses: true
+  },
+  visceralSubsystems = {
+    digestive: true,
+    respiratory: true,
+    urinary: true,
+    endocrine: true,
+    reproductive: true
   },
   heartbeatActive = false,
   heartbeatBpm = 72,
@@ -2261,10 +2315,23 @@ export function Model({
       });
     }
 
-    // 6. Update Visceral scene materials
+    // 6. Update Visceral scene materials & sub-system visibility
     if (visceral && visceral.scene) {
       visceral.scene.traverse((child) => {
         if (child.isMesh) {
+          const subSystem = getVisceralMeshSubsystem(child.name);
+          const isSubEnabled = !visceralSubsystems || visceralSubsystems[subSystem] !== false;
+
+          if (!isSubEnabled || layerOpacities.visceral < 0.15) {
+            child.visible = false;
+            child.raycast = () => null;
+            return;
+          }
+
+          // Apply sub-system visibility & raycasting
+          child.visible = true;
+          child.raycast = THREE.Mesh.prototype.raycast;
+
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
           const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`visceral_${child.name}`);
@@ -2305,7 +2372,7 @@ export function Model({
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, highlightedOrgans, layerOpacities, nervousSubsystems, showLayerExplosion, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, highlightedOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
   // Handle pointer interactions
   const handlePointerMove = (e) => {
@@ -2321,9 +2388,18 @@ export function Model({
         return;
       }
 
-      // If mesh belongs to a disabled nervous subsystem, ignore
-      const sub = getNervousMeshSubsystem(e.object.name);
-      if (nervousSubsystems && nervousSubsystems[sub] === false) {
+      // If mesh belongs to a disabled nervous or visceral subsystem, ignore
+      const nervousSub = getNervousMeshSubsystem(e.object.name);
+      if (nervousSubsystems && nervousSubsystems[nervousSub] === false) {
+        if (hoveredMeshName) {
+          setHoveredMeshName(null);
+          if (onHoverOrgan) onHoverOrgan(null);
+        }
+        return;
+      }
+
+      const visceralSub = getVisceralMeshSubsystem(e.object.name);
+      if (visceralSubsystems && visceralSubsystems[visceralSub] === false) {
         if (hoveredMeshName) {
           setHoveredMeshName(null);
           if (onHoverOrgan) onHoverOrgan(null);
@@ -2354,9 +2430,14 @@ export function Model({
         return;
       }
 
-      // If mesh belongs to a disabled nervous subsystem, ignore
-      const sub = getNervousMeshSubsystem(e.object.name);
-      if (nervousSubsystems && nervousSubsystems[sub] === false) {
+      // If mesh belongs to a disabled nervous or visceral subsystem, ignore
+      const nervousSub = getNervousMeshSubsystem(e.object.name);
+      if (nervousSubsystems && nervousSubsystems[nervousSub] === false) {
+        return;
+      }
+
+      const visceralSub = getVisceralMeshSubsystem(e.object.name);
+      if (visceralSubsystems && visceralSubsystems[visceralSub] === false) {
         return;
       }
 

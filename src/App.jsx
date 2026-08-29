@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, useProgress } from '@react-three/drei';
-import { Model, getNervousMeshSubsystem } from './Model';
+import { Model, getNervousMeshSubsystem, getVisceralMeshSubsystem } from './Model';
 import { CameraControls } from './CameraControls';
 import { anatomyData, systems } from './AnatomyData';
 import { skeletonAnatomyData } from './SkeletonAnatomyData';
@@ -238,6 +238,13 @@ function App() {
     specialSenses: true
   });
   const [showVisceral, setShowVisceral] = useState(() => initialLockedState?.layers?.showVisceral ?? false);
+  const [visceralSubsystems, setVisceralSubsystems] = useState(() => initialLockedState?.visceralSubsystems || {
+    digestive: true,
+    respiratory: true,
+    urinary: true,
+    endocrine: true,
+    reproductive: true
+  });
   const [showLayerExplosion, setShowLayerExplosion] = useState(() => initialLockedState?.showLayerExplosion ?? false);
   const [heartbeatActive, setHeartbeatActive] = useState(() => initialLockedState?.heart?.heartbeatActive ?? false);
   const [heartbeatBpm, setHeartbeatBpm] = useState(() => initialLockedState?.heart?.heartbeatBpm ?? 72);
@@ -286,6 +293,46 @@ function App() {
     });
     if (enabled && !showNervous) {
       setShowNervous(true);
+    }
+  };
+
+  const handleToggleVisceral = (checked) => {
+    setShowVisceral(checked);
+    if (checked) {
+      const allOff = Object.values(visceralSubsystems).every(v => !v);
+      if (allOff) {
+        setVisceralSubsystems({
+          digestive: true,
+          respiratory: true,
+          urinary: true,
+          endocrine: true,
+          reproductive: true
+        });
+      }
+    }
+  };
+
+  const handleToggleVisceralSubsystem = (key) => {
+    setVisceralSubsystems(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      const anyOn = Object.values(next).some(v => v);
+      if (anyOn && !showVisceral) {
+        setShowVisceral(true);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectAllVisceral = (enabled) => {
+    setVisceralSubsystems({
+      digestive: enabled,
+      respiratory: enabled,
+      urinary: enabled,
+      endocrine: enabled,
+      reproductive: enabled
+    });
+    if (enabled && !showVisceral) {
+      setShowVisceral(true);
     }
   };
 
@@ -1203,7 +1250,11 @@ ${data.clinical}
   ) : [];
 
   const visceralMeshes = showVisceral ? Object.values(visceralAnatomyData).filter(
-    item => item.system === selectedSystem
+    item => {
+      if (item.system !== selectedSystem) return false;
+      const sub = getVisceralMeshSubsystem(item.id || item.name);
+      return !visceralSubsystems || visceralSubsystems[sub] !== false;
+    }
   ) : [];
 
   const systemMeshes =
@@ -1234,6 +1285,7 @@ ${data.clinical}
           selectedSystem
         },
         nervousSubsystems,
+        visceralSubsystems,
         showLayerExplosion,
         organ: {
           activeOrgan,
@@ -1867,6 +1919,7 @@ ${data.clinical}
               showNervous={showNervous}
               nervousSubsystems={nervousSubsystems}
               showVisceral={showVisceral}
+              visceralSubsystems={visceralSubsystems}
               showLayerExplosion={showLayerExplosion}
               heartbeatActive={heartbeatActive}
               heartbeatBpm={heartbeatBpm}
@@ -1897,6 +1950,7 @@ ${data.clinical}
               showNervous={showNervous}
               nervousSubsystems={nervousSubsystems}
               showVisceral={showVisceral}
+              visceralSubsystems={visceralSubsystems}
               showLayerExplosion={showLayerExplosion}
               hasLockedCamera={!!initialLockedState?.camera}
             />
@@ -2804,7 +2858,7 @@ ${data.clinical}
                       <input
                         type="checkbox"
                         checked={showVisceral}
-                        onChange={(e) => setShowVisceral(e.target.checked)}
+                        onChange={(e) => handleToggleVisceral(e.target.checked)}
                         style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
                       />
                       <span>Visceral System</span>
@@ -2812,15 +2866,92 @@ ${data.clinical}
                     <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.visceral * 100)}%</span>
                   </div>
                   {showVisceral && (
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities.visceral}
-                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, visceral: parseFloat(e.target.value) }))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                    />
+                    <>
+                      <input
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.05"
+                        value={layerOpacities.visceral}
+                        onChange={(e) => setLayerOpacities(prev => ({ ...prev, visceral: parseFloat(e.target.value) }))}
+                        style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                      />
+
+                      {/* Visceral Subsystems Selector Panel */}
+                      <div style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                        background: '#f8fafc',
+                        padding: '8px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #e2e8f0',
+                        marginTop: '4px'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+                          <span style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            Visceral Organs
+                          </span>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectAllVisceral(true)}
+                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '10px', color: '#2563eb', cursor: 'pointer', fontWeight: '700' }}
+                            >
+                              All
+                            </button>
+                            <span style={{ color: '#cbd5e1', fontSize: '10px' }}>|</span>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectAllVisceral(false)}
+                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '10px', color: '#64748b', cursor: 'pointer', fontWeight: '600' }}
+                            >
+                              None
+                            </button>
+                          </div>
+                        </div>
+
+                        {[
+                          { id: 'digestive', label: 'Digestive (G.I. & Liver)', count: 50 },
+                          { id: 'respiratory', label: 'Respiratory (Lungs & Airway)', count: 37 },
+                          { id: 'urinary', label: 'Urinary (Kidneys & Bladder)', count: 11 },
+                          { id: 'endocrine', label: 'Endocrine (Glands & Hypophysis)', count: 8 },
+                          { id: 'reproductive', label: 'Reproductive (Genital Organs)', count: 14 }
+                        ].map(sub => (
+                          <label
+                            key={sub.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              fontSize: '11px',
+                              color: visceralSubsystems[sub.id] ? '#1e293b' : '#94a3b8',
+                              fontWeight: visceralSubsystems[sub.id] ? '600' : '400',
+                              cursor: 'pointer',
+                              userSelect: 'none',
+                              padding: '2px 4px',
+                              borderRadius: '4px',
+                              transition: 'background 0.15s'
+                            }}
+                            onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
+                            onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <input
+                                type="checkbox"
+                                checked={!!visceralSubsystems[sub.id]}
+                                onChange={() => handleToggleVisceralSubsystem(sub.id)}
+                                style={{ width: '12px', height: '12px', accentColor: '#2563eb', cursor: 'pointer' }}
+                              />
+                              <span>{sub.label}</span>
+                            </div>
+                            <span style={{ fontSize: '9px', color: '#64748b', background: '#f1f5f9', padding: '1px 5px', borderRadius: '10px', fontWeight: '600' }}>
+                              {sub.count}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </>
                   )}
                 </div>
               </div>
