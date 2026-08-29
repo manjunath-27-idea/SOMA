@@ -568,6 +568,47 @@ function App() {
       setManualFocus(true);
     }
 
+    // Auto-enable visibility for the corresponding system layer
+    if (organId) {
+      const isHeartName = (name) => {
+        const lower = name.toLowerCase();
+        return (
+          lower.includes('heart') ||
+          lower.includes('atrium') ||
+          lower.includes('ventricle') ||
+          lower.includes('coronary') ||
+          lower.includes('valve') ||
+          lower.includes('leaflet') ||
+          lower.includes('cusp') ||
+          lower.includes('papillary') ||
+          lower.includes('septum') ||
+          lower.includes('circumflex') ||
+          lower.includes('interventricular') ||
+          lower.includes('myocardium') ||
+          lower.includes('cardiac') ||
+          lower.includes('auricle') ||
+          lower.includes('mitral') ||
+          lower.includes('tricuspid') ||
+          lower.includes('chordae') ||
+          lower.includes('atrioventricular') ||
+          lower.includes('trabeculae') ||
+          lower.includes('marginal')
+        );
+      };
+
+      if (heartAnatomyData[organId] || isHeartName(organId)) {
+        setShowHeart(true);
+      } else if (cardioAnatomyData[organId]) {
+        setShowCardio(true);
+      } else if (nervousAnatomyData[organId]) {
+        setShowNervous(true);
+      } else if (visceralAnatomyData[organId]) {
+        setShowVisceral(true);
+      } else if (skeletonAnatomyData[organId]) {
+        setShowSkeleton(true);
+      }
+    }
+
     // If the organ exists in our database, add a clean informational note in the chat
     const data = anatomyData[organId] || skeletonAnatomyData[organId] || cardioAnatomyData[organId] || heartAnatomyData[organId] || nervousAnatomyData[organId] || visceralAnatomyData[organId];
     if (data) {
