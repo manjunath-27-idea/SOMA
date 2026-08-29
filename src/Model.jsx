@@ -880,97 +880,97 @@ export function getVisceralBiologicalMaterial(meshName) {
 
   // 1. URINARY SYSTEM
   if (n.includes('kidney') && !n.includes('renal pelvis')) {
-    // Renal cortex & capsule: rich reddish-brown
-    return { color: '#883333', roughness: 0.35, metalness: 0.05 };
+    // Renal cortex & capsule: deep rich mahogany red-brown
+    return { color: '#781818', roughness: 0.32, metalness: 0.05 };
   }
   if (n.includes('renal pelvis') || n.includes('calyx')) {
-    // Renal pelvis mucosa: pale cream-beige
-    return { color: '#e5dcce', roughness: 0.45, metalness: 0.0 };
+    // Renal pelvis mucosa: pale mucosal cream-beige
+    return { color: '#e5dcce', roughness: 0.42, metalness: 0.0 };
   }
   if (n.includes('ureter')) {
-    // Ureters: smooth fibromuscular tubular ivory-buff
-    return { color: '#eee4d2', roughness: 0.40, metalness: 0.0 };
+    // Ureters: smooth fibromuscular tubular ivory-buff with visible contrast
+    return { color: '#d8c8a8', roughness: 0.38, metalness: 0.0 };
   }
-  if (n.includes('urinary bladder')) {
-    // Urinary bladder: thick muscular detrusor wall & mucosa
-    return { color: '#b96b61', roughness: 0.45, metalness: 0.05 };
+  if (n.includes('bladder') && !n.includes('gall')) {
+    // Urinary bladder: thick muscular detrusor wall & urothelium
+    return { color: '#b3473b', roughness: 0.40, metalness: 0.05 };
   }
   if (n.includes('urethra')) {
     // Urethra: mucosal urothelial pink-beige
-    return { color: '#d9978c', roughness: 0.45, metalness: 0.0 };
+    return { color: '#c86d63', roughness: 0.42, metalness: 0.0 };
   }
 
   // 2. REPRODUCTIVE SYSTEM
   if (n.includes('testis') || n.includes('testes')) {
-    // Testes: glistening pearl / bluish-white tunica albuginea
-    return { color: '#dbe4ee', roughness: 0.28, metalness: 0.08 };
+    // Testes: glistening pearl / bluish-silver tunica albuginea
+    return { color: '#c4d3e2', roughness: 0.25, metalness: 0.08 };
   }
   if (n.includes('epididym')) {
     // Epididymis: lobulated warm buff-tan
-    return { color: '#d69e62', roughness: 0.42, metalness: 0.0 };
+    return { color: '#c68846', roughness: 0.40, metalness: 0.0 };
   }
   if (n.includes('ductus') || n.includes('deferens') || n.includes('vas deferens')) {
     // Ductus (Vas) Deferens: smooth glistening cord-like ivory white
-    return { color: '#f3eee2', roughness: 0.30, metalness: 0.05 };
+    return { color: '#eee7d8', roughness: 0.28, metalness: 0.05 };
   }
   if (n.includes('seminal')) {
     // Seminal Vesicles / Glands: lobulated golden amber-tan
-    return { color: '#cfa24d', roughness: 0.40, metalness: 0.0 };
+    return { color: '#ca9436', roughness: 0.38, metalness: 0.0 };
   }
   if (n.includes('prostate')) {
     // Prostate Gland: firm fibromuscular glandular walnut-tan
-    return { color: '#996e4e', roughness: 0.45, metalness: 0.05 };
+    return { color: '#84522d', roughness: 0.42, metalness: 0.05 };
   }
   if (n.includes('ejaculatory')) {
     // Ejaculatory Ducts: delicate ductal beige
-    return { color: '#e4d6c4', roughness: 0.40, metalness: 0.0 };
+    return { color: '#e0d0bc', roughness: 0.38, metalness: 0.0 };
   }
   if (n.includes('glans penis')) {
     // Glans Penis: delicate vascular mucosal rose-pink
-    return { color: '#cb6876', roughness: 0.32, metalness: 0.05 };
+    return { color: '#ba4052', roughness: 0.30, metalness: 0.05 };
   }
   if (n.includes('corpus cavernosum')) {
-    // Corpus Cavernosum: rich cavernous vascular crimson/rose
-    return { color: '#9a3848', roughness: 0.40, metalness: 0.08 };
+    // Corpus Cavernosum: rich cavernous vascular deep crimson
+    return { color: '#7d1c2c', roughness: 0.38, metalness: 0.08 };
   }
   if (n.includes('corpus spongiosum')) {
-    // Corpus Spongiosum: spongy erectile vascular rose
-    return { color: '#b04a5c', roughness: 0.38, metalness: 0.05 };
+    // Corpus Spongiosum: spongy erectile vascular rose-red
+    return { color: '#942a3c', roughness: 0.36, metalness: 0.05 };
   }
 
   // 3. ENDOCRINE GLANDS
   if (n.includes('parathyroid')) {
-    // Parathyroid Glands: small ochre/mustard-yellow glands
-    return { color: '#d6a345', roughness: 0.45, metalness: 0.0 };
+    // Parathyroid Glands: small ochre/mustard-gold glands
+    return { color: '#d49b2a', roughness: 0.42, metalness: 0.0 };
   }
   if (n.includes('thyroid gland') || n.includes('thyroid')) {
     // Thyroid Gland: highly vascular brownish-red / thyroid amber-crimson
-    return { color: '#9e3f30', roughness: 0.38, metalness: 0.05 };
+    return { color: '#982e22', roughness: 0.36, metalness: 0.05 };
   }
   if (n.includes('suprarenal') || n.includes('adrenal')) {
     // Suprarenal (Adrenal) Glands: rich golden-yellow / ochre adrenal cortex
-    return { color: '#d39e36', roughness: 0.42, metalness: 0.0 };
+    return { color: '#dca82a', roughness: 0.38, metalness: 0.0 };
   }
   if (n.includes('hypophysis') || n.includes('pituitary') || n.includes('pineal')) {
     // Pituitary & Pineal: delicate neuro-endocrine pinkish-tan
-    return { color: '#c4828b', roughness: 0.40, metalness: 0.0 };
+    return { color: '#bf7c85', roughness: 0.38, metalness: 0.0 };
   }
 
   // 4. DIGESTIVE & RESPIRATORY ACCENTS
   if (n.includes('gallbladder') || n.includes('bile duct')) {
     // Biliary System: vivid bile/emerald olive green
-    return { color: '#4d7c32', roughness: 0.35, metalness: 0.05 };
+    return { color: '#3b7024', roughness: 0.32, metalness: 0.05 };
   }
   if (n.includes('pancreas') && !n.includes('duct')) {
     // Pancreas: lobulated creamy-buff tan
-    return { color: '#dba972', roughness: 0.45, metalness: 0.0 };
+    return { color: '#d49654', roughness: 0.42, metalness: 0.0 };
   }
   if (n.includes('pancreatic duct')) {
-    return { color: '#ede2d2', roughness: 0.40, metalness: 0.0 };
+    return { color: '#ede2d2', roughness: 0.38, metalness: 0.0 };
   }
   if (n.includes('liver') || n.includes('segment of liver')) {
     // Liver parenchyma: rich deep hepatic reddish-brown
-    return { color: '#883528', roughness: 0.36, metalness: 0.05 };
+    return { color: '#7a2418', roughness: 0.34, metalness: 0.05 };
   }
   if (n.includes('omentum') || n.includes('mesentery') || n.includes('mesocolon')) {
     // Peritoneal adipose / fatty fold: translucent golden cream
@@ -981,11 +981,11 @@ export function getVisceralBiologicalMaterial(meshName) {
     return { color: '#e8dfd0', roughness: 0.38, metalness: 0.0 };
   }
   if (n.includes('appendix')) {
-    return { color: '#c97262', roughness: 0.42, metalness: 0.0 };
+    return { color: '#c97262', roughness: 0.40, metalness: 0.0 };
   }
   if (n.includes('trachea') || n.includes('bronch') || n.includes('cartilage') || n.includes('cricoid')) {
     // Hyaline cartilaginous rings & airway: glistening bluish-white / pale cyan-tinted cartilage
-    return { color: '#d5e9f0', roughness: 0.32, metalness: 0.08 };
+    return { color: '#d5e9f0', roughness: 0.30, metalness: 0.08 };
   }
 
   return null;
@@ -2480,11 +2480,14 @@ export function Model({
             compileCustomShader(child.material, false);
           }
 
+          const bioMat = getVisceralBiologicalMaterial(child.name);
+
           if (isSelected) {
             // Selected state: show original color when transparency is applied, else solid blue
             const isTrans = layerOpacities.visceral < 0.99;
-            if (isTrans && orig) {
-              child.material.color.copy(orig.color);
+            if (isTrans) {
+              if (bioMat) child.material.color.set(bioMat.color);
+              else if (orig) child.material.color.copy(orig.color);
             } else {
               child.material.color.set('#2563eb');
             }
@@ -2497,7 +2500,11 @@ export function Model({
             child.material.transparent = true;
             child.material.needsUpdate = true;
           } else {
-            if (orig) {
+            if (bioMat) {
+              child.material.color.set(bioMat.color);
+              child.material.roughness = bioMat.roughness ?? 0.38;
+              child.material.metalness = bioMat.metalness ?? 0.05;
+            } else if (orig) {
               child.material.color.copy(orig.color);
               child.material.roughness = orig.roughness;
               child.material.metalness = orig.metalness;
