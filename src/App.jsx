@@ -2882,7 +2882,13 @@ ${data.clinical}
 
                 {/* Play/Pause Button */}
                 <button
-                  onClick={() => setHeartbeatActive(!heartbeatActive)}
+                  onClick={() => {
+                    const nextActive = !heartbeatActive;
+                    setHeartbeatActive(nextActive);
+                    if (nextActive) {
+                      setShowHeart(true);
+                    }
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
