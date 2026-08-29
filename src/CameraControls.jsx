@@ -269,25 +269,33 @@ export function CameraControls({
           // In exploded view, keep camera centered horizontally to avoid shifting models on X-axis
           targetLookAt.current.set(0, center.y, 0);
           const isHeart = isHeartMesh(activeOrgan);
-          const multiplier = isHeart ? 0.75 : 1.4;
-          distance = Math.max(distance * multiplier, isHeart ? 0.35 : 0.6);
-          targetPos.current.set(0, center.y + 0.1, distance * 1.15);
+          const multiplier = isHeart ? 0.70 : 1.4;
+          distance = Math.max(distance * multiplier, isHeart ? 0.30 : 0.6);
+          targetPos.current.set(0, center.y, distance * 1.1);
         } else {
-          targetLookAt.current.copy(center);
           const isHeart = isHeartMesh(activeOrgan);
-          const multiplier = isHeart ? 0.75 : 1.5;
-          distance = Math.max(distance * multiplier, isHeart ? 0.35 : 0.6);
-          
-          // Determine the direction vector from the body center axis to the mesh center in the horizontal X-Z plane
-          const dir = new THREE.Vector3(0, 0, 1);
-          const horizontalDist = Math.sqrt(center.x * center.x + center.z * center.z);
-          if (horizontalDist > 0.05) {
-            dir.set(center.x, 0, center.z).normalize();
-          }
 
-          // Position the camera along the direction vector from the mesh center
-          targetPos.current.copy(center).addScaledVector(dir, distance);
-          targetPos.current.y += maxDim * 0.2;
+          if (isHeart && (showHeart && !showCardio && !showNervous)) {
+            // Heart-only mode: use heart center as the EXACT orbital midpoint (no Y-offset)
+            targetLookAt.current.copy(center);
+            distance = Math.max(distance * 0.65, 0.28);
+            targetPos.current.set(center.x, center.y, center.z + distance);
+          } else {
+            targetLookAt.current.copy(center);
+            const multiplier = isHeart ? 0.75 : 1.5;
+            distance = Math.max(distance * multiplier, isHeart ? 0.35 : 0.6);
+
+            // Determine the direction vector from the body center axis to the mesh center in the horizontal X-Z plane
+            const dir = new THREE.Vector3(0, 0, 1);
+            const horizontalDist = Math.sqrt(center.x * center.x + center.z * center.z);
+            if (horizontalDist > 0.05) {
+              dir.set(center.x, 0, center.z).normalize();
+            }
+
+            // Position the camera along the direction vector from the mesh center
+            targetPos.current.copy(center).addScaledVector(dir, distance);
+            targetPos.current.y += maxDim * 0.2;
+          }
         }
       } else {
         // Multiple organs (system) zoom
@@ -310,7 +318,7 @@ export function CameraControls({
       return true;
     }
     return false;
-  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, isExploded]);
+  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, isExploded, showHeart, showCardio, showNervous]);
 
   useEffect(() => {
     // Reset status flags when selection targets change
