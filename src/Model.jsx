@@ -249,19 +249,24 @@ const getAnatomicalName = (object) => {
 
 const normalizeMeshName = (name) => {
   if (!name) return '';
-  let clean = name.toLowerCase().trim();
+  let raw = name.toLowerCase().trim();
+  let clean = raw;
   clean = clean.replace(/[._][gjt](\b|[._]|$)/i, '');
-  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]+(.+)$/i, '$2');
   clean = clean.replace(/[._\s][lr](\b|[._\s]|$)/i, '');
   clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon)[lr]$/i, '$1');
   clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
   clean = clean.replace(/(\D)\d+$/, '$1');
-  return clean.replace(/[._]/g, ' ').trim();
+  clean = clean.replace(/[._]/g, ' ').trim();
+  return clean || raw.replace(/[._]/g, ' ').trim();
 };
 
 const shareParentRegion = (name1, name2) => {
   if (!name1 || !name2) return false;
-  return normalizeMeshName(name1) === normalizeMeshName(name2);
+  const n1 = normalizeMeshName(name1);
+  const n2 = normalizeMeshName(name2);
+  if (!n1 || !n2) return false;
+  return n1 === n2;
 };
 
 const handleHeartPointerMove = (e, setHoveredMeshName, onHoverOrgan) => {
@@ -775,7 +780,8 @@ function HeartPrimitive({
         if (child.isMesh) {
           const anatomicalName = getAnatomicalName(child);
           const cleanChild = normalizeMeshName(anatomicalName);
-          const isSelected = cleanChild === normalizeMeshName(activeOrgan) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild) || shareParentRegion(anatomicalName, activeOrgan);
+          const isHeartActive = activeOrgan && (activeOrgan.toLowerCase().trim() === 'heart' || activeOrgan.toLowerCase().trim() === 'heart.heart');
+          const isSelected = (activeOrgan && (isHeartActive || cleanChild === normalizeMeshName(activeOrgan) || shareParentRegion(anatomicalName, activeOrgan))) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild);
           const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`heart_${child.uuid}`);
 

@@ -50,13 +50,14 @@ const getAnatomicalName = (object) => {
 
 const normalizeMeshName = (name) => {
   if (!name) return '';
-  let clean = name.toLowerCase().trim();
+  let raw = name.toLowerCase().trim();
+  let clean = raw;
   
   // Strip trailing .g, .j, .t helper suffixes
   clean = clean.replace(/[._][gjt](?=\b|[._]|$)/i, '');
   
-  // 1. Strip system prefix at the start
-  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+  // 1. Strip system prefix at the start IF it has more words after it
+  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]+(.+)$/i, '$2');
   
   // 2. Strip side suffixes like l/r separated by dot, space, underscore, or attached directly
   clean = clean.replace(/[._\s][lr](?=\b|[._\s]|$)/i, '');
@@ -70,12 +71,16 @@ const normalizeMeshName = (name) => {
   clean = clean.replace(/(\D)\d+$/, '$1');
   
   // Replace underscores and dots with spaces, replace multiple spaces, and trim
-  return clean.replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim();
+  clean = clean.replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean || raw.replace(/[._]/g, ' ').trim();
 };
 
 const shareParent = (name1, name2) => {
   if (!name1 || !name2) return false;
-  return normalizeMeshName(name1) === normalizeMeshName(name2);
+  const n1 = normalizeMeshName(name1);
+  const n2 = normalizeMeshName(name2);
+  if (!n1 || !n2) return false;
+  return n1 === n2;
 };
 
 export function cubicEaseInOut(t) {
@@ -203,17 +208,65 @@ export function CameraControls({
       return true;
     }
 
+    const isHeartMesh = (name) => {
+      if (!name) return false;
+      const lower = name.toLowerCase();
+      return (
+        lower.includes('heart') ||
+        lower.includes('atrium') ||
+        lower.includes('ventricle') ||
+        lower.includes('coronary') ||
+        lower.includes('valve') ||
+        lower.includes('leaflet') ||
+        lower.includes('cusp') ||
+        lower.includes('papillary') ||
+        lower.includes('septum') ||
+        lower.includes('circumflex') ||
+        lower.includes('interventricular') ||
+        lower.includes('myocardium') ||
+        lower.includes('cardiac') ||
+        lower.includes('auricle') ||
+        lower.includes('mitral') ||
+        lower.includes('tricuspid') ||
+        lower.includes('chordae') ||
+        lower.includes('atrioventricular') ||
+        lower.includes('trabeculae') ||
+        lower.includes('marginal')
+      );
+    };
+
     // Traverse the scene to locate the target meshes
     let targetMeshes = [];
+    const activeLower = (activeOrgan || '').toLowerCase().trim();
+    const isWholeHeartSelected = activeLower === 'heart' || activeLower === 'heart.heart';
 
     scene.traverse((child) => {
       if (child.isMesh) { // Search meshes even if not currently visible to handle pending mounts
         const anatomicalName = getAnatomicalName(child);
-        const cleanChild = normalizeMeshName(anatomicalName);
+        const childName = child.name || '';
+        const cleanChild = normalizeMeshName(anatomicalName || childName);
         const cleanActive = normalizeMeshName(activeOrgan);
-        if (activeOrgan && (cleanChild === cleanActive || shareParent(anatomicalName, activeOrgan))) {
-          targetMeshes.push(child);
-        } else if (!activeOrgan && highlightedOrgans && highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild)) {
+
+        let isMatch = false;
+        if (activeOrgan) {
+          if (isWholeHeartSelected) {
+            isMatch = isHeartMesh(childName) || isHeartMesh(anatomicalName);
+          } else {
+            isMatch = (cleanChild && cleanActive && cleanChild === cleanActive) || 
+                      shareParent(anatomicalName, activeOrgan) ||
+                      (childName && childName === activeOrgan) ||
+                      (anatomicalName && anatomicalName === activeOrgan);
+          }
+        } else if (highlightedOrgans && highlightedOrgans.length > 0) {
+          isMatch = highlightedOrgans.some(org => {
+            const cleanOrg = normalizeMeshName(org);
+            return (cleanOrg && cleanChild && cleanOrg === cleanChild) ||
+                   shareParent(anatomicalName, org) ||
+                   (childName && childName === org);
+          });
+        }
+
+        if (isMatch) {
           targetMeshes.push(child);
         }
       }
@@ -243,33 +296,6 @@ export function CameraControls({
       const maxDim = Math.max(size.x, size.y, size.z);
       const fovRad = camera.fov * (Math.PI / 180);
       let distance = Math.abs(maxDim / Math.sin(fovRad / 2));
-
-      const isHeartMesh = (name) => {
-        if (!name) return false;
-        const lower = name.toLowerCase();
-        return (
-          lower.includes('heart') ||
-          lower.includes('atrium') ||
-          lower.includes('ventricle') ||
-          lower.includes('coronary') ||
-          lower.includes('valve') ||
-          lower.includes('leaflet') ||
-          lower.includes('cusp') ||
-          lower.includes('papillary') ||
-          lower.includes('septum') ||
-          lower.includes('circumflex') ||
-          lower.includes('interventricular') ||
-          lower.includes('myocardium') ||
-          lower.includes('cardiac') ||
-          lower.includes('auricle') ||
-          lower.includes('mitral') ||
-          lower.includes('tricuspid') ||
-          lower.includes('chordae') ||
-          lower.includes('atrioventricular') ||
-          lower.includes('trabeculae') ||
-          lower.includes('marginal')
-        );
-      };
 
       if (activeOrgan) {
         // Single organ zoom
