@@ -275,15 +275,23 @@ export function CameraControls({
         } else {
           const isHeart = isHeartMesh(activeOrgan);
 
-          if (isHeart && (showHeart && !showCardio && !showNervous)) {
-            // Heart-only mode: use heart center as the EXACT orbital midpoint (no Y-offset)
-            targetLookAt.current.copy(center);
-            distance = Math.max(distance * 0.65, 0.28);
-            targetPos.current.set(center.x, center.y, center.z + distance);
+          if (isHeart) {
+            if (showHeart && !showCardio && !showNervous) {
+              // Isolated heart-only mode: use heart center as the orbital midpoint
+              targetLookAt.current.copy(center);
+              distance = Math.max(distance * 0.65, 0.28);
+              targetPos.current.set(center.x, center.y, center.z + distance);
+            } else {
+              // Heart selected within the whole model: keep camera target centered horizontally to prevent shifting
+              targetLookAt.current.set(0, center.y, 0);
+              distance = Math.max(distance * 0.75, 0.35);
+              targetPos.current.set(0, center.y, distance);
+            }
           } else {
+            // Other organs
             targetLookAt.current.copy(center);
-            const multiplier = isHeart ? 0.75 : 1.5;
-            distance = Math.max(distance * multiplier, isHeart ? 0.35 : 0.6);
+            const multiplier = 1.5;
+            distance = Math.max(distance * multiplier, 0.6);
 
             // Determine the direction vector from the body center axis to the mesh center in the horizontal X-Z plane
             const dir = new THREE.Vector3(0, 0, 1);
