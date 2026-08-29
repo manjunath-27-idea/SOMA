@@ -2223,11 +2223,11 @@ export function Model({
 
       if (child.isMesh) {
         const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-        const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+        const isHovered = (layerOpacities.body >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
         const orig = originalMaterialsRef.current.get(`body_${child.name}`);
 
-        // Disable raycasting/pointer clicks on body skin mesh if body opacity is very low
-        if (layerOpacities.body < 0.15) {
+        // Disable raycasting on hidden or transparent/semi-transparent body skin mesh
+        if (!showBody || layerOpacities.body < 0.95) {
           child.raycast = () => null;
         } else {
           child.raycast = THREE.Mesh.prototype.raycast;
@@ -2288,8 +2288,15 @@ export function Model({
       skeleton.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const isHovered = (layerOpacities.skeleton >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
           const isLigament = child.name.toLowerCase().includes('ligament') || child.name.toLowerCase().includes('capsule') || child.name.toLowerCase().includes('tendon');
+
+          // Disable raycasting on hidden or transparent/semi-transparent skeleton meshes
+          if (!showSkeleton || layerOpacities.skeleton < 0.95) {
+            child.raycast = () => null;
+          } else {
+            child.raycast = THREE.Mesh.prototype.raycast;
+          }
 
           const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
           const childPlanes = applyPlanes ? planes : null;
@@ -2344,8 +2351,15 @@ export function Model({
       cardio.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const isHovered = (layerOpacities.cardio >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
           const orig = originalMaterialsRef.current.get(`cardio_${child.name}`);
+
+          // Disable raycasting on hidden or transparent/semi-transparent cardio meshes
+          if (!showCardio || layerOpacities.cardio < 0.95) {
+            child.raycast = () => null;
+          } else {
+            child.raycast = THREE.Mesh.prototype.raycast;
+          }
 
           const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
           const childPlanes = applyPlanes ? planes : null;
@@ -2391,11 +2405,11 @@ export function Model({
       nervous.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`nervous_${child.name}`);
 
           const sub = getNervousMeshSubsystem(child.name);
           const isSubEnabled = !nervousSubsystems || nervousSubsystems[sub] !== false;
+          const isHovered = isSubEnabled && (layerOpacities.nervous >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
 
           // Check if mesh is an internal placeholder structure
           const meshOrMatName = `${child.name} ${child.material?.name || ''}`.toLowerCase();
@@ -2407,7 +2421,7 @@ export function Model({
           const isLayerMesh = !!getLayerExplosionOffset(child.name, child);
 
           if (isInternalStructure) {
-            if (showLayerExplosion && isLayerMesh && isSubEnabled && layerOpacities.nervous >= 0.15) {
+            if (showLayerExplosion && isLayerMesh && isSubEnabled && layerOpacities.nervous >= 0.95) {
               child.visible = true;
               child.raycast = THREE.Mesh.prototype.raycast;
               child.material.transparent = true;
@@ -2432,7 +2446,7 @@ export function Model({
           }
 
           if (isLens) {
-            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous >= 0.15) {
+            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous >= 0.95) {
               child.visible = true;
               child.raycast = THREE.Mesh.prototype.raycast;
               child.material.color.set('#38bdf8'); // Clear optical blue biconvex glass
@@ -2454,7 +2468,7 @@ export function Model({
 
           const isChoroid = meshOrMatName.includes('posterior segment') || meshOrMatName.includes('choroid');
           if (isChoroid) {
-            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous >= 0.15) {
+            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous >= 0.95) {
               child.visible = true;
               child.raycast = THREE.Mesh.prototype.raycast;
               child.material.color.set('#881337'); // Authentic deep vascular burgundy/wine Choroid
@@ -2473,7 +2487,7 @@ export function Model({
           const isCorneaMesh = meshOrMatName.includes('cornea');
           if (isCorneaMesh) {
             child.visible = true;
-            child.raycast = THREE.Mesh.prototype.raycast;
+            child.raycast = () => null; // Translucent optical cornea passes raycast through to internal eye
             if (!isSelected && !isHovered) {
               child.material.color.set('#bae6fd'); // Crystal glass tint visible on white background
               child.material.opacity = 0.45 * layerOpacities.nervous;
@@ -2487,7 +2501,7 @@ export function Model({
             }
           }
 
-          if (!isSubEnabled || layerOpacities.nervous < 0.15) {
+          if (!isSubEnabled || layerOpacities.nervous < 0.95) {
             child.visible = false;
             child.raycast = () => null;
             return;
@@ -2541,7 +2555,7 @@ export function Model({
           const subSystem = getVisceralMeshSubsystem(child.name, child);
           const isSubEnabled = !visceralSubsystems || visceralSubsystems[subSystem] !== false;
 
-          if (!isSubEnabled || layerOpacities.visceral < 0.15) {
+          if (!isSubEnabled || layerOpacities.visceral < 0.95) {
             child.visible = false;
             child.raycast = () => null;
             return;
@@ -2552,7 +2566,7 @@ export function Model({
           child.raycast = THREE.Mesh.prototype.raycast;
 
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName);
+          const isHovered = isSubEnabled && (layerOpacities.visceral >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
           const orig = originalMaterialsRef.current.get(`visceral_${child.name}`);
 
           const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
@@ -2612,8 +2626,8 @@ export function Model({
     e.stopPropagation();
     if (e.face && e.object && e.object.isMesh) {
       const mat = e.object.material;
-      // Disable hover on hidden meshes or transparent meshes (< 0.15)
-      if (!e.object.visible || (mat && mat.transparent && mat.opacity < 0.15)) {
+      // Strictly ignore and disable hover for hidden, transparent, or semi-transparent meshes (< 0.95)
+      if (!e.object.visible || (mat && mat.transparent && mat.opacity < 0.95) || (mat && mat.opacity < 0.95)) {
         if (hoveredMeshName) {
           setHoveredMeshName(null);
           if (onHoverOrgan) onHoverOrgan(null);
@@ -2658,8 +2672,8 @@ export function Model({
     e.stopPropagation();
     if (e.object && e.object.isMesh) {
       const mat = e.object.material;
-      // Disable clicks on hidden or transparent meshes
-      if (!e.object.visible || (mat && mat.transparent && mat.opacity < 0.15)) {
+      // Disable clicks on hidden, transparent, or semi-transparent meshes (< 0.95)
+      if (!e.object.visible || (mat && mat.transparent && mat.opacity < 0.95) || (mat && mat.opacity < 0.95)) {
         return;
       }
 
