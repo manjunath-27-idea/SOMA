@@ -540,6 +540,10 @@ export function Model({
             if (cached && cached.originalVerticesHeartSpace) {
               const originalVerticesHeartSpace = cached.originalVerticesHeartSpace;
               const posAttr = child.geometry.attributes.position;
+              // Ensure dynamic buffer so GPU re-uploads vertex data every frame
+              if (posAttr.usage !== THREE.DynamicDrawUsage) {
+                posAttr.usage = THREE.DynamicDrawUsage;
+              }
               const vertexArray = posAttr.array;
               const count = posAttr.count;
               const e = cached.heartToLocal.elements;
@@ -1239,8 +1243,9 @@ export function Model({
 
             const heartToLocal = new THREE.Matrix4().copy(localToHeart).invert();
 
-            // Cache original vertex positions
+            // Cache original vertex positions and mark buffer as dynamic for per-frame GPU upload
             const posAttr = child.geometry.attributes.position;
+            posAttr.usage = THREE.DynamicDrawUsage; // Required for CPU vertex deformation to upload to GPU each frame
             const count = posAttr.count;
 
             const originalLocalVertices = new Float32Array(posAttr.array);
