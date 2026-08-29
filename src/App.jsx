@@ -230,6 +230,7 @@ function App() {
         setEnableArrhythmia(action.arrhythmia || 'none');
         if (action.arrhythmia && action.arrhythmia !== 'none') {
           setHeartbeatActive(true);
+          setShowHeart(true);
         }
         break;
       case 'PLAY_PATHWAY':
