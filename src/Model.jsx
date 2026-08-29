@@ -1295,7 +1295,7 @@ export function Model({
       normalizeAnatomicalHierarchy(modelRef.current, STANDARD_HUMAN_HEIGHT);
       verifyMeshScaleInvariants(modelRef.current, STANDARD_HUMAN_HEIGHT);
     }
-  }, [scene, skeleton, cardio, heart, nervous]);
+  }, [scene, skeleton, cardio, heart, nervous, visceral]);
 
   // Update materials based on hover and selection state
   useEffect(() => {
