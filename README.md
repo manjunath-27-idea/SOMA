@@ -1,4 +1,6 @@
-# SOMA: The Real-Time AI-Driven Anatomical Digital Twin 🧬 👤 🧠
+# SOMA
+
+### *The Real-Time AI-Driven Anatomical Digital Twin*
 
 <div align="center">
 
@@ -9,9 +11,9 @@
 ![WebGL](https://img.shields.io/badge/WebGL-990000?style=for-the-badge&logo=webgl&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
 
-**"Bridging Medical Precision with Real-Time Spatial AI & Biomechanical Simulation."**
+> **"Bridging Medical Precision with Artificial Intelligence & Real-Time Biomechanical Simulation."**
 
-[Explore Live Demo](http://localhost:5173/) • [GitHub Repository](https://github.com/manjunath-27-idea/SOMA) • [Documentation](#-core-features)
+[Explore Live Demo](http://localhost:5173/) • [GitHub Repository](https://github.com/manjunath-27-idea/SOMA) • [Core Features](#-core-features) • [Technical Architecture](#-technical-architecture)
 
 </div>
 
@@ -19,15 +21,15 @@
 
 ## 📖 What is SOMA?
 
-**SOMA** (Greek for *"Body"*) is an interactive, web-based anatomical digital twin and medical education platform. It unites complete 3D human anatomy with real-time **Spatial AI**, **Biomechanical Kinematics**, **GPU Shader Physiology**, and **Conversational Voice Intelligence**.
+SOMA (Greek for *"Body"*) is an interactive, web-based medical education platform and real-time anatomical digital twin that bridges the gap between complex anatomical data and natural language learning. It features a high-fidelity, 256-mesh 3D human model integrated with a "Spatial AI" brain.
 
-Unlike static 3D models or disconnected text chatbots, SOMA creates a closed-loop interactive human twin: when the AI explains a medical concept, the 3D body reacts dynamically—zooming into micro-structures, articulating bones and mandibular joints, pulsating cardiovascular blood flow, deforming facial tissue elastically, and peeling back anatomical layers in real time.
+Unlike static 3D models or text-based medical bots, SOMA synchronizes human-like conversation with real-time 3D manipulation. When the AI explains a biological process, the model reacts—zooming into specific organs, peeling back layers of tissue, and highlighting structures precisely at the moment they are mentioned.
 
 ---
 
 ## 🚀 What We Have Built & Where We Are Now
 
-SOMA has evolved into a comprehensive medical intelligence workstation featuring:
+SOMA has evolved from an initial concept into a full-scale medical intelligence workstation featuring:
 
 ```
                       ┌───────────────────────────────────────────────┐
@@ -46,111 +48,120 @@ SOMA has evolved into a comprehensive medical intelligence workstation featuring
 
 ---
 
-## 🌟 Core Features & Capabilities
+## 🌟 Core Features
 
-### 1. 🦴 Skeleton Kinematics & TMJ Training Studio (`src/SkeletonTraining.jsx`)
-* **Temporomandibular Joint (TMJ) Kinematics:** Full 3-axis biomechanical control over mandibular depression/elevation ($0^\circ \text{--} 28^\circ$), anterior protrusion ($0\text{--}6\text{mm}$), retrusion, and lateral grinding excursion.
-* **Interactive Speech Simulator:** Real-time jaw cadence engine generating rhythmic speech articulation curves and syllable stress cycles.
-* **Letter & Phonics Studio:** Complete phonemic catalog (vowels, bilabials, labiodentals, dentals, velars, glottals) with phonetic descriptions, viseme shape preview, and audible Web Speech API pronunciation.
-* **Continuous Anatomical Sentence Pronunciation:** Automated speech synthesis that continuously articulates full sentences with synchronized mandibular and lip movement.
-* **Motion Recording & Trajectory Playback:** Record multi-parameter kinematic trajectories, loop playback in real time, and inspect bone angle vectors.
-
-### 2. 👤 100% Complete Z-Anatomy Body Skin & Biomechanical Elasticity
-* **256 Complete Anatomical Skin Regions:** Restored and verified authentic Z-Anatomy surface mesh with zero geometry cut-outs, missing triangles, or holes.
-* **Procedural Facial Elasticity:** Lower facial tissues (mental chin, oral lips, mentolabial sulcus, buccal cheeks, submandibular triangle) deform elastically in sync with bone motion.
-* **Volume-Preserving Cushioning:** Outward $+Y/+Z$ tissue compensation prevents moving teeth or mandibular bone from piercing or clipping through the skin.
-* **Pulmonary Breathing Dynamics:** Pectoral and thoracic skin smoothly expands anteriorly and laterally synchronized with respiratory ventilation.
-
-### 3. 🖱️ Universal Unified Raycasting & Deep Sky Blue Hover
-* **Single-Pass Root Raycasting:** Unified pointer handling across all loaded anatomical systems (`human_model`, `SkeletonJoints`, `Cardiovascular`, `Heart`, `Nervous`, `Visceral`).
-* **Vibrant Deep Sky Blue Glow (`#0ea5e9`):** Immediate visual feedback highlighting hovered bones, organs, vessels, and skin regions.
-* **Smooth Spherical Camera Zoom (Cubic Easing):** Clicking any anatomical structure computes its exact 3D bounding volume and smoothly frames the camera directly onto that organ.
-
-### 4. 🔊 Per-Message Audio Synthesis & Listen Controls
-* **Individual Message Read-Aloud:** Every chat bubble (including the initial welcome guide) features dedicated **🔊 Listen / ⏹️ Stop** toggle buttons.
-* **Visual Speech State Feedback:** Real-time speaker pulse animations indicate which message is actively being pronounced.
-
-### 5. 🫀 GPU-Accelerated Cardiac Physiology & Arrhythmia
-* **Vertex Shader Deformations:** Atrial and ventricular contractions run entirely on the GPU via custom GLSL shaders injected through Three.js `onBeforeCompile`.
-* **Acoustic Lub-Dub Heart Sounds:** Procedural Web Audio API sound synthesis plays synchronized $S_1$ and $S_2$ cardiac heart tones.
-* **Arrhythmia Simulation:** Interactive pathology presets including Tachycardia (120+ BPM), Bradycardia (45 BPM), Atrial Fibrillation, and Premature Ventricular Contractions (PVCs).
-
-### 6. 🫁 Multi-Planar Volumetric Sectioning (MPR)
-* **Real-Time Cross-Section Clipping:** Interactive sagittal ($X$), coronal ($Z$), and axial ($Y$) clipping planes allow peeling through solid anatomy to inspect internal pathology.
-
-### 7. 🧠 Stratified Layer Explosion & Mobile Carousel
-* **3D Exploded View:** Horizontally offsets active systems across the screen for comparative multi-system study.
-* **Mobile Touch Carousel:** Responsive touch navigation allows mobile users to slide seamlessly between anatomical systems.
-
----
-
-## 🏛️ System Architecture
-
-```
-SOMA Architecture
-├── 3D Viewport Layer (WebGL / Three.js / React Three Fiber)
-│   ├── Model.jsx                 # Unified anatomical scene graph & deformation engine
-│   ├── CameraControls.jsx        # Spherical SLERP camera transitions & auto-framing
-│   ├── SkeletonTraining.jsx      # Kinematics studio, viseme matrix & phonics engine
-│   └── StudioLighting.jsx        # Medical-grade 3-point studio lighting
-├── Biological Asset Models (/public)
-│   ├── SkeletonJoints.glb        # Complete articulated skeletal system & joints
-│   ├── human_model.glb           # 256-mesh Z-Anatomy body surface atlas
-│   ├── Cardiovascular_system.glb # Systemic vascular network (arteries & veins)
-│   ├── Heart.glb                 # High-definition cardiac chambers & valves
-│   ├── Nervous_system.glb        # Brain, cranial nerves, spinal cord & plexuses
-│   └── Visceral_systems.glb      # Digestive, respiratory, urinary & reproductive
-└── AI & Cognitive Engine
-    ├── Puter.js / Gemini API     # Contextual spatial medical intelligence
-    └── Natural Language Parser   # Real-time extraction of anatomical tokens & commands
-```
+* **AI-Spatial Synchronization:** Integrated with the Google Gemini API (with OpenAI/GPT-4o and Puter.js fallbacks). SOMA parses the AI's natural language responses in real-time, extracting anatomical coordinates to trigger smooth camera zooms, focus targets, and highlighted glows.
+* **Multi-System Biological Atlas:** Structured 3D hierarchies representing:
+  * **Skeletal System & Joints** (`SkeletonJoints.glb`)
+  * **Body Skin Surface Atlas (256 Meshes Complete)** (`human_model.glb`)
+  * **Muscular & Cardiovascular System** (`Cardiovascular_system.glb`)
+  * **High-Definition Heart & Valves** (`Heart.glb`)
+  * **Nervous System & Sense Organs** (`Nervous_system.glb`)
+  * **Visceral Systems (Digestive, Respiratory, Urinary, Endocrine)** (`Visceral_systems.glb`)
+* **🦴 Skeleton Kinematics & TMJ Training Studio (`src/SkeletonTraining.jsx`):**
+  * **Temporomandibular Joint (TMJ) Kinematics:** Full 3-axis biomechanical control over mandibular depression/elevation ($0^\circ \text{--} 28^\circ$), anterior protrusion ($0\text{--}6\text{mm}$), retrusion, and lateral grinding excursion.
+  * **Interactive Speech Simulator:** Real-time jaw cadence engine generating rhythmic speech articulation curves and syllable stress cycles.
+  * **Letter & Phonics Studio:** Complete phonemic catalog (vowels, bilabials, labiodentals, dentals, velars, glottals) with phonetic descriptions, viseme shape preview, and audible Web Speech API pronunciation.
+  * **Continuous Anatomical Sentence Pronunciation:** Automated speech synthesis that continuously articulates full sentences with synchronized mandibular and lip movement.
+  * **Motion Recording & Trajectory Playback:** Record multi-parameter kinematic trajectories, loop playback in real time, and inspect bone angle vectors.
+* **👤 100% Complete Z-Anatomy Body Skin & Biomechanical Elasticity:**
+  * **256 Verified Regional Skin Meshes:** Authentic anatomical surface mesh with zero geometry cut-outs, missing triangles, or holes.
+  * **Procedural Facial Elasticity:** Lower facial tissues (mental chin, oral lips, mentolabial sulcus, buccal cheeks, submandibular triangle) deform elastically in sync with bone motion.
+  * **Volume-Preserving Cushioning:** Outward $+Y/+Z$ tissue compensation prevents moving teeth or mandibular bone from piercing or clipping through the skin.
+  * **Pulmonary Breathing Dynamics:** Pectoral and thoracic skin smoothly expands anteriorly and laterally synchronized with respiratory ventilation.
+* **🖱️ Universal Unified Raycasting & Deep Sky Blue Glow (`#0ea5e9`):**
+  * **Single-Pass Root Raycasting:** Unified pointer handling across all loaded anatomical systems without conflict or cancellation.
+  * **Vibrant Deep Sky Blue Glow:** Immediate visual feedback highlighting hovered bones, organs, vessels, and skin regions.
+  * **Smooth Spherical Camera Zoom (Cubic Easing):** Clicking any anatomical structure computes its exact 3D bounding volume and smoothly frames the camera directly onto that organ.
+* **🔊 Per-Message Audio Synthesis & Listen Controls:**
+  * **Individual Message Read-Aloud:** Every chat bubble (including the initial welcome guide) features dedicated **🔊 Listen / ⏹️ Stop** toggle buttons.
+  * **Visual Speech State Feedback:** Real-time speaker pulse animations indicate which message is actively being pronounced.
+* **Dynamic X-Ray & Peel-Back Vision:** Dynamic material manipulation allows the rendering engine to hide or make muscle/bone layers transparent, exposing deep internal organs when referenced by the AI.
+* **GPU-Accelerated Heartbeat Animation:** Conceptual cardiac cycles (atrial contraction, ventricular contraction, and valve closure rebounds) are animated in real-time directly on the GPU using custom vertex shaders.
+* **Selection-to-Input Sync:** Clicking any organ in the 3D viewport or browsing the anatomical hierarchy sidebar automatically focuses the region, highlights it, and populates the chat box with its corresponding slash command.
+* **Contextual Command Palette:** Support for slash commands (e.g., `/head`, `/abdomen`, `/Epigastric Region`) to trigger automated zooming, side-matching, and orbital rotations.
+* **🫁 Multi-Planar Volumetric Sectioning (MPR):** Interactive sagittal ($X$), coronal ($Z$), and axial ($Y$) clipping planes allow peeling through solid anatomy to inspect internal pathology.
+* **🧠 Stratified Layer Explosion & Mobile Carousel:** 3D exploded layout for desktop and touch carousel mode for mobile.
 
 ---
 
-## 📦 Installation & Quick Start
+## 🛠️ Technical Architecture
 
-### Prerequisites
-* **Node.js**: v18.0 or higher
-* **npm**: v9.0 or higher
+SOMA is built on a modular, decoupled architecture consisting of the following key pillars:
 
-### Setup Steps
-```bash
-# 1. Clone the repository
-git clone https://github.com/manjunath-27-idea/SOMA.git
-cd SOMA
+### 1. 3D Graphics & Render Pipeline
+* **React Three Fiber (R3F) & Drei:** A React wrapper for Three.js. It handles the WebGL scene graph, camera setups, lights, and rendering cycles.
+* **On-Demand Lazy Loading:** Model components (e.g. Visceral, Nervous, Cardio) are lazy-loaded dynamically using R3F's `<Suspense>` boundary only when enabled in the Explorer Sidebar. This minimizes initial payload size and paint latency.
+* **Preloading:** The base anatomy skeleton model (`SkeletonJoints.glb`) is pre-loaded via `useGLTF.preload` to render the initial frame instantly.
 
-# 2. Install dependencies
-npm install
+### 2. GPU-Accelerated Heartbeat Shaders
+* **Vertex Shader Deformations:** Instead of animating mesh shapes on the CPU, SOMA injects GLSL code directly into standard Three.js materials via `onBeforeCompile`.
+* **uniform Time Synced:** An atrial/ventricular contraction curve deforms the heart vertices along their normals in real-time, synchronized with the heartbeat frequency (BPM) parameter.
 
-# 3. Start local development server
-npm run dev
+### 3. Layout and Resizing System
+* **Dynamic Sidebar Resizing:** Custom React hooks listen to drag events on left and right resize borders. Sidebars support adjustable limits (`MIN_WIDTH`, `MAX_WIDTH`) and transition overrides to prevent lag during dragging.
+* **Desktop vs. Mobile Viewports:** 
+  * **Desktop:** Displays sidebars side-by-side with resizable bounds and syncs Top Navigation headers.
+  * **Mobile:** Collapses the right sidebar by default. The chat box floats at `bottom: 70px` (avoiding mobile browser address bars) and overlays a center-aligned minimal region information HUD.
 
-# 4. Open in browser
-# Navigate to http://localhost:5173/
-```
+### 4. 3D Exploded View & Carousel
+* **Desktop exploded layout:** Translates active systems horizontally along the X-axis. Spacing factor calculates dynamically based on R3F's `viewport.width` to fit all components cleanly on screen without clipping.
+* **Mobile exploded layout:** Arranges layers into a virtual horizontal sliding carousel. Uses vertically-centered, frameless edge arrow button overlays (`ChevronLeft`, `ChevronRight`) allowing users to cycle through systems one-by-one, with active layer info rendered inside the top-left HUD.
 
-### Production Build
-```bash
-npm run build
-npm run preview
-```
+### 5. Generative AI Cognitive Layer
+* **Puter.js & Gemini API Integration:** Integrates Puter's keyless AI backend and direct Gemini endpoints to query advanced medical LLMs on the cloud.
+* **Contextual Parsing:** Translates natural language responses, matching them against coordinate indices and slash commands to trigger animations and camera zooms in lockstep.
+* **Credentials Manager:** Offers a dual-fallback setup allowing users to use either their linked Puter Profile or input their custom Gemini API key.
 
 ---
 
-## 🔍 Interactive Slash Commands
+## 🌐 CDN Asset Delivery
 
-Type slash commands directly in chat to immediately focus and highlight specific anatomical regions:
+To optimize loading times (especially on mobile devices) and reduce bandwidth consumption on the hosting server, SOMA loads its large 3D models (`SkeletonJoints.glb`, `human_model.glb`, `Cardiovascular_system.glb`, `Nervous_system.glb`, `Visceral_systems.glb`, `Heart.glb`) via a Content Delivery Network (CDN).
 
-| Slash Command | Target Anatomical Structure |
-| :--- | :--- |
-| `/Head` | Cranial vault, facial bones, and head skin |
-| `/Mandible` | Lower jaw, temporomandibular joint, and chin |
-| `/Heart` | High-definition cardiac chambers, aorta, and coronary vessels |
-| `/Brain` | Cerebral hemispheres, cerebellum, and brainstem |
-| `/Lungs` | Right and left pulmonary lobes, trachea, and bronchi |
-| `/Pectoral` | Thoracic anterior wall and pectoral musculature |
-| `/Liver` | Hepatic lobes, gallbladder, and portal vasculature |
-| `/Skeleton` | Full skeletal framework |
+* **CDN Provider:** [jsDelivr](https://www.jsdelivr.com/) (cached globally at edge servers with low-latency delivery).
+* **Base CDN URL:** `https://cdn.jsdelivr.net/gh/manjunath-27-idea/SOMA@main/public`
+* **Local Fallback:** Development assets are kept in the `/public` folder and can be loaded locally by editing the `GLB_CDN_URL` prefix inside [src/Model.jsx](file:///c:/Users/91849/AntiGravityProjects/SOMA/src/Model.jsx).
+
+---
+
+## 📦 Installation & Setup
+
+1. **Install Dependencies:**
+   ```bash
+   npm install
+   ```
+2. **Run in Development Mode:**
+   ```bash
+   npm run dev
+   ```
+3. **Build for Production:**
+   ```bash
+   npm run build
+   ```
+4. **Preview Production Build:**
+   ```bash
+   npm run preview
+   ```
+
+---
+
+## 🔍 Slash Command Examples
+
+* `/Head` — Automatically focuses and frames the cranial region.
+* `/Neck` — Zooms into the cervical vertebrae and neck musculature.
+* `/Epigastric Region` — Focuses and highlights abdominal regions.
+* `/Mandible` — Lower jaw, temporomandibular joint, and chin.
+* `/Heart` — High-definition cardiac chambers, aorta, and coronary vessels.
+* `/Brain` — Cerebral hemispheres, cerebellum, and brainstem.
+* `/Lungs` — Right and left pulmonary lobes, trachea, and bronchi.
+* `/Left Epigastric Region, Left Umbilical Region` — Highlights multiple specific structures simultaneously.
+
+---
+
+## 🎯 Mission Statement
+
+The goal of Project SOMA is to democratize medical knowledge. By turning a complex 3D human atlas into a conversational partner, we make the study of human biology intuitive, accessible, and interactive for students, medical professionals, and curious minds alike.
 
 ---
 
