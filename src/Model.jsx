@@ -44,33 +44,43 @@ const FresnelShader = {
       float intensity = uFresnelBias + uFresnelScale * pow(1.0 - max(0.0, dot(normal, viewDir)), uFresnelPower);
       intensity = clamp(intensity, 0.0, 1.0);
       
-      vec4 finalColor = vec4(uColor, intensity * uOpacity);
-
-      // Apply clipping highlight boundary glow
-      float minGlow = 0.0;
-      if (uClipEnabledX > 0.5) {
-        float dist = abs(vWorldPosition.x - uClipX);
-        if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
-      }
-      if (uClipEnabledY > 0.5) {
-        float dist = abs(vWorldPosition.y - uClipY);
-        if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
-      }
-      if (uClipEnabledZ > 0.5) {
-        float dist = abs(vWorldPosition.z - uClipZ);
-        if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
-      }
-
-      if (minGlow > 0.01) {
-        finalColor.rgb = mix(finalColor.rgb, uClipGlowColor, minGlow * 0.85);
-      }
-
-      gl_FragColor = finalColor;
+      gl_FragColor = vec4(uColor, intensity * uOpacity);
     }
   `
 };
 
-
+// Comprehensive Phonics A-Z & Speech Sound Biomechanical Viseme Profiles
+export const PHONICS_A_TO_Z = {
+  A: { name: 'A /æ/ (Apple)', angle: 6.8, protrusion: 0.0005, category: 'Open Vowel' },
+  B: { name: 'B /b/ (Bat)', angle: 0.2, protrusion: 0.0, category: 'Bilabial Stop' },
+  C: { name: 'C /k/ (Cat)', angle: 2.4, protrusion: 0.0, category: 'Velar Plosive' },
+  D: { name: 'D /d/ (Dog)', angle: 1.8, protrusion: 0.0002, category: 'Alveolar Stop' },
+  E: { name: 'E /e/ (Egg)', angle: 4.2, protrusion: 0.0003, category: 'Front Vowel' },
+  F: { name: 'F /f/ (Fish)', angle: 1.2, protrusion: -0.0008, category: 'Labiodental' },
+  G: { name: 'G /g/ (Goat)', angle: 2.6, protrusion: 0.0, category: 'Velar Stop' },
+  H: { name: 'H /h/ (Hat)', angle: 3.5, protrusion: 0.0, category: 'Glottal Fricative' },
+  I: { name: 'I /ɪ/ (Igloo)', angle: 2.2, protrusion: 0.0002, category: 'Close Vowel' },
+  J: { name: 'J /dʒ/ (Jug)', angle: 2.8, protrusion: 0.0006, category: 'Postalveolar Affricate' },
+  K: { name: 'K /k/ (Kite)', angle: 2.4, protrusion: 0.0, category: 'Velar Stop' },
+  L: { name: 'L /l/ (Lion)', angle: 2.6, protrusion: 0.0002, category: 'Alveolar Lateral' },
+  M: { name: 'M /m/ (Monkey)', angle: 0.1, protrusion: 0.0, category: 'Bilabial Nasal' },
+  N: { name: 'N /n/ (Nest)', angle: 1.6, protrusion: 0.0002, category: 'Alveolar Nasal' },
+  O: { name: 'O /ɒ/ (Orange)', angle: 5.4, protrusion: 0.0008, category: 'Rounded Open Vowel' },
+  P: { name: 'P /p/ (Pig)', angle: 0.2, protrusion: 0.0, category: 'Bilabial Plosive' },
+  Q: { name: 'Q /kw/ (Queen)', angle: 3.8, protrusion: 0.0006, category: 'Labialized Velar' },
+  R: { name: 'R /r/ (Rabbit)', angle: 3.2, protrusion: 0.0004, category: 'Alveolar Approximant' },
+  S: { name: 'S /s/ (Sun)', angle: 1.2, protrusion: 0.0002, category: 'Alveolar Sibilant' },
+  T: { name: 'T /t/ (Tiger)', angle: 1.6, protrusion: 0.0002, category: 'Alveolar Plosive' },
+  U: { name: 'U /ʌ/ (Umbrella)', angle: 4.6, protrusion: 0.0004, category: 'Mid Vowel' },
+  V: { name: 'V /v/ (Van)', angle: 1.2, protrusion: -0.0008, category: 'Labiodental' },
+  W: { name: 'W /w/ (Watch)', angle: 3.0, protrusion: 0.0008, category: 'Labio-velar' },
+  X: { name: 'X /ks/ (Box)', angle: 2.2, protrusion: 0.0002, category: 'Compound Fricative' },
+  Y: { name: 'Y /j/ (Yellow)', angle: 2.8, protrusion: 0.0004, category: 'Palatal Approximant' },
+  Z: { name: 'Z /z/ (Zebra)', angle: 1.2, protrusion: 0.0002, category: 'Voiced Sibilant' },
+  TH: { name: 'TH /θ/ (Thumb)', angle: 1.5, protrusion: 0.0005, category: 'Dental Fricative' },
+  CH: { name: 'CH /tʃ/ (Chair)', angle: 2.6, protrusion: 0.0006, category: 'Affricate' },
+  SH: { name: 'SH /ʃ/ (Ship)', angle: 2.2, protrusion: 0.0006, category: 'Postalveolar' }
+};
 
 // Pristine Smooth Sclera Base Texture Generator (Blood Vessels Removed)
 let cachedScleraTexture = null;
@@ -687,7 +697,7 @@ function HeartPrimitive({
               if ('metalness' in mat) mat.metalness = 0.2;
               mat.needsUpdate = true;
             } else if (isHovered) {
-              mat.color.set('#cbd5e1');
+              mat.color.set('#0ea5e9');
               mat.map = null;
               mat.normalMap = null;
               mat.bumpMap = null;
@@ -695,7 +705,7 @@ function HeartPrimitive({
               mat.metalnessMap = null;
               mat.opacity = 0.95;
               mat.transparent = true;
-              if ('roughness' in mat) mat.roughness = 0.6;
+              if ('roughness' in mat) mat.roughness = 0.3;
               if ('metalness' in mat) mat.metalness = 0.1;
               mat.needsUpdate = true;
             } else {
@@ -874,9 +884,24 @@ export function getVisceralMeshSubsystem(meshName, object = null) {
 }
 
 // Medical-grade biological realistic coloration and PBR properties for all visceral organs
-export function getVisceralBiologicalMaterial(meshName) {
-  if (!meshName) return null;
-  const n = meshName.toLowerCase().replace(/[_.]/g, ' ');
+export function getVisceralBiologicalMaterial(meshName, object = null, matName = '') {
+  let combinedNames = [meshName || ''];
+  if (object) {
+    let p = object.parent;
+    while (p && p.name && p.name !== 'Scene' && p.name !== 'Scene001') {
+      combinedNames.push(p.name);
+      p = p.parent;
+    }
+    if (object.material) {
+      if (Array.isArray(object.material)) {
+        object.material.forEach(m => m && m.name && combinedNames.push(m.name));
+      } else if (object.material.name) {
+        combinedNames.push(object.material.name);
+      }
+    }
+  }
+  if (matName) combinedNames.push(matName);
+  const n = combinedNames.join(' ').toLowerCase().replace(/[_.]/g, ' ');
 
   // 1. URINARY SYSTEM
   if (n.includes('kidney') && !n.includes('renal pelvis')) {
@@ -900,22 +925,22 @@ export function getVisceralBiologicalMaterial(meshName) {
     return { color: '#c86d63', roughness: 0.42, metalness: 0.0 };
   }
 
-  // 2. REPRODUCTIVE SYSTEM
-  if (n.includes('testis') || n.includes('testes')) {
-    // Testes: glistening pearl / bluish-silver tunica albuginea
-    return { color: '#c4d3e2', roughness: 0.25, metalness: 0.08 };
+  // 2. REPRODUCTIVE SYSTEM (MALE & FEMALE)
+  if (n.includes('testis') || n.includes('testes') || n.includes('testic') || n.includes('orch') || n.includes('scrot')) {
+    // Testes: glistening vascular rose-pink tunica albuginea
+    return { color: '#e17a8e', roughness: 0.28, metalness: 0.05 };
   }
   if (n.includes('epididym')) {
-    // Epididymis: lobulated warm buff-tan
-    return { color: '#c68846', roughness: 0.40, metalness: 0.0 };
+    // Epididymis: lobulated warm golden-tan
+    return { color: '#d97706', roughness: 0.40, metalness: 0.0 };
   }
   if (n.includes('ductus') || n.includes('deferens') || n.includes('vas deferens')) {
     // Ductus (Vas) Deferens: smooth glistening cord-like ivory white
-    return { color: '#eee7d8', roughness: 0.28, metalness: 0.05 };
+    return { color: '#fef08a', roughness: 0.28, metalness: 0.05 };
   }
   if (n.includes('seminal')) {
     // Seminal Vesicles / Glands: lobulated golden amber-tan
-    return { color: '#ca9436', roughness: 0.38, metalness: 0.0 };
+    return { color: '#ca8a04', roughness: 0.38, metalness: 0.0 };
   }
   if (n.includes('prostate')) {
     // Prostate Gland: firm fibromuscular glandular walnut-tan
@@ -925,7 +950,7 @@ export function getVisceralBiologicalMaterial(meshName) {
     // Ejaculatory Ducts: delicate ductal beige
     return { color: '#e0d0bc', roughness: 0.38, metalness: 0.0 };
   }
-  if (n.includes('glans penis')) {
+  if (n.includes('glans penis') || n.includes('penis')) {
     // Glans Penis: delicate vascular mucosal rose-pink
     return { color: '#ba4052', roughness: 0.30, metalness: 0.05 };
   }
@@ -937,8 +962,46 @@ export function getVisceralBiologicalMaterial(meshName) {
     // Corpus Spongiosum: spongy erectile vascular rose-red
     return { color: '#942a3c', roughness: 0.36, metalness: 0.05 };
   }
+  if (n.includes('uterus') || n.includes('womb') || n.includes('myometri') || n.includes('endometri')) {
+    // Uterus: thick muscular rose-red
+    return { color: '#c75d6e', roughness: 0.35, metalness: 0.02 };
+  }
+  if (n.includes('ovary') || n.includes('ovaries')) {
+    // Ovaries: delicate pearlescent pinkish-white
+    return { color: '#df9aa6', roughness: 0.32, metalness: 0.05 };
+  }
+  if (n.includes('uterine tube') || n.includes('fallopian') || n.includes('salpinx')) {
+    // Fallopian tubes: delicate tubular rose-pink
+    return { color: '#d4808c', roughness: 0.36, metalness: 0.0 };
+  }
+  if (n.includes('vagina') || n.includes('vulva')) {
+    // Vagina: mucosal rose
+    return { color: '#bf5868', roughness: 0.38, metalness: 0.0 };
+  }
 
-  // 3. ENDOCRINE GLANDS
+  // 3. RESPIRATORY SYSTEM (AIRWAYS, LUNGS & ITS SUPPLIES)
+  if (n.includes('epiglott') || n.includes('cricoid') || n.includes('arytenoid') || n.includes('thyroid cartilage') || n.includes('larynx') || n.includes('vocal')) {
+    // Epiglottis & Laryngeal Cartilages: glistening hyaline & elastic pale sky-blue cartilage
+    return { color: '#93c5fd', roughness: 0.28, metalness: 0.08 };
+  }
+  if (n.includes('trachea')) {
+    // Trachea: hyaline cartilaginous rings with vivid cyan-blue sheen
+    return { color: '#38bdf8', roughness: 0.30, metalness: 0.08 };
+  }
+  if (n.includes('bronch') || n.includes('carina')) {
+    // Bronchial Tree & Segmental Airway Supplies: vivid branching blue-cyan
+    return { color: '#0ea5e9', roughness: 0.32, metalness: 0.08 };
+  }
+  if (n.includes('lung') || n.includes('pulmo') || n.includes('lobe') || n.includes('alveol')) {
+    // Lungs (all lobes): rich warm biological spongy lung pink-red
+    return { color: '#d2584e', roughness: 0.42, metalness: 0.0 };
+  }
+  if (n.includes('pleura')) {
+    // Pleura: glistening serous membrane
+    return { color: '#d8e6eb', roughness: 0.25, metalness: 0.05 };
+  }
+
+  // 4. ENDOCRINE GLANDS
   if (n.includes('parathyroid')) {
     // Parathyroid Glands: small ochre/mustard-gold glands
     return { color: '#d49b2a', roughness: 0.42, metalness: 0.0 };
@@ -955,8 +1018,12 @@ export function getVisceralBiologicalMaterial(meshName) {
     // Pituitary & Pineal: delicate neuro-endocrine pinkish-tan
     return { color: '#bf7c85', roughness: 0.38, metalness: 0.0 };
   }
+  if (n.includes('thymus')) {
+    // Thymus: lymphoid pale yellowish-pink
+    return { color: '#e0a899', roughness: 0.40, metalness: 0.0 };
+  }
 
-  // 4. DIGESTIVE & RESPIRATORY ACCENTS
+  // 5. DIGESTIVE TRACT & ACCESSORIES
   if (n.includes('gallbladder') || n.includes('bile duct')) {
     // Biliary System: vivid bile/emerald olive green
     return { color: '#3b7024', roughness: 0.32, metalness: 0.05 };
@@ -968,11 +1035,39 @@ export function getVisceralBiologicalMaterial(meshName) {
   if (n.includes('pancreatic duct')) {
     return { color: '#ede2d2', roughness: 0.38, metalness: 0.0 };
   }
-  if (n.includes('liver') || n.includes('segment of liver')) {
+  if (n.includes('liver') || n.includes('segment of liver') || n.startsWith('organ')) {
     // Liver parenchyma: rich deep hepatic reddish-brown
     return { color: '#7a2418', roughness: 0.34, metalness: 0.05 };
   }
-  if (n.includes('omentum') || n.includes('mesentery') || n.includes('mesocolon')) {
+  if (n.includes('stomach') || n.includes('gaster') || n.includes('fundus') || n.includes('pylor') || n.includes('cardia')) {
+    // Stomach: muscular mucosal warm gastric pink-red
+    return { color: '#d96b60', roughness: 0.36, metalness: 0.02 };
+  }
+  if (n.includes('esophag') || n.includes('oesophag') || n.includes('pharynx')) {
+    // Esophagus & Pharyngeal tube: fibromuscular pink
+    return { color: '#c86d63', roughness: 0.38, metalness: 0.0 };
+  }
+  if (n.includes('duoden') || n.includes('jejun') || n.includes('ileum') || n.includes('small intestine')) {
+    // Small Intestine: rich warm mucosal salmon pink
+    return { color: '#e89582', roughness: 0.34, metalness: 0.02 };
+  }
+  if (n.includes('colon') || n.includes('cecum') || n.includes('caecum') || n.includes('rectum') || n.includes('large intestine') || n.includes('intestine')) {
+    // Large Intestine / Colon: muscular reddish-tan
+    return { color: '#b3594d', roughness: 0.38, metalness: 0.02 };
+  }
+  if (n.includes('spleen') || n.includes('lien')) {
+    // Spleen: deep vascular splenic maroon
+    return { color: '#5c1c24', roughness: 0.32, metalness: 0.05 };
+  }
+  if (n.includes('parotid') || n.includes('submandibular') || n.includes('sublingual') || n.includes('salivary')) {
+    // Salivary Glands: lobulated warm glandular buff
+    return { color: '#d49265', roughness: 0.40, metalness: 0.0 };
+  }
+  if (n.includes('tongue') || n.includes('palate')) {
+    // Tongue & Oral Cavity: vascular mucosal red-pink
+    return { color: '#c94252', roughness: 0.38, metalness: 0.02 };
+  }
+  if (n.includes('omentum') || n.includes('mesentery') || n.includes('mesocolon') || n.includes('peritoneum')) {
     // Peritoneal adipose / fatty fold: translucent golden cream
     return { color: '#ecdca8', roughness: 0.50, metalness: 0.0 };
   }
@@ -983,9 +1078,14 @@ export function getVisceralBiologicalMaterial(meshName) {
   if (n.includes('appendix')) {
     return { color: '#c97262', roughness: 0.40, metalness: 0.0 };
   }
-  if (n.includes('trachea') || n.includes('bronch') || n.includes('cartilage') || n.includes('cricoid')) {
-    // Hyaline cartilaginous rings & airway: glistening bluish-white / pale cyan-tinted cartilage
+  if (n.includes('cartilage')) {
     return { color: '#d5e9f0', roughness: 0.30, metalness: 0.08 };
+  }
+  if (n.includes('ligament')) {
+    return { color: '#ccfff7', roughness: 0.35, metalness: 0.05 };
+  }
+  if (n.includes('mucosa')) {
+    return { color: '#d96b60', roughness: 0.36, metalness: 0.02 };
   }
 
   return null;
@@ -1360,6 +1460,8 @@ export function Model({
   },
   heartbeatActive = false,
   heartbeatBpm = 72,
+  breathingActive = false,
+  breathingRate = 14,
   layerOpacities = { body: 0.15, skeleton: 1.0, cardio: 1.0, heart: 1.0, nervous: 1.0, visceral: 1.0 },
   clipX = 0,
   clipY = 0,
@@ -1368,7 +1470,11 @@ export function Model({
   clipEnabledY = false,
   clipEnabledZ = false,
   enableArrhythmia = 'none',
-  onPlayHeartSound = null
+  onPlayHeartSound = null,
+  jawSpeechActive = false,
+  jawSpeechPhoneme = 'sentence',
+  jawSpeechAngle = 0,
+  skeletonTrainingState = null
 }) {
   const { gl } = useThree();
   useEffect(() => {
@@ -1393,7 +1499,7 @@ export function Model({
   const planeY = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
   const planeZ = useRef(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0));
 
-  // Custom compiled shader wrapper
+  // Custom compiled shader wrapper (clean standard clipping without artificial light fringes)
   const compileCustomShader = (material, isCardio = false) => {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = globalUniformsRef.current.uTime;
@@ -1404,61 +1510,6 @@ export function Model({
       shader.uniforms.uClipEnabledX = globalUniformsRef.current.uClipEnabledX;
       shader.uniforms.uClipEnabledY = globalUniformsRef.current.uClipEnabledY;
       shader.uniforms.uClipEnabledZ = globalUniformsRef.current.uClipEnabledZ;
-      shader.uniforms.uClipGlowColor = globalUniformsRef.current.uClipGlowColor;
-
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <common>',
-        `#include <common>
-         varying vec4 vWorldPosition;`
-      );
-
-      shader.vertexShader = shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-         vWorldPosition = modelMatrix * vec4(position, 1.0);`
-      );
-
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <common>',
-        `#include <common>
-         varying vec4 vWorldPosition;
-         uniform float uTime;
-         uniform float uClipX;
-         uniform float uClipY;
-         uniform float uClipZ;
-         uniform float uClipEnabledX;
-         uniform float uClipEnabledY;
-         uniform float uClipEnabledZ;
-         uniform vec3 uClipGlowColor;`
-      );
-
-      let outputGlowInject = `
-        // Custom clipping plane edge glow rendering
-        float minGlow = 0.0;
-        if (uClipEnabledX > 0.5) {
-          float dist = abs(vWorldPosition.x - uClipX);
-          if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
-        }
-        if (uClipEnabledY > 0.5) {
-          float dist = abs(vWorldPosition.y - uClipY);
-          if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
-        }
-        if (uClipEnabledZ > 0.5) {
-          float dist = abs(vWorldPosition.z - uClipZ);
-          if (dist < 0.015) minGlow = max(minGlow, 1.0 - (dist / 0.015));
-        }
-        
-        if (minGlow > 0.01) {
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, uClipGlowColor, minGlow * 0.85);
-        }
-      `;
-
-
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <dithering_fragment>',
-        `#include <dithering_fragment>
-         ${outputGlowInject}`
-      );
     };
   };
 
@@ -1524,6 +1575,39 @@ export function Model({
 
   // Stores initial rest positions of all layered meshes
   const meshOriginalPositionsRef = useRef(new Map());
+
+  // Ref to store lung meshes, original transforms, and breathing expansion phase
+  const lungAnimationRef = useRef({
+    initialized: false,
+    leftLungMeshes: [],
+    rightLungMeshes: [],
+    bronchialMeshes: [],
+    originalTransforms: new Map(), // mesh.id -> { position: Vector3, scale: Vector3 }
+    breathingPhase: 0,
+    currentFactor: 0
+  });
+
+  // Ref to store skeleton mandible and lower teeth meshes for synchronous articulation
+  const mandibleAnimationRef = useRef({
+    initialized: false,
+    meshes: [], // Array of { mesh, origPos, origQuat, origScale }
+    currentAngle: 0,
+    currentTransY: 0,
+    currentTransZ: 0,
+    currentLateral: 0,
+    currentYaw: 0,
+    time: 0
+  });
+
+  // Ref to store facial skin meshes (lips, chin, cheeks, eyelids) for realistic human elastic deformation
+  const facialSkinAnimationRef = useRef({
+    initialized: false,
+    eyelidMeshes: [], // Array of { mesh, origPos, origQuat, origScale, isLeft }
+    jawSkinMeshes: [], // Array of { mesh, origPos, origQuat, origScale, weight }
+    chestSkinMeshes: [], // Array of { mesh, origPos, origQuat, origScale, isLeft }
+    blinkTime: 0,
+    blinkInterval: 3.5
+  });
 
   useEffect(() => {
     const handleMouseLeave = () => { isMouseInViewportRef.current = false; };
@@ -1779,6 +1863,551 @@ export function Model({
         const orig = originalTransforms.get(mesh.uuid);
         if (orig) mesh.scale.copy(orig.scale).multiplyScalar(pScale);
       });
+    }
+
+    // 4. ANATOMICALLY-CONSTRAINED LUNGS EXPANSION & CONTRACTION (BREATHING KINEMATICS)
+    if (visceral && visceral.scene) {
+      const la = lungAnimationRef.current;
+      if (!la.initialized) {
+        la.superiorRightMeshes = [];
+        la.middleRightMeshes = [];
+        la.inferiorRightMeshes = [];
+        la.superiorLeftMeshes = [];
+        la.inferiorLeftMeshes = [];
+        la.bronchialMeshes = [];
+
+        visceral.scene.traverse((child) => {
+          if (child.isMesh) {
+            const nameLower = (child.name || '').toLowerCase();
+            const parentNameLower = (child.parent?.name || '').toLowerCase();
+            const matNameLower = (child.material?.name || '').toLowerCase();
+            const fullName = `${nameLower} ${parentNameLower} ${matNameLower}`;
+
+            if (fullName.includes('lung') || fullName.includes('pulmo') || fullName.includes('lobe')) {
+              // Compute local geometry bounding box center to scale strictly around local centroid
+              if (child.geometry) {
+                child.geometry.computeBoundingBox();
+              }
+              const localCenter = new THREE.Vector3();
+              if (child.geometry && child.geometry.boundingBox) {
+                child.geometry.boundingBox.getCenter(localCenter);
+              }
+
+              la.originalTransforms.set(child.id, {
+                position: child.position.clone(),
+                scale: child.scale.clone(),
+                localCenter: localCenter
+              });
+
+              const isLeft = fullName.includes('left') || fullName.includes('.l') || nameLower.includes('left');
+              if (isLeft) {
+                if (fullName.includes('superior') || fullName.includes('upper') || fullName.includes('lingul')) {
+                  la.superiorLeftMeshes.push(child);
+                } else {
+                  la.inferiorLeftMeshes.push(child);
+                }
+              } else {
+                if (fullName.includes('superior') || fullName.includes('upper')) {
+                  la.superiorRightMeshes.push(child);
+                } else if (fullName.includes('middle')) {
+                  la.middleRightMeshes.push(child);
+                } else {
+                  la.inferiorRightMeshes.push(child);
+                }
+              }
+            } else if (fullName.includes('bronch') || fullName.includes('trachea')) {
+              if (child.geometry) {
+                child.geometry.computeBoundingBox();
+              }
+              const localCenter = new THREE.Vector3();
+              if (child.geometry && child.geometry.boundingBox) {
+                child.geometry.boundingBox.getCenter(localCenter);
+              }
+
+              la.originalTransforms.set(child.id, {
+                position: child.position.clone(),
+                scale: child.scale.clone(),
+                localCenter: localCenter
+              });
+              la.bronchialMeshes.push(child);
+            }
+          }
+        });
+        la.initialized = true;
+      }
+
+      if (breathingActive) {
+        const bps = (breathingRate || 14) / 60; // Breaths per second (default 14 BPM = ~0.233 Hz)
+        la.breathingPhase = (la.breathingPhase + delta * bps) % 1.0;
+        const p = la.breathingPhase;
+
+        // Physiological Inspiration (0.0 to 0.40), Plateau (0.40 to 0.45), Passive Recoil (0.45 to 1.0)
+        let targetFactor = 0.0;
+        if (p < 0.40) {
+          const u = p / 0.40;
+          // Smooth biological S-curve inspiration
+          targetFactor = Math.sin((u * Math.PI) / 2) ** 2;
+        } else if (p < 0.45) {
+          // Peak tidal volume plateau
+          targetFactor = 1.0;
+        } else {
+          // Passive elastic recoil expiration
+          const u = (p - 0.45) / 0.55;
+          targetFactor = Math.cos((u * Math.PI) / 2) ** 2;
+        }
+
+        // Smoothly interpolate factor for natural organic fluid motion
+        la.currentFactor = THREE.MathUtils.lerp(la.currentFactor, targetFactor, Math.min(1.0, delta * 12.0));
+      } else {
+        // Smoothly return to resting baseline when paused
+        la.currentFactor = THREE.MathUtils.lerp(la.currentFactor, 0.0, Math.min(1.0, delta * 5.0));
+      }
+
+      const f = la.currentFactor;
+      if (f > 0.0001 || breathingActive) {
+        // --- 1. SUPERIOR LOBES (APICAL ANCHORING - Zero upward drift, gentle upper expansion) ---
+        const supScaleX = 1.0 + 0.035 * f;
+        const supScaleY = 1.0 + 0.038 * f; // World Z forward (+Y local)
+        const supScaleZ = 1.0 + 0.022 * f; // World Y height (+Z local)
+
+        // Superior Right Lobe (+X lateral, stable Y, +Z forward)
+        la.superiorRightMeshes?.forEach((mesh) => {
+          const orig = la.originalTransforms.get(mesh.id);
+          if (orig) {
+            mesh.scale.set(orig.scale.x * supScaleX, orig.scale.y * supScaleY, orig.scale.z * supScaleZ);
+            const pX = (supScaleX - 1.0) * orig.localCenter.x;
+            const pY = (supScaleY - 1.0) * orig.localCenter.y;
+            const pZ = (supScaleZ - 1.0) * orig.localCenter.z;
+
+            mesh.position.set(
+              orig.position.x - pX + 0.0010 * f,
+              orig.position.y - pY + 0.0012 * f,
+              orig.position.z - pZ
+            );
+          }
+        });
+
+        // Superior Left Lobe (-X lateral, stable Y, +Z forward with cardiac notch contouring)
+        la.superiorLeftMeshes?.forEach((mesh) => {
+          const orig = la.originalTransforms.get(mesh.id);
+          if (orig) {
+            mesh.scale.set(orig.scale.x * supScaleX, orig.scale.y * supScaleY, orig.scale.z * supScaleZ);
+            const pX = (supScaleX - 1.0) * orig.localCenter.x;
+            const pY = (supScaleY - 1.0) * orig.localCenter.y;
+            const pZ = (supScaleZ - 1.0) * orig.localCenter.z;
+
+            mesh.position.set(
+              orig.position.x - pX - 0.0010 * f,
+              orig.position.y - pY + 0.0012 * f,
+              orig.position.z - pZ
+            );
+          }
+        });
+
+        // --- 2. MIDDLE RIGHT LOBE (Costal widening and gentle downward excursion) ---
+        const midScaleX = 1.0 + 0.046 * f;
+        const midScaleY = 1.0 + 0.050 * f;
+        const midScaleZ = 1.0 + 0.038 * f;
+
+        la.middleRightMeshes?.forEach((mesh) => {
+          const orig = la.originalTransforms.get(mesh.id);
+          if (orig) {
+            mesh.scale.set(orig.scale.x * midScaleX, orig.scale.y * midScaleY, orig.scale.z * midScaleZ);
+            const pX = (midScaleX - 1.0) * orig.localCenter.x;
+            const pY = (midScaleY - 1.0) * orig.localCenter.y;
+            const pZ = (midScaleZ - 1.0) * orig.localCenter.z;
+
+            mesh.position.set(
+              orig.position.x - pX + 0.0015 * f,
+              orig.position.y - pY + 0.0018 * f,
+              orig.position.z - pZ + 0.0018 * f // Gentle downward excursion in World Y (Local +Z)
+            );
+          }
+        });
+
+        // --- 3. INFERIOR BASAL LOBES (Diaphragmatic base descent and costodiaphragmatic filling) ---
+        const infScaleX = 1.0 + 0.052 * f;
+        const infScaleY = 1.0 + 0.055 * f;
+        const infScaleZ = 1.0 + 0.046 * f;
+
+        // Inferior Right Lobe
+        la.inferiorRightMeshes?.forEach((mesh) => {
+          const orig = la.originalTransforms.get(mesh.id);
+          if (orig) {
+            mesh.scale.set(orig.scale.x * infScaleX, orig.scale.y * infScaleY, orig.scale.z * infScaleZ);
+            const pX = (infScaleX - 1.0) * orig.localCenter.x;
+            const pY = (infScaleY - 1.0) * orig.localCenter.y;
+            const pZ = (infScaleZ - 1.0) * orig.localCenter.z;
+
+            mesh.position.set(
+              orig.position.x - pX + 0.0018 * f,
+              orig.position.y - pY + 0.0020 * f,
+              orig.position.z - pZ + 0.0032 * f // Diaphragmatic descent into costodiaphragmatic recess
+            );
+          }
+        });
+
+        // Inferior Left Lobe
+        la.inferiorLeftMeshes?.forEach((mesh) => {
+          const orig = la.originalTransforms.get(mesh.id);
+          if (orig) {
+            mesh.scale.set(orig.scale.x * infScaleX, orig.scale.y * infScaleY, orig.scale.z * infScaleZ);
+            const pX = (infScaleX - 1.0) * orig.localCenter.x;
+            const pY = (infScaleY - 1.0) * orig.localCenter.y;
+            const pZ = (infScaleZ - 1.0) * orig.localCenter.z;
+
+            mesh.position.set(
+              orig.position.x - pX - 0.0018 * f,
+              orig.position.y - pY + 0.0020 * f,
+              orig.position.z - pZ + 0.0032 * f // Diaphragmatic descent
+            );
+          }
+        });
+
+        // --- 4. AIRWAY COMPLIANCE (~1.5% compliant pulse along bronchial tree) ---
+        const airwayScale = 1.0 + 0.015 * f;
+        la.bronchialMeshes?.forEach((mesh) => {
+          const orig = la.originalTransforms.get(mesh.id);
+          if (orig) {
+            mesh.scale.set(orig.scale.x * airwayScale, orig.scale.y * airwayScale, orig.scale.z * airwayScale);
+            const pX = (airwayScale - 1.0) * orig.localCenter.x;
+            const pY = (airwayScale - 1.0) * orig.localCenter.y;
+            const pZ = (airwayScale - 1.0) * orig.localCenter.z;
+            mesh.position.set(
+              orig.position.x - pX,
+              orig.position.y - pY,
+              orig.position.z - pZ
+            );
+          }
+        });
+      } else {
+        // Reset to exact original rest transforms when resting
+        const allMeshes = [
+          ...(la.superiorRightMeshes || []),
+          ...(la.middleRightMeshes || []),
+          ...(la.inferiorRightMeshes || []),
+          ...(la.superiorLeftMeshes || []),
+          ...(la.inferiorLeftMeshes || []),
+          ...(la.bronchialMeshes || [])
+        ];
+        allMeshes.forEach((mesh) => {
+          const orig = la.originalTransforms.get(mesh.id);
+          if (orig) {
+            mesh.scale.copy(orig.scale);
+            mesh.position.copy(orig.position);
+          }
+        });
+      }
+    }
+
+    // 5. ANATOMICALLY-ACCURATE BICONDYLAR GINGLYMOARTHRODIAL JAW & LOWER TEETH KINEMATICS
+    if (skeleton && skeleton.scene) {
+      const ma = mandibleAnimationRef.current;
+      if (!ma.initialized) {
+        ma.meshes = [];
+        skeleton.scene.traverse((child) => {
+          if (child.isMesh) {
+            const n = (child.name || '').toLowerCase();
+            const isMandibularStructure = 
+              n.includes('mandible') || 
+              n.includes('mandib') || 
+              (n.includes('lower') && (
+                n.includes('canine') || 
+                n.includes('incisor') || 
+                n.includes('molar') || 
+                n.includes('premolar') || 
+                n.includes('tooth') || 
+                n.includes('teeth')
+              ));
+
+            if (isMandibularStructure) {
+              ma.meshes.push({
+                mesh: child,
+                origPos: child.position.clone(),
+                origQuat: child.quaternion.clone(),
+                origScale: child.scale.clone()
+              });
+            }
+          }
+        });
+        ma.initialized = true;
+      }
+
+      if (ma.meshes && ma.meshes.length > 0) {
+        let targetAngle = 0.0;
+        let targetTransY = 0.0;
+        let targetTransZ = 0.0;
+        let targetLateral = 0.0;
+        let targetYaw = 0.0;
+
+        // Check if dedicated Skeleton Training module is controlling the jaw
+        if (skeletonTrainingState) {
+          const st = skeletonTrainingState;
+          ma.time += delta;
+
+          if (st.mode === 'chewing') {
+            // Masticatory loop: Posselt's envelope with working-side Bennett excursion
+            const chewSpd = (st.chewSpeed || 1.0) * 1.2;
+            const phi = ma.time * chewSpd * 2.0 * Math.PI;
+            
+            // Cyclic vertical opening (0 to 18 mm)
+            const chewOpenMm = (0.5 - 0.5 * Math.cos(phi)) * 18.0;
+            targetAngle = (chewOpenMm / 50.0) * (32.0 * Math.PI / 180.0);
+
+            // Phase 2 translation during chewing
+            if (chewOpenMm > 12.0) {
+              const chewTrans = ((chewOpenMm - 12.0) / 38.0) * 0.0035;
+              targetTransY = chewTrans * 0.819; // cos(35 deg)
+              targetTransZ = -chewTrans * 0.573; // sin(35 deg)
+            }
+
+            // Lateral excursion cycle
+            const latAmp = 0.0032; // ~4mm lateral shift
+            if (st.chewPattern === 'left') {
+              targetLateral = -Math.sin(phi - 0.35) * latAmp;
+            } else if (st.chewPattern === 'bilateral') {
+              targetLateral = Math.sin(phi * 0.5) * Math.sin(phi - 0.35) * latAmp;
+            } else {
+              // default right
+              targetLateral = Math.sin(phi - 0.35) * latAmp;
+            }
+            targetYaw = -(targetLateral / 0.008) * (2.5 * Math.PI / 180.0);
+
+          } else if (st.mode === 'speech') {
+            const key = (st.phoneme || jawSpeechPhoneme || '').toUpperCase().trim();
+            const profile = PHONICS_A_TO_Z[key];
+            if (profile) {
+              targetAngle = (profile.angle * Math.PI) / 180.0;
+              targetTransY = profile.protrusion || 0.0;
+            } else {
+              // Natural conversational flow
+              const t = ma.time;
+              const syllPulse = Math.max(0, Math.sin(t * 18.0) * 0.7 + Math.sin(t * 9.0) * 0.3);
+              const stressMod = 0.55 + 0.45 * Math.sin(t * 3.5);
+              targetAngle = syllPulse * stressMod * (7.0 * Math.PI / 180.0);
+              targetTransY = syllPulse * 0.0005;
+            }
+          } else {
+            // Manual / Clinical TMJ Kinematics Mode
+            const openMm = st.openingMm || 0.0;
+            const protrudeMm = st.protrusionMm || 0.0;
+            const latMm = st.lateralMm || 0.0;
+
+            // Phase 1: Infradiscal Hinge Rotation (0 to 32 degrees)
+            targetAngle = (openMm / 50.0) * (32.0 * Math.PI / 180.0);
+
+            // Phase 2: Supradiscal Articular Eminence Translation (activated > 20 mm opening)
+            if (openMm > 20.0) {
+              const transDist = Math.pow((openMm - 20.0) / 30.0, 1.2) * 0.0055;
+              // 35-degree articular eminence slope (downward and anterior glide)
+              targetTransY += transDist * 0.819; // cos(35 deg)
+              targetTransZ += -transDist * 0.573; // sin(35 deg)
+            }
+
+            // Anteroposterior Protrusion / Retrusion
+            targetTransY += (protrudeMm / 1000.0) * 0.75;
+
+            // Lateral Excursion (Bennett movement & Bennett angle)
+            targetLateral = (latMm / 1000.0) * 0.75;
+            targetYaw = -(latMm / 10.0) * (2.5 * Math.PI / 180.0);
+          }
+        } else if (jawSpeechAngle > 0) {
+          targetAngle = (jawSpeechAngle * Math.PI) / 180.0;
+        } else if (jawSpeechActive) {
+          ma.time += delta;
+          const key = (jawSpeechPhoneme || '').toUpperCase().trim();
+          const profile = PHONICS_A_TO_Z[key];
+
+          if (profile) {
+            targetAngle = (profile.angle * Math.PI) / 180.0;
+            targetTransY = profile.protrusion || 0;
+          } else if (key === 'SENTENCE' || key === 'SPEECH' || !key) {
+            const t = ma.time;
+            const syllPulse = Math.max(0, Math.sin(t * 18.0) * 0.7 + Math.sin(t * 9.0) * 0.3);
+            const stressMod = 0.55 + 0.45 * Math.sin(t * 3.5);
+            targetAngle = syllPulse * stressMod * (6.0 * Math.PI / 180.0);
+            targetTransY = syllPulse * 0.0004;
+          }
+        }
+
+        // Smooth organic kinematic interpolation (24 Hz tracking with realistic inertia)
+        const lerpFactor = Math.min(1.0, delta * 24.0);
+        ma.currentAngle = THREE.MathUtils.lerp(ma.currentAngle, targetAngle, lerpFactor);
+        ma.currentTransY = THREE.MathUtils.lerp(ma.currentTransY || 0, targetTransY, lerpFactor);
+        ma.currentTransZ = THREE.MathUtils.lerp(ma.currentTransZ || 0, targetTransZ, lerpFactor);
+        ma.currentLateral = THREE.MathUtils.lerp(ma.currentLateral || 0, targetLateral, lerpFactor);
+        ma.currentYaw = THREE.MathUtils.lerp(ma.currentYaw || 0, targetYaw, lerpFactor);
+
+        const hasMotion = Math.abs(ma.currentAngle) > 0.0001 || 
+                          Math.abs(ma.currentTransY) > 0.00005 || 
+                          Math.abs(ma.currentTransZ) > 0.00005 || 
+                          Math.abs(ma.currentLateral) > 0.00005 ||
+                          Math.abs(ma.currentYaw) > 0.0001;
+
+        // Apply synchronized transformation to Mandible AND all 14 lower teeth
+        const pivotLocal = new THREE.Vector3(0, -0.0412, 0.0397);
+        for (let i = 0; i < ma.meshes.length; i++) {
+          const item = ma.meshes[i];
+          const mesh = item.mesh;
+          const origPos = item.origPos;
+          const origQuat = item.origQuat;
+          const origScale = item.origScale;
+
+          if (hasMotion) {
+            mesh.position.copy(origPos);
+            mesh.quaternion.copy(origQuat);
+
+            // Apply translation vector (Articular eminence glide + Protrusion + Bennett Lateral shift)
+            const displacementLocal = new THREE.Vector3(
+              ma.currentLateral,
+              ma.currentTransY,
+              ma.currentTransZ
+            );
+            const worldDisplacement = displacementLocal.clone().applyQuaternion(origQuat).multiply(origScale);
+            mesh.position.add(worldDisplacement);
+
+            // Apply Condylar Hinge Rotation + Bennett Yaw about TMJ condylar pivot
+            const pivotOffset = pivotLocal.clone().applyQuaternion(origQuat).multiply(origScale);
+            mesh.position.add(pivotOffset);
+
+            mesh.rotateX(ma.currentAngle);
+            if (Math.abs(ma.currentYaw) > 0.0001) {
+              mesh.rotateZ(ma.currentYaw);
+            }
+
+            mesh.position.sub(pivotLocal.clone().applyQuaternion(mesh.quaternion).multiply(origScale));
+          } else {
+            mesh.position.copy(origPos);
+            mesh.quaternion.copy(origQuat);
+          }
+        }
+      }
+    }
+
+    // 6. REALISTIC HUMAN FACIAL SKIN, EYELID BLINKING, AND LIP ARTICULATION (ZERO TEARING & ZERO CLIPPING)
+    if (scene) {
+      const fsa = facialSkinAnimationRef.current;
+      if (!fsa.initialized) {
+        fsa.eyelidMeshes = [];
+        fsa.jawSkinMeshes = [];
+        fsa.chestSkinMeshes = [];
+
+        scene.traverse((child) => {
+          if (child.isMesh) {
+            const n = (child.name || '').toLowerCase();
+            const origPos = child.position.clone();
+            const origQuat = child.quaternion.clone();
+            const origScale = child.scale.clone();
+
+            // 1. Orbital & Eyelid regions (kept stationary - blinking disabled per user request)
+
+            // 2. Mental (Chin), Oral (Lips), Mentolabial, Buccal (Cheeks), Submandibular, Submental
+            // Strictly exclude tongue, lingual, hyoid, palate, pharynx to prevent unwanted tongue movement
+            const isTongueOrInternal = n.includes('tongue') || n.includes('lingual') || n.includes('hyoid') || n.includes('palate') || n.includes('pharynx');
+            if (
+              !isTongueOrInternal && (
+                n.includes('mental') ||
+                n.includes('oral') ||
+                n.includes('buccal') ||
+                n.includes('parotideomasseteric') ||
+                n.includes('submandibular') ||
+                n.includes('submental') ||
+                n.includes('labial') ||
+                n.includes('philtrum') ||
+                n.includes('tubercle') ||
+                n.includes('angle of mouth')
+              )
+            ) {
+              let weight = 0.35;
+              if (n.includes('mental') || n.includes('submental')) weight = 1.0;
+              else if (n.includes('submandibular')) weight = 0.85;
+              else if (n.includes('oral') || n.includes('labial') || n.includes('tubercle')) weight = 0.80;
+              else if (n.includes('mentolabial')) weight = 0.85;
+              else if (n.includes('angle of mouth') || n.includes('commissure')) weight = 0.65;
+              else if (n.includes('buccal') || n.includes('parotideomasseteric')) weight = 0.40;
+
+              fsa.jawSkinMeshes.push({
+                mesh: child,
+                origPos,
+                origQuat,
+                origScale,
+                weight
+              });
+            }
+
+            // 3. Thorax & Pectoral skin for elastic breathing
+            if (n.includes('pectoral') || n.includes('thorax') || n.includes('mammary') || n.includes('inframammary')) {
+              const isLeft = n.includes('.l');
+              fsa.chestSkinMeshes.push({
+                mesh: child,
+                origPos,
+                origQuat,
+                origScale,
+                isLeft
+              });
+            }
+          }
+        });
+        fsa.initialized = true;
+      }
+
+      if (fsa.initialized) {
+
+        // (B) Realistic Mandibular & Lip Elastic Deformation (Zero Tearing, Zero Clipping)
+        const ma = mandibleAnimationRef.current;
+        const hasMotion = ma && (Math.abs(ma.currentAngle) > 0.001 || Math.abs(ma.currentTransY) > 0.0001 || Math.abs(ma.currentLateral) > 0.0001);
+
+        for (let i = 0; i < fsa.jawSkinMeshes.length; i++) {
+          const item = fsa.jawSkinMeshes[i];
+          const mesh = item.mesh;
+          const origPos = item.origPos;
+          const origQuat = item.origQuat;
+          const origScale = item.origScale;
+          const w = item.weight;
+
+          if (hasMotion) {
+            mesh.position.copy(origPos);
+            mesh.quaternion.copy(origQuat);
+
+            // Apply biological translation vector weighted by tissue elasticity
+            // With outward +Y cushioning so teeth NEVER pierce through the skin
+            const displacementLocal = new THREE.Vector3(
+              ma.currentLateral * w,
+              (ma.currentTransY * w) + (Math.abs(ma.currentAngle) * 0.008 * w), // Outward expansion
+              ma.currentTransZ * w
+            );
+            const worldDisplacement = displacementLocal.clone().applyQuaternion(origQuat).multiply(origScale);
+            mesh.position.add(worldDisplacement);
+
+            // Apply condylar rotation weighted by tissue depth
+            const pivotLocal = new THREE.Vector3(0, -0.0412, 0.0397);
+            const pivotOffset = pivotLocal.clone().applyQuaternion(origQuat).multiply(origScale);
+            mesh.position.add(pivotOffset);
+            mesh.rotateX(ma.currentAngle * w);
+            if (Math.abs(ma.currentYaw) > 0.0001) {
+              mesh.rotateZ(ma.currentYaw * w);
+            }
+            mesh.position.sub(pivotLocal.clone().applyQuaternion(mesh.quaternion).multiply(origScale));
+          } else {
+            mesh.position.copy(origPos);
+            mesh.quaternion.copy(origQuat);
+          }
+        }
+
+        // (C) Elastic Thoracic Chest Expansion
+        const la = lungAnimationRef.current;
+        const chestExpansion = la ? Math.max(0, la.currentScale - 1.0) : 0;
+        for (let i = 0; i < fsa.chestSkinMeshes.length; i++) {
+          const item = fsa.chestSkinMeshes[i];
+          if (chestExpansion > 0.001) {
+            item.mesh.position.copy(item.origPos);
+            item.mesh.position.z += chestExpansion * 0.15; // Anterior expansion
+            item.mesh.position.x += (item.isLeft ? 1 : -1) * chestExpansion * 0.08; // Lateral expansion
+          } else {
+            item.mesh.position.copy(item.origPos);
+          }
+        }
+      }
     }
   });
 
@@ -2146,7 +2775,7 @@ export function Model({
             const clonedMat = originalMat.clone();
             clonedMat.side = THREE.FrontSide;
 
-            const bioMat = getVisceralBiologicalMaterial(child.name);
+            const bioMat = getVisceralBiologicalMaterial(child.name, child, child.material?.name);
             if (bioMat) {
               clonedMat.color.set(bioMat.color);
               if (bioMat.roughness !== undefined) clonedMat.roughness = bioMat.roughness;
@@ -2223,11 +2852,11 @@ export function Model({
 
       if (child.isMesh) {
         const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-        const isHovered = (layerOpacities.body >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+        const isHovered = showBody && (layerOpacities.body > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
         const orig = originalMaterialsRef.current.get(`body_${child.name}`);
 
-        // Disable raycasting on hidden or transparent/semi-transparent body skin mesh
-        if (!showBody || layerOpacities.body < 0.95) {
+        // Enable raycasting whenever body skin layer is visible
+        if (!showBody || layerOpacities.body <= 0.05) {
           child.raycast = () => null;
         } else {
           child.raycast = THREE.Mesh.prototype.raycast;
@@ -2256,13 +2885,13 @@ export function Model({
           }
           child.material.needsUpdate = true;
         } else if (isHovered) {
-          // Hovered state: Soft light blue (solid color)
+          // Hovered state: Vibrant deep sky blue highlight for body skin
           child.material = orig && orig.material ? orig.material.clone() : new THREE.MeshStandardMaterial();
-          child.material.color.set('#cbd5e1');
-          child.material.opacity = 0.95;
+          child.material.color.set('#0ea5e9');
+          child.material.opacity = Math.max(0.85, layerOpacities.body);
           child.material.transparent = true;
           child.material.clippingPlanes = childPlanes;
-          if ('roughness' in child.material) child.material.roughness = 0.6;
+          if ('roughness' in child.material) child.material.roughness = 0.3;
           if ('metalness' in child.material) child.material.metalness = 0.1;
           if (!child.material.onBeforeCompileCustomSoma) {
             child.material.onBeforeCompileCustomSoma = true;
@@ -2288,11 +2917,11 @@ export function Model({
       skeleton.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = (layerOpacities.skeleton >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const isHovered = showSkeleton && (layerOpacities.skeleton > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
           const isLigament = child.name.toLowerCase().includes('ligament') || child.name.toLowerCase().includes('capsule') || child.name.toLowerCase().includes('tendon');
 
-          // Disable raycasting on hidden or transparent/semi-transparent skeleton meshes
-          if (!showSkeleton || layerOpacities.skeleton < 0.95) {
+          // Enable raycasting whenever skeleton layer is visible
+          if (!showSkeleton || layerOpacities.skeleton <= 0.05) {
             child.raycast = () => null;
           } else {
             child.raycast = THREE.Mesh.prototype.raycast;
@@ -2321,10 +2950,10 @@ export function Model({
             child.material.metalness = 0.2;
             child.material.needsUpdate = true;
           } else if (isHovered) {
-            child.material.color.set('#cbd5e1');
-            child.material.opacity = 0.95;
+            child.material.color.set('#0ea5e9');
+            child.material.opacity = Math.max(0.85, layerOpacities.skeleton);
             child.material.transparent = true;
-            child.material.roughness = 0.6;
+            child.material.roughness = 0.3;
             child.material.metalness = 0.1;
             child.material.needsUpdate = true;
           } else {
@@ -2351,11 +2980,11 @@ export function Model({
       cardio.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = (layerOpacities.cardio >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const isHovered = showCardio && (layerOpacities.cardio > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
           const orig = originalMaterialsRef.current.get(`cardio_${child.name}`);
 
-          // Disable raycasting on hidden or transparent/semi-transparent cardio meshes
-          if (!showCardio || layerOpacities.cardio < 0.95) {
+          // Enable raycasting whenever cardio layer is visible
+          if (!showCardio || layerOpacities.cardio <= 0.05) {
             child.raycast = () => null;
           } else {
             child.raycast = THREE.Mesh.prototype.raycast;
@@ -2382,8 +3011,8 @@ export function Model({
             child.material.transparent = false;
             child.material.needsUpdate = true;
           } else if (isHovered) {
-            child.material.color.set('#cbd5e1');
-            child.material.opacity = 0.95;
+            child.material.color.set('#0ea5e9');
+            child.material.opacity = Math.max(0.85, layerOpacities.cardio);
             child.material.transparent = true;
             child.material.needsUpdate = true;
           } else {
@@ -2409,7 +3038,7 @@ export function Model({
 
           const sub = getNervousMeshSubsystem(child.name);
           const isSubEnabled = !nervousSubsystems || nervousSubsystems[sub] !== false;
-          const isHovered = isSubEnabled && (layerOpacities.nervous >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const isHovered = isSubEnabled && (layerOpacities.nervous > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
 
           // Check if mesh is an internal placeholder structure
           const meshOrMatName = `${child.name} ${child.material?.name || ''}`.toLowerCase();
@@ -2421,13 +3050,13 @@ export function Model({
           const isLayerMesh = !!getLayerExplosionOffset(child.name, child);
 
           if (isInternalStructure) {
-            if (showLayerExplosion && isLayerMesh && isSubEnabled && layerOpacities.nervous >= 0.95) {
+            if (showLayerExplosion && isLayerMesh && isSubEnabled && layerOpacities.nervous > 0.05) {
               child.visible = true;
               child.raycast = THREE.Mesh.prototype.raycast;
               child.material.transparent = true;
               child.material.depthWrite = true;
               if (meshOrMatName.includes('anterior segment') || meshOrMatName.includes('anterior chamber')) {
-                child.material.color.set('#38bdf8');
+                child.material.color.set('#0ea5e9');
                 child.material.opacity = 0.55;
               } else if (meshOrMatName.includes('zonular')) {
                 child.material.color.set('#fde047');
@@ -2446,10 +3075,10 @@ export function Model({
           }
 
           if (isLens) {
-            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous >= 0.95) {
+            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous > 0.05) {
               child.visible = true;
               child.raycast = THREE.Mesh.prototype.raycast;
-              child.material.color.set('#38bdf8'); // Clear optical blue biconvex glass
+              child.material.color.set('#0ea5e9'); // Clear optical blue biconvex glass
               child.material.roughness = 0.08;
               child.material.metalness = 0.05;
               child.material.clearcoat = 1.0;
@@ -2468,7 +3097,7 @@ export function Model({
 
           const isChoroid = meshOrMatName.includes('posterior segment') || meshOrMatName.includes('choroid');
           if (isChoroid) {
-            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous >= 0.95) {
+            if (showLayerExplosion && isSubEnabled && layerOpacities.nervous > 0.05) {
               child.visible = true;
               child.raycast = THREE.Mesh.prototype.raycast;
               child.material.color.set('#881337'); // Authentic deep vascular burgundy/wine Choroid
@@ -2501,7 +3130,7 @@ export function Model({
             }
           }
 
-          if (!isSubEnabled || layerOpacities.nervous < 0.95) {
+          if (!isSubEnabled || layerOpacities.nervous <= 0.05) {
             child.visible = false;
             child.raycast = () => null;
             return;
@@ -2532,8 +3161,8 @@ export function Model({
             child.material.transparent = false;
             child.material.needsUpdate = true;
           } else if (isHovered) {
-            child.material.color.set('#60a5fa');
-            child.material.opacity = 0.95;
+            child.material.color.set('#0ea5e9');
+            child.material.opacity = Math.max(0.85, layerOpacities.nervous);
             child.material.transparent = true;
             child.material.needsUpdate = true;
           } else {
@@ -2555,7 +3184,20 @@ export function Model({
           const subSystem = getVisceralMeshSubsystem(child.name, child);
           const isSubEnabled = !visceralSubsystems || visceralSubsystems[subSystem] !== false;
 
-          if (!isSubEnabled || layerOpacities.visceral < 0.95) {
+          if (!isSubEnabled || layerOpacities.visceral <= 0.05) {
+            child.visible = false;
+            child.raycast = () => null;
+            return;
+          }
+
+          // Check if mesh is the outer pleura membrane shell
+          const meshOrParentName = `${child.name} ${child.parent?.name || ''} ${child.material?.name || ''}`.toLowerCase();
+          const isPleura = meshOrParentName.includes('pleura');
+
+          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
+          const isHovered = isSubEnabled && (layerOpacities.visceral > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+
+          if (isPleura && !isSelected && !isHovered) {
             child.visible = false;
             child.raycast = () => null;
             return;
@@ -2565,8 +3207,6 @@ export function Model({
           child.visible = true;
           child.raycast = THREE.Mesh.prototype.raycast;
 
-          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = isSubEnabled && (layerOpacities.visceral >= 0.95) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
           const orig = originalMaterialsRef.current.get(`visceral_${child.name}`);
 
           const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
@@ -2578,7 +3218,7 @@ export function Model({
             compileCustomShader(child.material, false);
           }
 
-          const bioMat = getVisceralBiologicalMaterial(child.name);
+          const bioMat = getVisceralBiologicalMaterial(child.name, child, child.material?.name);
 
           if (isSelected) {
             // Selected state: show original color when transparency is applied, else solid blue
@@ -2595,8 +3235,8 @@ export function Model({
             child.material.side = THREE.DoubleSide;
             child.material.needsUpdate = true;
           } else if (isHovered) {
-            child.material.color.set('#60a5fa');
-            child.material.opacity = 0.95;
+            child.material.color.set('#0ea5e9');
+            child.material.opacity = Math.max(0.85, layerOpacities.visceral);
             child.material.transparent = true;
             child.material.depthWrite = true;
             child.material.needsUpdate = true;
@@ -2621,41 +3261,26 @@ export function Model({
     }
   }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, highlightedOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
-  // Handle pointer interactions
+  // Handle pointer interactions across all systems
   const handlePointerMove = (e) => {
-    e.stopPropagation();
-    if (e.face && e.object && e.object.isMesh) {
-      const mat = e.object.material;
-      // Strictly ignore and disable hover for hidden, transparent, or semi-transparent meshes (< 0.95)
-      if (!e.object.visible || (mat && mat.transparent && mat.opacity < 0.95) || (mat && mat.opacity < 0.95)) {
-        if (hoveredMeshName) {
-          setHoveredMeshName(null);
-          if (onHoverOrgan) onHoverOrgan(null);
-        }
-        return;
-      }
+    if (e.object && e.object.isMesh) {
+      if (!e.object.visible) return;
 
       // If mesh belongs to a disabled nervous or visceral subsystem, ignore
       const nervousSub = getNervousMeshSubsystem(e.object.name);
       if (nervousSubsystems && nervousSubsystems[nervousSub] === false) {
-        if (hoveredMeshName) {
-          setHoveredMeshName(null);
-          if (onHoverOrgan) onHoverOrgan(null);
-        }
         return;
       }
 
       const visceralSub = getVisceralMeshSubsystem(e.object.name, e.object);
       if (visceralSubsystems && visceralSubsystems[visceralSub] === false) {
-        if (hoveredMeshName) {
-          setHoveredMeshName(null);
-          if (onHoverOrgan) onHoverOrgan(null);
-        }
         return;
       }
 
+      // Valid solid, visible mesh target - consume event and apply hover
+      e.stopPropagation();
       const meshName = e.object.name;
-      if (meshName !== hoveredMeshName) {
+      if (meshName && meshName !== hoveredMeshName) {
         setHoveredMeshName(meshName);
         if (onHoverOrgan) onHoverOrgan(meshName);
       }
@@ -2663,19 +3288,13 @@ export function Model({
   };
 
   const handlePointerOut = (e) => {
-    e.stopPropagation();
     setHoveredMeshName(null);
     if (onHoverOrgan) onHoverOrgan(null);
   };
 
   const handlePointerClick = (e) => {
-    e.stopPropagation();
     if (e.object && e.object.isMesh) {
-      const mat = e.object.material;
-      // Disable clicks on hidden, transparent, or semi-transparent meshes (< 0.95)
-      if (!e.object.visible || (mat && mat.transparent && mat.opacity < 0.95) || (mat && mat.opacity < 0.95)) {
-        return;
-      }
+      if (!e.object.visible) return;
 
       // If mesh belongs to a disabled nervous or visceral subsystem, ignore
       const nervousSub = getNervousMeshSubsystem(e.object.name);
@@ -2688,39 +3307,32 @@ export function Model({
         return;
       }
 
+      e.stopPropagation();
       const meshName = e.object.name;
-      if (onSelectOrgan) {
+      if (meshName && onSelectOrgan) {
         onSelectOrgan(meshName);
       }
     }
   };
 
   return (
-    <group ref={modelRef} scale={1.4} position={[0, -1.2, 0]}>
+    <group
+      ref={modelRef}
+      scale={1.4}
+      position={[0, -1.2, 0]}
+      onPointerMove={handlePointerMove}
+      onPointerOut={handlePointerOut}
+      onClick={handlePointerClick}
+    >
       {showBody && (
-        <primitive
-          object={scene}
-          onPointerMove={handlePointerMove}
-          onPointerOut={handlePointerOut}
-          onClick={handlePointerClick}
-        />
+        <primitive object={scene} />
       )}
       {showSkeleton && (
-        <primitive
-          object={skeleton.scene}
-          onPointerMove={handlePointerMove}
-          onPointerOut={handlePointerOut}
-          onClick={handlePointerClick}
-        />
+        <primitive object={skeleton.scene} />
       )}
       {showCardio && (
         <group name="cardio-group">
-          <primitive
-            object={cardio.scene}
-            onPointerMove={handlePointerMove}
-            onPointerOut={handlePointerOut}
-            onClick={handlePointerClick}
-          />
+          <primitive object={cardio.scene} />
         </group>
       )}
       <HeartModel
@@ -2745,30 +3357,12 @@ export function Model({
       />
       {showNervous && (
         <group name="nervous-group">
-          <primitive
-            object={nervous.scene}
-            onPointerMove={handlePointerMove}
-            onPointerOut={handlePointerOut}
-            onClick={handlePointerClick}
-          />
+          <primitive object={nervous.scene} />
         </group>
       )}
-      <BlinkingEyelashesAndLids
-        showNervous={showNervous}
-        showBody={showBody}
-        showLayerExplosion={showLayerExplosion}
-        nervousSubsystems={nervousSubsystems}
-        eyeTrackingRef={eyeTrackingRef}
-        modelRef={modelRef}
-      />
       {showVisceral && (
         <group name="visceral-group">
-          <primitive
-            object={visceral.scene}
-            onPointerMove={handlePointerMove}
-            onPointerOut={handlePointerOut}
-            onClick={handlePointerClick}
-          />
+          <primitive object={visceral.scene} />
         </group>
       )}
     </group>
