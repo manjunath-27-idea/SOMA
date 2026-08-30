@@ -118,6 +118,8 @@ function CameraStateBridge({ cameraRef, lockedState }) {
 
 function App() {
   const [input, setInput] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const speechRecognitionRef = useRef(null);
   const [activeOrgan, setActiveOrgan] = useState(() => initialLockedState?.organ?.activeOrgan || null);
   const [hoveredOrgan, setHoveredOrgan] = useState(null);
   const [highlightedOrgans, setHighlightedOrgans] = useState(() => initialLockedState?.organ?.highlightedOrgans || []);
@@ -559,29 +561,59 @@ function App() {
     window.speechSynthesis.speak(utterance);
   };
 
-  // Speech-To-Text (STT) mic listener
-  const startSpeechRecognition = () => {
+  // Speech-To-Text (STT) mic listener with live interim transcription
+  const toggleSpeechRecognition = () => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
-      alert('Speech recognition is not supported in this browser.');
+      alert('Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.');
       return;
     }
-    const rec = new SpeechRec();
-    rec.lang = 'en-US';
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    
-    rec.onstart = () => {
-      console.log('[STT] Voice dictation listening...');
-    };
-    rec.onresult = (e) => {
-      const resultText = e.results[0][0].transcript;
-      setInput(resultText);
-    };
-    rec.onerror = (e) => {
-      console.error('[STT] Recognition error:', e.error);
-    };
-    rec.start();
+
+    if (isListening && speechRecognitionRef.current) {
+      try {
+        speechRecognitionRef.current.stop();
+      } catch (err) {
+        console.warn('[STT] Stop error:', err);
+      }
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const rec = new SpeechRec();
+      speechRecognitionRef.current = rec;
+      rec.lang = 'en-US';
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.maxAlternatives = 1;
+
+      rec.onstart = () => {
+        setIsListening(true);
+        console.log('[STT] Voice dictation listening...');
+      };
+
+      rec.onresult = (e) => {
+        let fullTranscript = '';
+        for (let i = 0; i < e.results.length; i++) {
+          fullTranscript += e.results[i][0].transcript;
+        }
+        setInput(fullTranscript);
+      };
+
+      rec.onerror = (e) => {
+        console.error('[STT] Recognition error:', e.error);
+        setIsListening(false);
+      };
+
+      rec.onend = () => {
+        setIsListening(false);
+      };
+
+      rec.start();
+    } catch (err) {
+      console.error('[STT] Failed to start speech recognition:', err);
+      setIsListening(false);
+    }
   };
 
   // Timeline runner pathways
@@ -2613,24 +2645,26 @@ ${data.clinical}
           />
           <button
             type="button"
-            onClick={startSpeechRecognition}
-            title="Voice Input (Speech-to-Text)"
+            onClick={toggleSpeechRecognition}
+            title={isListening ? "Listening... (Click to stop voice recording)" : "Voice Input (Speech-to-Text)"}
             style={{
               padding: '10px',
-              background: '#f1f5f9',
-              border: '1px solid #cbd5e1',
+              background: isListening ? '#fee2e2' : '#f1f5f9',
+              border: '1px solid',
+              borderColor: isListening ? '#ef4444' : '#cbd5e1',
               borderRadius: '8px',
-              color: '#475569',
+              color: isListening ? '#dc2626' : '#475569',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              transition: 'background 0.2s'
+              transition: 'all 0.2s',
+              boxShadow: isListening ? '0 0 10px rgba(239, 68, 68, 0.4)' : 'none'
             }}
-            onMouseOver={(e) => e.currentTarget.style.background = '#e2e8f0'}
-            onMouseOut={(e) => e.currentTarget.style.background = '#f1f5f9'}
+            onMouseOver={(e) => { if (!isListening) e.currentTarget.style.background = '#e2e8f0'; }}
+            onMouseOut={(e) => { if (!isListening) e.currentTarget.style.background = '#f1f5f9'; }}
           >
-            <Mic size={16} />
+            <Mic size={16} color={isListening ? '#dc2626' : '#475569'} />
           </button>
           <button
             type="button"
