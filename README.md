@@ -13,7 +13,7 @@
 
 > **"Bridging Medical Precision with Artificial Intelligence & Real-Time Biomechanical Simulation."**
 
-[Explore Live Demo](http://localhost:5173/) • [GitHub Repository](https://github.com/manjunath-27-idea/SOMA) • [Core Features](#-core-features) • [Technical Architecture](#-technical-architecture)
+[Explore Live Demo](https://manjunath-27-idea.github.io/SOMA/) • [GitHub Repository](https://github.com/manjunath-27-idea/SOMA) • [Core Features](#-core-features) • [Technical Architecture](#-technical-architecture)
 
 </div>
 
