@@ -5,6 +5,8 @@ import { cardioAnatomyData } from './CardioAnatomyData';
 import { heartAnatomyData } from './HeartAnatomyData';
 import { nervousAnatomyData } from './NervousAnatomyData';
 import { visceralAnatomyData } from './VisceralAnatomyData';
+import { muscularAnatomyData } from './MuscularAnatomyData';
+import { muscularInsertionsData } from './MuscularInsertionsData';
 
 /**
  * Multi-tier Nested System Tree & Scene Graph Metadata Ontology
@@ -39,6 +41,7 @@ export const systemTree = {
   Skeletal: new AnatomicalNode({ id: 'Skeletal', name: 'Skeletal System', system: 'Skeletal', latinName: 'Systema skeletale' }),
   Nervous: new AnatomicalNode({ id: 'Nervous', name: 'Nervous System', system: 'Nervous', latinName: 'Systema nervosum' }),
   Visceral: new AnatomicalNode({ id: 'Visceral', name: 'Visceral System', system: 'Visceral', latinName: 'Systema viscerale' }),
+  Muscular: new AnatomicalNode({ id: 'Muscular', name: 'Muscular System', system: 'Muscular', latinName: 'Systema musculare' }),
   General: new AnatomicalNode({ id: 'General', name: 'General Anatomy', system: 'General', latinName: 'Anatomia generalis' })
 };
 
@@ -99,7 +102,9 @@ export function buildAnatomicalOntologyIndex() {
     { data: cardioAnatomyData, defaultSys: 'Cardiovascular' },
     { data: heartAnatomyData, defaultSys: 'Cardiovascular' },
     { data: nervousAnatomyData, defaultSys: 'Nervous' },
-    { data: visceralAnatomyData, defaultSys: 'Visceral' }
+    { data: visceralAnatomyData, defaultSys: 'Visceral' },
+    { data: muscularAnatomyData, defaultSys: 'Muscular' },
+    { data: muscularInsertionsData, defaultSys: 'Muscular' }
   ];
 
   datasets.forEach(({ data, defaultSys }) => {

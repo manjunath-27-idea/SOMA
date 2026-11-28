@@ -61,7 +61,7 @@ function compileKeywords(index) {
 
   Object.keys(index).forEach(key => {
     let clean = key.toLowerCase().trim();
-    clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]?/i, '');
+    clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart|muscular)[._\s]?/i, '');
     clean = clean.replace(/[._\s][lr](\b|[._\s]|$)/i, '');
     clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon|canine|incisor|molar|premolar|tooth|teeth|concha|process)[lr]$/i, '$1');
     clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
@@ -339,7 +339,7 @@ SELF-INTRODUCTION & CAPABILITIES:
 If the user asks who you are, what you can do, or requests an introduction/help, you MUST introduce yourself as SOMA's Spatial AI Tutor. 
 Explain SOMA's interactive capabilities clearly:
 1. **Interactive 3D Syncing:** You highlight muscles, bones, nerves, and organs on the 3D canvas dynamically using [Highlight: NodeName] tags.
-2. **Peel-back / Material Vision:** The user can toggle system visibilities (Skeletal, Cardiovascular, Visceral, Nervous systems) or inspect deep tissues.
+2. **Peel-back / Material Vision:** The user can toggle system visibilities (Skeletal, Cardiovascular, Visceral, Nervous, Muscular systems) or inspect deep tissues.
 3. **Medical Database (RAG):** You have instant semantic access to over 6,000 reference files detailing biological functions, integration records, and clinical contexts.
 4. **Slash Command Shortcuts:** Advise them to use slash commands like "/Head" or "/Right atrium" in the chat box to quickly focus the camera.
 Always provide 2-3 sample queries to get them started (e.g. "Tell me about the frontal bone", "What does the left atrium do?").
@@ -359,8 +359,8 @@ If the user asks you to perform a spatial action (slice, zoom, isolate, highligh
 Supported action structures:
 - { "action": "zoomToOrgan", "organId": "NodeName" }
 - { "action": "highlightOrgans", "organIds": ["NodeName1", "NodeName2"] }
-- { "action": "isolateSystem", "system": "Skeleton" | "Cardiovascular" | "Nervous" | "Visceral" | "Body" }
-- { "action": "setTransparency", "layer": "body" | "skeleton" | "cardio" | "heart" | "nervous" | "visceral", "value": 0.0 - 1.0 }
+- { "action": "isolateSystem", "system": "Skeleton" | "Cardiovascular" | "Nervous" | "Visceral" | "Muscular" | "Muscular Insertions" | "Body" }
+- { "action": "setTransparency", "layer": "body" | "skeleton" | "cardio" | "heart" | "nervous" | "visceral" | "muscular" | "muscularInsertions", "value": 0.0 - 1.0 }
 - { "action": "sliceAnatomy", "axis": "X" | "Y" | "Z", "height": -1.0 - 1.0, "enabled": true | false }
 - { "action": "playPathway", "pathway": "cardiac_cycle" | "cervical_nerve" | "swallowing_reflex" }
 - { "action": "resetCamera" }

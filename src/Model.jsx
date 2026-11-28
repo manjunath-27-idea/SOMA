@@ -826,6 +826,61 @@ export function getNervousMeshSubsystem(meshName) {
   return 'brain';
 }
 
+// Comprehensive region group classifier for meshes of the Muscular System
+export function getMuscularGroup(meshName = '') {
+  const n = (meshName || '').toLowerCase().replace(/[_.]/g, ' ');
+  if (
+    n.includes('rectus muscle') || n.includes('oblique muscle') || n.includes('tarsus') ||
+    n.includes('orbicularis') || n.includes('frontalis') || n.includes('occipitalis') ||
+    n.includes('temporalis') || n.includes('temporoparietalis') || n.includes('masseter') ||
+    n.includes('pterygoid') || n.includes('nasalis') || n.includes('zygomaticus') ||
+    n.includes('buccinator') || n.includes('mentalis') || n.includes('auricularis') ||
+    n.includes('levator palpebrae') || n.includes('depressor') || n.includes('platysma') ||
+    n.includes('sternocleidomastoid') || n.includes('digastric') || n.includes('mylohyoid') ||
+    n.includes('geniohyoid') || n.includes('stylohyoid') || n.includes('sternohyoid') ||
+    n.includes('thyrohyoid') || n.includes('cricothyroid') || n.includes('pharyngeus') ||
+    n.includes('palatopharyngeus') || n.includes('tongue') || n.includes('genioglossus') ||
+    n.includes('hyoglossus') || n.includes('styloglossus') || n.includes('scalene') ||
+    n.includes('splenius capitis') || n.includes('splenius cervicis') || n.includes('longus colli') ||
+    n.includes('longus capitis') || n.includes('epicranial') || n.includes('trochlea') ||
+    n.includes('tendinous ring')
+  ) {
+    return 'Head & Neck';
+  }
+
+  if (
+    n.includes('pectoralis') || n.includes('subclavius') || n.includes('serratus') ||
+    n.includes('intercostal') || n.includes('diaphragm') || n.includes('transversus thoracis') ||
+    n.includes('levatores costarum') || n.includes('abdominis') || n.includes('transversus abdominis') ||
+    n.includes('pyramidalis') || n.includes('quadratus lumborum') || n.includes('trapezius') ||
+    n.includes('latissimus dorsi') || n.includes('rhomboid') || n.includes('levator scapulae') ||
+    n.includes('erector spinae') || n.includes('iliocostalis') || n.includes('longissimus') ||
+    n.includes('spinalis') || n.includes('multifidus') || n.includes('rotatores') ||
+    n.includes('interspinales') || n.includes('intertransversarii') || n.includes('coccygeus') ||
+    n.includes('levator ani') || n.includes('perineal') || n.includes('sphincter') ||
+    n.includes('psoas') || n.includes('iliacus')
+  ) {
+    return 'Chest, Abdomen & Spine';
+  }
+
+  if (
+    n.includes('deltoid') || n.includes('supraspinatus') || n.includes('infraspinatus') ||
+    n.includes('teres') || n.includes('subscapularis') || n.includes('coracobrachialis') ||
+    n.includes('biceps brachii') || n.includes('brachialis') || n.includes('triceps brachii') ||
+    n.includes('anconeus') || n.includes('pronator') || n.includes('supinator') ||
+    n.includes('brachioradialis') || n.includes('flexor carpi') || n.includes('extensor carpi') ||
+    n.includes('palmaris') || n.includes('flexor digitorum') || n.includes('extensor digitorum') ||
+    n.includes('flexor pollicis') || n.includes('extensor pollicis') || n.includes('abductor pollicis') ||
+    n.includes('adductor pollicis') || n.includes('lumbrical') || n.includes('interossei') ||
+    n.includes('thenar') || n.includes('hypothenar') || n.includes('palmar') ||
+    n.includes('abductor digiti minimi') || n.includes('flexor digiti minimi') || n.includes('opponens')
+  ) {
+    return 'Upper Extremity (Shoulder, Arm, Hand)';
+  }
+
+  return 'Lower Extremity (Hip, Thigh, Leg, Foot)';
+}
+
 // Comprehensive sub-system classifier for all meshes of the Visceral System
 export function getVisceralMeshSubsystem(meshName, object = null) {
   let combinedNames = [meshName || ''];
@@ -1442,6 +1497,8 @@ export function Model({
   showHeart = true,
   showNervous = true,
   showVisceral = true,
+  showMuscular = false,
+  showMuscularInsertions = false,
   showLayerExplosion = false,
   nervousSubsystems = {
     brain: true,
@@ -1462,7 +1519,7 @@ export function Model({
   heartbeatBpm = 72,
   breathingActive = false,
   breathingRate = 14,
-  layerOpacities = { body: 0.15, skeleton: 1.0, cardio: 1.0, heart: 1.0, nervous: 1.0, visceral: 1.0 },
+  layerOpacities = { body: 0.15, skeleton: 1.0, cardio: 1.0, heart: 1.0, nervous: 1.0, visceral: 1.0, muscular: 1.0, muscularInsertions: 1.0 },
   clipX = 0,
   clipY = 0,
   clipZ = 0,
@@ -1543,6 +1600,8 @@ export function Model({
   const cardio = useGLTF(getGlbUrl('Cardiovascular_system.glb'));
   const nervous = useGLTF(getGlbUrl('Nervous_system.glb'));
   const visceral = useGLTF(getGlbUrl('Visceral_systems.glb'));
+  const muscular = useGLTF(getGlbUrl('Muscular_system.glb'));
+  const muscularInsertions = useGLTF(getGlbUrl('Muscular_insertions.glb'));
   const [hoveredMeshName, setHoveredMeshName] = useState(null);
   const modelRef = useRef();
 
@@ -2808,7 +2867,64 @@ export function Model({
     }
 
 
-  }, [scene, skeleton, cardio, nervous, visceral]);
+  
+    // Configure muscular system scene shadows and material settings
+    if (muscular && muscular.scene) {
+      muscular.scene.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = false;
+          child.receiveShadow = false;
+
+          const cacheKey = `muscular_${child.name}`;
+          if (!originalMaterialsRef.current.has(cacheKey)) {
+            const originalMat = child.material;
+            const clonedMat = originalMat.clone();
+            clonedMat.side = THREE.FrontSide;
+
+            if (originalMat.map) clonedMat.map = originalMat.map;
+            if (originalMat.normalMap) clonedMat.normalMap = originalMat.normalMap;
+
+            originalMaterialsRef.current.set(cacheKey, {
+              material: originalMat,
+              color: clonedMat.color.clone(),
+              roughness: clonedMat.roughness ?? 0.5,
+              metalness: clonedMat.metalness ?? 0.0,
+              opacity: originalMat.opacity ?? 1.0,
+              transparent: originalMat.transparent ?? false
+            });
+            child.material = clonedMat;
+          }
+        }
+      });
+    }
+
+    // Configure muscular insertions scene
+    if (muscularInsertions && muscularInsertions.scene) {
+      muscularInsertions.scene.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = false;
+          child.receiveShadow = false;
+
+          const cacheKey = `muscular_ins_${child.name}`;
+          if (!originalMaterialsRef.current.has(cacheKey)) {
+            const originalMat = child.material;
+            const clonedMat = originalMat.clone();
+            clonedMat.side = THREE.FrontSide;
+
+            originalMaterialsRef.current.set(cacheKey, {
+              material: originalMat,
+              color: clonedMat.color.clone(),
+              roughness: clonedMat.roughness ?? 0.5,
+              metalness: clonedMat.metalness ?? 0.0,
+              opacity: originalMat.opacity ?? 1.0,
+              transparent: originalMat.transparent ?? false
+            });
+            child.material = clonedMat;
+          }
+        }
+      });
+    }
+  }, [scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions]);
 
   // Update materials based on hover and selection state
   useEffect(() => {
@@ -3259,7 +3375,106 @@ export function Model({
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, highlightedOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+  
+    // 7. Update Muscular System materials & visibility
+    if (muscular && muscular.scene) {
+      muscular.scene.traverse((child) => {
+        if (child.isMesh) {
+          if (!showMuscular || layerOpacities.muscular <= 0.05) {
+            child.visible = false;
+            child.raycast = () => null;
+            return;
+          }
+
+          child.visible = true;
+          child.raycast = THREE.Mesh.prototype.raycast;
+
+          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
+          const isHovered = showMuscular && (layerOpacities.muscular > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+
+          const orig = originalMaterialsRef.current.get(`muscular_${child.name}`);
+
+          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+          const childPlanes = applyPlanes ? planes : null;
+          child.material.clippingPlanes = childPlanes;
+
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, false);
+          }
+
+          if (isSelected) {
+            const isTrans = layerOpacities.muscular < 0.99;
+            if (isTrans && orig) {
+              child.material.color.copy(orig.color);
+            } else {
+              child.material.color.set('#2563eb');
+            }
+            child.material.opacity = 1.0;
+            child.material.transparent = false;
+          } else if (isHovered) {
+            child.material.color.set('#06b6d4');
+            child.material.opacity = 1.0;
+            child.material.transparent = false;
+          } else {
+            if (orig) {
+              child.material.color.copy(orig.color);
+              child.material.opacity = layerOpacities.muscular;
+              child.material.transparent = layerOpacities.muscular < 0.99;
+            }
+          }
+          child.material.needsUpdate = true;
+        }
+      });
+    }
+
+    // 8. Update Muscular Insertions materials & visibility
+    if (muscularInsertions && muscularInsertions.scene) {
+      muscularInsertions.scene.traverse((child) => {
+        if (child.isMesh) {
+          if (!showMuscularInsertions || layerOpacities.muscularInsertions <= 0.05) {
+            child.visible = false;
+            child.raycast = () => null;
+            return;
+          }
+
+          child.visible = true;
+          child.raycast = THREE.Mesh.prototype.raycast;
+
+          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name);
+          const isHovered = showMuscularInsertions && (layerOpacities.muscularInsertions > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName);
+
+          const orig = originalMaterialsRef.current.get(`muscular_ins_${child.name}`);
+
+          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+          const childPlanes = applyPlanes ? planes : null;
+          child.material.clippingPlanes = childPlanes;
+
+          if (!child.material.onBeforeCompileCustomSoma) {
+            child.material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(child.material, false);
+          }
+
+          if (isSelected) {
+            child.material.color.set('#2563eb');
+            child.material.opacity = 1.0;
+            child.material.transparent = false;
+          } else if (isHovered) {
+            child.material.color.set('#06b6d4');
+            child.material.opacity = 1.0;
+            child.material.transparent = false;
+          } else {
+            if (orig) {
+              child.material.color.copy(orig.color);
+              child.material.opacity = layerOpacities.muscularInsertions;
+              child.material.transparent = layerOpacities.muscularInsertions < 0.99;
+            }
+          }
+          child.material.needsUpdate = true;
+        }
+      });
+    }
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions, highlightedOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, showMuscular, showMuscularInsertions, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
   // Handle pointer interactions across all systems
   const handlePointerMove = (e) => {
@@ -3365,6 +3580,16 @@ export function Model({
           <primitive object={visceral.scene} />
         </group>
       )}
+      {showMuscular && (
+        <group name="muscular-group">
+          <primitive object={muscular.scene} />
+        </group>
+      )}
+      {showMuscularInsertions && (
+        <group name="muscular-insertions-group">
+          <primitive object={muscularInsertions.scene} />
+        </group>
+      )}
     </group>
   );
 }
@@ -3375,3 +3600,5 @@ useGLTF.preload(getGlbUrl('SkeletonJoints.glb'));
 useGLTF.preload(getGlbUrl('Cardiovascular_system.glb'));
 useGLTF.preload(getGlbUrl('Nervous_system.glb'));
 useGLTF.preload(getGlbUrl('Visceral_systems.glb'));
+useGLTF.preload(getGlbUrl('Muscular_system.glb'));
+useGLTF.preload(getGlbUrl('Muscular_insertions.glb'));

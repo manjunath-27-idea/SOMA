@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, useProgress } from '@react-three/drei';
-import { Model, getNervousMeshSubsystem, getVisceralMeshSubsystem, PHONICS_A_TO_Z } from './Model';
+import { Model, getNervousMeshSubsystem, getVisceralMeshSubsystem, getMuscularGroup, PHONICS_A_TO_Z } from './Model';
 import { CameraControls } from './CameraControls';
 import { anatomyData, systems } from './AnatomyData';
 import { skeletonAnatomyData } from './SkeletonAnatomyData';
@@ -9,9 +9,11 @@ import { cardioAnatomyData } from './CardioAnatomyData';
 import { heartAnatomyData } from './HeartAnatomyData';
 import { nervousAnatomyData } from './NervousAnatomyData';
 import { visceralAnatomyData } from './VisceralAnatomyData';
+import { muscularAnatomyData } from './MuscularAnatomyData';
+import { muscularInsertionsData } from './MuscularInsertionsData';
 import { getOrganNode } from './AnatomicalOntology';
 
-const allSystems = [...systems, "Cardiovascular", "Heart", "Nervous", "Visceral"];
+const allSystems = [...systems, "Skeleton", "Cardiovascular", "Heart", "Nervous", "Visceral", "Muscular", "Muscular Insertions"];
 
 // Dynamic directional light that follows the camera position to keep the focused side illuminated
 function CameraLight() {
@@ -136,7 +138,9 @@ function App() {
     cardio: 1.0,
     heart: 1.0,
     nervous: 1.0,
-    visceral: 1.0
+    visceral: 1.0,
+    muscular: 1.0,
+    muscularInsertions: 1.0
   });
 
   // Multi-Planar Clipping Planes
@@ -250,6 +254,8 @@ function App() {
     specialSenses: true
   });
   const [showVisceral, setShowVisceral] = useState(() => initialLockedState?.layers?.showVisceral ?? false);
+  const [showMuscular, setShowMuscular] = useState(() => initialLockedState?.layers?.showMuscular ?? false);
+  const [showMuscularInsertions, setShowMuscularInsertions] = useState(() => initialLockedState?.layers?.showMuscularInsertions ?? false);
   const [visceralSubsystems, setVisceralSubsystems] = useState(() => initialLockedState?.visceralSubsystems || {
     digestive: true,
     respiratory: true,
@@ -474,6 +480,8 @@ function App() {
         setShowHeart(sys === 'heart');
         setShowNervous(sys === 'nervous');
         setShowVisceral(sys === 'visceral');
+        setShowMuscular(sys === 'muscular');
+        setShowMuscularInsertions(sys === 'muscular insertions' || sys === 'muscular_insertions');
         break;
       }
       case 'SET_TRANSPARENCY':
@@ -791,15 +799,21 @@ function App() {
       key => heartAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
     );
     const nervousOrganIds = Object.keys(nervousAnatomyData).filter(
-      key => nervousOrganIds && nervousAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
+      key => nervousAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
     );
     const visceralOrganIds = Object.keys(visceralAnatomyData).filter(
-      key => visceralAnatomyData && visceralAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
+      key => visceralAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
     );
+    const muscularOrganIds = Object.keys(muscularAnatomyData);
+    const muscularInsOrganIds = Object.keys(muscularInsertionsData);
+
     const organIds = sys === "Cardiovascular" ? cardioOrganIds :
       (sys === "Heart" ? heartOrganIds :
         (sys === "Nervous" ? nervousOrganIds :
-          (sys === "Visceral" ? visceralOrganIds : [...bodyOrganIds, ...skeletonOrganIds])));
+          (sys === "Visceral" ? visceralOrganIds :
+            (sys === "Skeleton" ? skeletonOrganIds :
+              (sys === "Muscular" ? muscularOrganIds :
+                (sys === "Muscular Insertions" ? muscularInsOrganIds : bodyOrganIds))))));
 
     if (sys === "Cardiovascular") {
       setShowCardio(true);
@@ -808,6 +822,8 @@ function App() {
       setShowSkeleton(false);
       setShowNervous(false);
       setShowVisceral(false);
+      setShowMuscular(false);
+      setShowMuscularInsertions(false);
     } else if (sys === "Heart") {
       setShowHeart(true);
       setShowCardio(true);
@@ -815,6 +831,8 @@ function App() {
       setShowSkeleton(false);
       setShowNervous(false);
       setShowVisceral(false);
+      setShowMuscular(false);
+      setShowMuscularInsertions(false);
     } else if (sys === "Nervous") {
       setShowNervous(true);
       setShowHeart(false);
@@ -822,6 +840,8 @@ function App() {
       setShowBody(false);
       setShowSkeleton(false);
       setShowVisceral(false);
+      setShowMuscular(false);
+      setShowMuscularInsertions(false);
     } else if (sys === "Visceral") {
       setShowVisceral(true);
       setShowNervous(false);
@@ -829,6 +849,44 @@ function App() {
       setShowCardio(false);
       setShowBody(false);
       setShowSkeleton(false);
+      setShowMuscular(false);
+      setShowMuscularInsertions(false);
+    } else if (sys === "Muscular") {
+      setShowMuscular(true);
+      setShowMuscularInsertions(false);
+      setShowBody(false);
+      setShowSkeleton(false);
+      setShowCardio(false);
+      setShowHeart(false);
+      setShowNervous(false);
+      setShowVisceral(false);
+    } else if (sys === "Muscular Insertions") {
+      setShowMuscularInsertions(true);
+      setShowMuscular(false);
+      setShowSkeleton(true);
+      setShowBody(false);
+      setShowCardio(false);
+      setShowHeart(false);
+      setShowNervous(false);
+      setShowVisceral(false);
+    } else if (sys === "Skeleton") {
+      setShowSkeleton(true);
+      setShowBody(false);
+      setShowCardio(false);
+      setShowHeart(false);
+      setShowNervous(false);
+      setShowVisceral(false);
+      setShowMuscular(false);
+      setShowMuscularInsertions(false);
+    } else {
+      setShowBody(true);
+      setShowSkeleton(false);
+      setShowCardio(false);
+      setShowHeart(false);
+      setShowNervous(false);
+      setShowVisceral(false);
+      setShowMuscular(false);
+      setShowMuscularInsertions(false);
     }
 
     setActiveOrgan(null);
@@ -938,6 +996,10 @@ function App() {
         setShowVisceral(true);
       } else if (skeletonAnatomyData[organId]) {
         setShowSkeleton(true);
+      } else if (muscularAnatomyData[organId]) {
+        setShowMuscular(true);
+      } else if (muscularInsertionsData[organId]) {
+        setShowMuscularInsertions(true);
       }
     }
 
@@ -1435,11 +1497,17 @@ ${data.clinical}
     }
   ) : [];
 
+  const muscularMeshes = showMuscular ? Object.values(muscularAnatomyData) : [];
+  const muscularInsertionsMeshes = showMuscularInsertions ? Object.values(muscularInsertionsData) : [];
+
   const systemMeshes =
     selectedSystem === "Cardiovascular" ? cardioMeshes :
       (selectedSystem === "Heart" ? heartMeshes :
         (selectedSystem === "Nervous" ? nervousMeshes :
-          (selectedSystem === "Visceral" ? visceralMeshes : [...bodyMeshes, ...skeletonMeshes])));
+          (selectedSystem === "Visceral" ? visceralMeshes :
+            (selectedSystem === "Muscular" ? (muscularMeshes.length > 0 ? muscularMeshes : Object.values(muscularAnatomyData)) :
+              (selectedSystem === "Muscular Insertions" ? (muscularInsertionsMeshes.length > 0 ? muscularInsertionsMeshes : Object.values(muscularInsertionsData)) :
+                (selectedSystem === "Skeleton" ? (skeletonMeshes.length > 0 ? skeletonMeshes : Object.values(skeletonAnatomyData)) : bodyMeshes))))));
 
   // Locks and remembers the current state and 3D camera position of all activated GLB models
   const handleToggleLockState = () => {
@@ -1460,6 +1528,8 @@ ${data.clinical}
           showHeart,
           showNervous,
           showVisceral,
+          showMuscular,
+          showMuscularInsertions,
           selectedSystem
         },
         nervousSubsystems,
@@ -1561,6 +1631,8 @@ ${data.clinical}
     heartAnatomyData[activeOrgan] ||
     nervousAnatomyData[activeOrgan] ||
     visceralAnatomyData[activeOrgan] ||
+    muscularAnatomyData[activeOrgan] ||
+    muscularInsertionsData[activeOrgan] ||
     {
       id: activeOrgan,
       name: cleanDisplayName(activeOrgan),
@@ -1773,8 +1845,8 @@ ${data.clinical}
               </span>
               <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a', lineHeight: '1.2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {hoveredOrgan ?
-                  (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) :
-                  (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : '')}
+                  (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || visceralAnatomyData[hoveredOrgan]?.name || muscularAnatomyData[hoveredOrgan]?.name || muscularInsertionsData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) :
+                  (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || visceralAnatomyData[activeOrgan]?.name || muscularAnatomyData[activeOrgan]?.name || muscularInsertionsData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : '')}
               </span>
             </div>
           )}
@@ -2013,8 +2085,8 @@ ${data.clinical}
             </span>
             <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a' }}>
               {hoveredOrgan ?
-                (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) :
-                (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : 'None')}
+                (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || visceralAnatomyData[hoveredOrgan]?.name || muscularAnatomyData[hoveredOrgan]?.name || muscularInsertionsData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) :
+                (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || visceralAnatomyData[activeOrgan]?.name || muscularAnatomyData[activeOrgan]?.name || muscularInsertionsData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : 'None')}
             </span>
           </div>
         )}
@@ -2098,6 +2170,8 @@ ${data.clinical}
               nervousSubsystems={nervousSubsystems}
               showVisceral={showVisceral}
               visceralSubsystems={visceralSubsystems}
+              showMuscular={showMuscular}
+              showMuscularInsertions={showMuscularInsertions}
               showLayerExplosion={showLayerExplosion}
               heartbeatActive={heartbeatActive}
               heartbeatBpm={heartbeatBpm}
@@ -2135,6 +2209,8 @@ ${data.clinical}
               nervousSubsystems={nervousSubsystems}
               showVisceral={showVisceral}
               visceralSubsystems={visceralSubsystems}
+              showMuscular={showMuscular}
+              showMuscularInsertions={showMuscularInsertions}
               showLayerExplosion={showLayerExplosion}
               hasLockedCamera={!!initialLockedState?.camera}
             />
@@ -3101,6 +3177,60 @@ ${data.clinical}
                   )}
                 </div>
 
+                {/* Muscular System Layer */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#1e293b', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={showMuscular}
+                        onChange={(e) => setShowMuscular(e.target.checked)}
+                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                      />
+                      <span>Muscular System</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.muscular * 100)}%</span>
+                  </div>
+                  {showMuscular && (
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities.muscular}
+                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, muscular: parseFloat(e.target.value) }))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                    />
+                  )}
+                </div>
+
+                {/* Muscular Insertions & Origins Footprints */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '14px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={showMuscularInsertions}
+                        onChange={(e) => setShowMuscularInsertions(e.target.checked)}
+                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
+                      />
+                      <span>Tendon Attachments (Insertions)</span>
+                    </label>
+                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.muscularInsertions * 100)}%</span>
+                  </div>
+                  {showMuscularInsertions && (
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.05"
+                      value={layerOpacities.muscularInsertions}
+                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, muscularInsertions: parseFloat(e.target.value) }))}
+                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
+                    />
+                  )}
+                </div>
+
                 {/* Visceral */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -3397,6 +3527,136 @@ ${data.clinical}
                               borderRadius: '6px',
                               border: 'none',
                               background: isSelected ? '#3b82f6' : (isHovered ? '#e2e8f0' : 'transparent'),
+                              color: isSelected ? '#ffffff' : '#334155',
+                              cursor: 'pointer',
+                              transition: 'all 0.1s',
+                              fontWeight: isSelected ? '600' : 'normal',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {mesh.name.replace(/(Left|Right|Central)\s*/, '')}
+                            <span style={{ fontSize: '10px', float: 'right', opacity: 0.6 }}>
+                              {mesh.side !== 'Central' ? mesh.side[0] : ''}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : selectedSystem === "Muscular" ? (
+              // Grouped muscular system list by region
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {['Head & Neck', 'Chest, Abdomen & Spine', 'Upper Extremity (Shoulder, Arm, Hand)', 'Lower Extremity (Hip, Thigh, Leg, Foot)'].map((group) => {
+                  const groupMeshes = systemMeshes.filter(mesh => getMuscularGroup(mesh.id || mesh.name) === group);
+                  if (groupMeshes.length === 0) return null;
+                  return (
+                    <div key={group} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      <div style={{
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        textTransform: 'uppercase',
+                        color: '#475569',
+                        marginTop: '8px',
+                        marginBottom: '4px',
+                        paddingLeft: '8px',
+                        borderLeft: '2px solid #ef4444',
+                        background: '#fef2f2',
+                        padding: '4px 8px',
+                        borderRadius: '4px'
+                      }}>
+                        {group} ({groupMeshes.length})
+                      </div>
+                      {groupMeshes.map((mesh) => {
+                        const isSelected = activeOrgan === mesh.id;
+                        const isHovered = hoveredOrgan === mesh.id;
+                        return (
+                          <button
+                            key={mesh.id}
+                            onClick={() => {
+                              handleSelectOrgan(mesh.id);
+                              if (isMobile) setSidebarOpen(false);
+                            }}
+                            onMouseEnter={() => setHoveredOrgan(mesh.id)}
+                            onMouseLeave={() => setHoveredOrgan(null)}
+                            style={{
+                              textAlign: 'left',
+                              padding: '6px 12px',
+                              fontSize: '12px',
+                              borderRadius: '6px',
+                              border: 'none',
+                              background: isSelected ? '#ef4444' : (isHovered ? '#fee2e2' : 'transparent'),
+                              color: isSelected ? '#ffffff' : '#334155',
+                              cursor: 'pointer',
+                              transition: 'all 0.1s',
+                              fontWeight: isSelected ? '600' : 'normal',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {mesh.name.replace(/(Left|Right|Central)\s*/, '')}
+                            <span style={{ fontSize: '10px', float: 'right', opacity: 0.6 }}>
+                              {mesh.side !== 'Central' ? mesh.side[0] : ''}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : selectedSystem === "Muscular Insertions" ? (
+              // Grouped muscular attachments into Origins and Insertions
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {[
+                  { key: 'origin', title: 'Muscle Origins (Bony Anchors)', border: '#dc2626', bg: '#fef2f2', btnHover: '#fee2e2', btnActive: '#dc2626' },
+                  { key: 'insertion', title: 'Muscle Insertions (Distal Tendons)', border: '#2563eb', bg: '#eff6ff', btnHover: '#dbeafe', btnActive: '#2563eb' }
+                ].map((category) => {
+                  const groupMeshes = systemMeshes.filter(mesh => {
+                    const isOrigin = (mesh.id && (mesh.id.endsWith('.or') || mesh.id.endsWith('.ol'))) || (mesh.name && mesh.name.includes('(Origin)'));
+                    return category.key === 'origin' ? isOrigin : !isOrigin;
+                  });
+                  if (groupMeshes.length === 0) return null;
+                  return (
+                    <div key={category.key} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      <div style={{
+                        fontSize: '11px',
+                        fontWeight: '700',
+                        textTransform: 'uppercase',
+                        color: '#475569',
+                        marginTop: '8px',
+                        marginBottom: '4px',
+                        paddingLeft: '8px',
+                        borderLeft: `2px solid ${category.border}`,
+                        background: category.bg,
+                        padding: '4px 8px',
+                        borderRadius: '4px'
+                      }}>
+                        {category.title} ({groupMeshes.length})
+                      </div>
+                      {groupMeshes.map((mesh) => {
+                        const isSelected = activeOrgan === mesh.id;
+                        const isHovered = hoveredOrgan === mesh.id;
+                        return (
+                          <button
+                            key={mesh.id}
+                            onClick={() => {
+                              handleSelectOrgan(mesh.id);
+                              if (isMobile) setSidebarOpen(false);
+                            }}
+                            onMouseEnter={() => setHoveredOrgan(mesh.id)}
+                            onMouseLeave={() => setHoveredOrgan(null)}
+                            style={{
+                              textAlign: 'left',
+                              padding: '6px 12px',
+                              fontSize: '12px',
+                              borderRadius: '6px',
+                              border: 'none',
+                              background: isSelected ? category.btnActive : (isHovered ? category.btnHover : 'transparent'),
                               color: isSelected ? '#ffffff' : '#334155',
                               cursor: 'pointer',
                               transition: 'all 0.1s',

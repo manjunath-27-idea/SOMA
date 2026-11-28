@@ -105,6 +105,8 @@ export function CameraControls({
   showSkeleton = false,
   showVisceral = false,
   visceralSubsystems = null,
+  showMuscular = false,
+  showMuscularInsertions = false,
   showBody = true,
   showLayerExplosion = false,
   isExploded = false,
@@ -262,7 +264,7 @@ export function CameraControls({
       if (showNervous && nervousSubsystems) {
         const activeSubKeys = Object.entries(nervousSubsystems).filter(([k, v]) => v).map(([k]) => k);
         const allOn = activeSubKeys.length === 6;
-        const isNervousIsolated = !showBody && !showSkeleton && !showCardio && !showVisceral;
+        const isNervousIsolated = !showBody && !showSkeleton && !showCardio && !showVisceral && !showMuscular && !showMuscularInsertions;
 
         if ((!allOn || isNervousIsolated) && activeSubKeys.length > 0) {
           const visibleMeshes = [];
@@ -322,7 +324,7 @@ export function CameraControls({
       if (showVisceral && visceralSubsystems) {
         const activeVisceralKeys = Object.entries(visceralSubsystems).filter(([k, v]) => v).map(([k]) => k);
         const allOn = activeVisceralKeys.length === 5;
-        const isVisceralIsolated = !showBody && !showSkeleton && !showCardio && !showNervous;
+        const isVisceralIsolated = !showBody && !showSkeleton && !showCardio && !showNervous && !showMuscular && !showMuscularInsertions;
 
         if ((!allOn || isVisceralIsolated) && activeVisceralKeys.length > 0) {
           const visibleMeshes = [];
@@ -541,7 +543,7 @@ export function CameraControls({
       return true;
     }
     return false;
-  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, controls, isExploded, showHeart, showCardio, showNervous, nervousSubsystems, showLayerExplosion]);
+  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, controls, isExploded, showHeart, showCardio, showNervous, nervousSubsystems, showSkeleton, showVisceral, visceralSubsystems, showMuscular, showMuscularInsertions, showBody, showLayerExplosion]);
 
   useEffect(() => {
     // If a locked camera was restored on initial page load, preserve its exact view
@@ -595,6 +597,8 @@ export function CameraControls({
     showSkeleton,
     showVisceral,
     visceralSubsystems,
+    showMuscular,
+    showMuscularInsertions,
     showBody,
     showLayerExplosion,
     isExploded,
