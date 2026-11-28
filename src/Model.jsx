@@ -105,6 +105,124 @@ function getScleraTexture() {
   return cachedScleraTexture;
 }
 
+// Procedural Skeletal Muscle Fascicle & Striation Textures ("strips on muscles" like Blender shader)
+let cachedMuscleFiberMap = null;
+let cachedMuscleFiberBump = null;
+function getMuscleFiberTextures() {
+  if (cachedMuscleFiberMap && cachedMuscleFiberBump) {
+    return { map: cachedMuscleFiberMap, bumpMap: cachedMuscleFiberBump };
+  }
+
+  const size = 512;
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cCtx = colorCanvas.getContext('2d');
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d');
+
+  // Neutral-bright base so material.color preserves exact biological crimson/mahogany hue
+  cCtx.fillStyle = '#ebebeb';
+  cCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#909090';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Deterministic pseudo-random helper for repeatable anatomical fascicle spacing
+  let seed = 42;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+
+  // Longitudinal muscle fascicle bundles (major striations)
+  const numFascicles = 48;
+  for (let i = 0; i < numFascicles; i++) {
+    const x = (i / numFascicles) * size;
+    const width = (size / numFascicles) * (0.75 + rand() * 0.45);
+    const shade = Math.floor(210 + rand() * 40);
+    const groove = Math.floor(135 + rand() * 35);
+
+    const grad = cCtx.createLinearGradient(x, 0, x + width, 0);
+    grad.addColorStop(0.0, `rgb(${groove},${groove},${groove})`);
+    grad.addColorStop(0.18, `rgb(${shade},${shade},${shade})`);
+    grad.addColorStop(0.5, '#ffffff');
+    grad.addColorStop(0.82, `rgb(${shade},${shade},${shade})`);
+    grad.addColorStop(1.0, `rgb(${groove},${groove},${groove})`);
+    cCtx.fillStyle = grad;
+    cCtx.fillRect(x, 0, width, size);
+
+    // Matching bump profile for 3D ridge lighting
+    const bGrad = bCtx.createLinearGradient(x, 0, x + width, 0);
+    bGrad.addColorStop(0.0, '#383838');
+    bGrad.addColorStop(0.22, '#c8c8c8');
+    bGrad.addColorStop(0.5, '#ffffff');
+    bGrad.addColorStop(0.78, '#c8c8c8');
+    bGrad.addColorStop(1.0, '#383838');
+    bCtx.fillStyle = bGrad;
+    bCtx.fillRect(x, 0, width, size);
+  }
+
+  // Fine myofibril micro-striations along fiber axis
+  for (let i = 0; i < 160; i++) {
+    const x = rand() * size;
+    const w = 0.8 + rand() * 1.4;
+    cCtx.fillStyle = rand() > 0.5 ? 'rgba(110,110,110,0.22)' : 'rgba(255,255,255,0.20)';
+    cCtx.fillRect(x, 0, w, size);
+  }
+
+  // Subtle perimysium / sarcomere cross-bands
+  for (let y = 0; y < size; y += 8) {
+    cCtx.fillStyle = (y % 16 === 0) ? 'rgba(120,120,120,0.08)' : 'rgba(255,255,255,0.05)';
+    cCtx.fillRect(0, y, size, 3);
+    bCtx.fillStyle = (y % 16 === 0) ? 'rgba(80,80,80,0.10)' : 'rgba(220,220,220,0.06)';
+    bCtx.fillRect(0, y, size, 3);
+  }
+
+  cachedMuscleFiberMap = new THREE.CanvasTexture(colorCanvas);
+  cachedMuscleFiberMap.wrapS = THREE.RepeatWrapping;
+  cachedMuscleFiberMap.wrapT = THREE.RepeatWrapping;
+  cachedMuscleFiberMap.repeat.set(5, 5);
+  cachedMuscleFiberMap.needsUpdate = true;
+
+  cachedMuscleFiberBump = new THREE.CanvasTexture(bumpCanvas);
+  cachedMuscleFiberBump.wrapS = THREE.RepeatWrapping;
+  cachedMuscleFiberBump.wrapT = THREE.RepeatWrapping;
+  cachedMuscleFiberBump.repeat.set(5, 5);
+  cachedMuscleFiberBump.needsUpdate = true;
+
+  return { map: cachedMuscleFiberMap, bumpMap: cachedMuscleFiberBump };
+}
+
+// Procedural Pearlescent Tendon & Aponeurosis Collagen Fiber Texture
+let cachedTendonBump = null;
+function getTendonBumpTexture() {
+  if (cachedTendonBump) return cachedTendonBump;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#a0a0a0';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 64; i++) {
+    const x = (i / 64) * size;
+    ctx.fillStyle = i % 2 === 0 ? '#d8d8d8' : '#787878';
+    ctx.fillRect(x, 0, 2, size);
+  }
+  cachedTendonBump = new THREE.CanvasTexture(canvas);
+  cachedTendonBump.wrapS = THREE.RepeatWrapping;
+  cachedTendonBump.wrapT = THREE.RepeatWrapping;
+  cachedTendonBump.repeat.set(4, 4);
+  cachedTendonBump.needsUpdate = true;
+  return cachedTendonBump;
+}
+
+export const canonicalMeshKey = (name = '') =>
+  (name || '').toLowerCase().replace(/[()._\s]+/g, '');
+
 const getGlbUrl = (path) => {
   const base = import.meta.env.BASE_URL || '/';
   const cleanBase = base.endsWith('/') ? base : `${base}/`;
@@ -879,6 +997,91 @@ export function getMuscularGroup(meshName = '') {
   }
 
   return 'Lower Extremity (Hip, Thigh, Leg, Foot)';
+}
+
+// Medical-grade biological realistic coloration and PBR material properties for Muscular System structures
+export function getMuscularBiologicalMaterial(meshName = '', object = null) {
+  const n = (meshName || '').toLowerCase().replace(/[_.]/g, ' ');
+
+  // 1. Synovial Bursae (cushioning fluid-filled friction pads: subtendinous/prepatellar bursae)
+  if (n.includes('bursa')) {
+    return { color: '#bfdbfe', roughness: 0.20, metalness: 0.10, transparent: true, opacity: 0.85 };
+  }
+
+  // 2. Synovial Tendon Sheaths (lubricated double-layered tubular sheaths)
+  if (n.includes('tendon sheath')) {
+    return { color: '#e0f2fe', roughness: 0.22, metalness: 0.08, transparent: true, opacity: 0.88 };
+  }
+
+  // 3. Dense Fibrous Aponeuroses & Large Tendons (calcaneal/Achilles tendon, galea aponeurotica, plantar/palmar fascia)
+  if (
+    n.includes('aponeurosis') || n.includes('calcaneal tendon') ||
+    n.includes('tendon of') || n.includes('intermediate tendon') ||
+    n.includes('tendinous arch')
+  ) {
+    return { color: '#f1f5f9', roughness: 0.24, metalness: 0.06, transparent: false, opacity: 1.0, isTendon: true };
+  }
+
+  // 4. Cartilaginous & Fibrous Pulleys / Rings (Annulus of Zinn, Trochlea)
+  if (n.includes('tendinous ring') || n.includes('trochlea')) {
+    return { color: '#eef2f6', roughness: 0.24, metalness: 0.05, transparent: false, opacity: 1.0, isTendon: true };
+  }
+
+  // 5. Tarsal Plates (Eyelid fibrous connective tissue plates)
+  if (n.includes('tarsus')) {
+    return { color: '#ded8ce', roughness: 0.40, metalness: 0.0, transparent: false, opacity: 1.0 };
+  }
+
+  // 6. Extraocular eye muscles (Recti, Obliques, Levator palpebrae: delicate motor crimson)
+  if (
+    n.includes('rectus muscle') || n.includes('oblique muscle') ||
+    n.includes('levator palpebrae')
+  ) {
+    return { color: '#a3342e', roughness: 0.40, metalness: 0.03, transparent: false, opacity: 1.0, isStriated: true };
+  }
+
+  // 7. Facial Mimetic & Pharyngeal muscles (thin superficial muscle sheets: warm rose-crimson)
+  if (
+    n.includes('frontalis') || n.includes('occipitalis') || n.includes('orbicularis') ||
+    n.includes('nasalis') || n.includes('zygomaticus') || n.includes('buccinator') ||
+    n.includes('mentalis') || n.includes('platysma') || n.includes('auricularis') ||
+    n.includes('risorius') || n.includes('depressor') || n.includes('levator labii') ||
+    n.includes('temporoparietalis') || n.includes('tongue') || n.includes('pharyngeus') ||
+    n.includes('palatopharyngeus') || n.includes('salpingopharyngeus')
+  ) {
+    return { color: '#ba4842', roughness: 0.44, metalness: 0.02, transparent: false, opacity: 1.0, isStriated: true };
+  }
+
+  // 8. Deep Postural / Slow-Twitch High-Myoglobin Type I Muscles (deep dark mahogany-red)
+  if (
+    n.includes('erector spinae') || n.includes('spinalis') || n.includes('longissimus') ||
+    n.includes('iliocostalis') || n.includes('multifidus') || n.includes('rotatores') ||
+    n.includes('soleus') || n.includes('psoas') || n.includes('diaphragm') ||
+    n.includes('interspinales') || n.includes('intertransversarii') || n.includes('quadratus lumborum')
+  ) {
+    return { color: '#872420', roughness: 0.42, metalness: 0.03, transparent: false, opacity: 1.0, isStriated: true };
+  }
+
+  // 9. Standard Striated Skeletal Muscle Bellies (Pectorals, Biceps, Deltoid, Quads, Hamstrings, Gluteals, etc.)
+  return { color: '#a3352f', roughness: 0.41, metalness: 0.03, transparent: false, opacity: 1.0, isStriated: true };
+}
+
+// Medical atlas standard biological coloration for Muscle Insertions & Origins
+export function getMuscularInsertionBiologicalMaterial(meshName = '', object = null) {
+  const matName = (object?.material?.name || '').toLowerCase();
+  const isOriginByMat = matName.startsWith('origin');
+  const isEndByMat = matName.startsWith('end');
+  const isOriginByName =
+    /\.o(\d*[lr]|$)/i.test(meshName) ||
+    /[._\s)]o\d*[lr]?$/i.test(meshName) ||
+    meshName.includes('(Origin)');
+
+  if (isOriginByMat || (!isEndByMat && isOriginByName)) {
+    // Muscle Origins (Punctum fixum / proximal bony anchor): Vivid Anatomical Crimson Carmine Red
+    return { color: '#dc2626', roughness: 0.28, metalness: 0.05, transparent: false, opacity: 1.0 };
+  }
+  // Muscle Insertions (Punctum mobile / distal tendinous attachment): Vivid Anatomical Cobalt Blue
+  return { color: '#2563eb', roughness: 0.28, metalness: 0.05, transparent: false, opacity: 1.0 };
 }
 
 // Comprehensive sub-system classifier for all meshes of the Visceral System
@@ -2539,7 +2742,7 @@ export function Model({
           if (!originalMaterialsRef.current.has(cacheKey)) {
             const originalMat = child.material;
             const clonedMat = originalMat.clone();
-            clonedMat.side = THREE.FrontSide;
+            clonedMat.side = THREE.DoubleSide; // DoubleSide required because left-side mirrored Blender nodes use [-1,-1,-1] scale
 
             // Programmatically apply anatomical PBR colors based on mesh name & material name
             const meshOrMatName = `${child.name} ${originalMat.name || ''}`.toLowerCase();
@@ -2649,7 +2852,7 @@ export function Model({
           if (!originalMaterialsRef.current.has(cacheKey)) {
             const originalMat = child.material;
             const clonedMat = originalMat.clone();
-            clonedMat.side = THREE.FrontSide;
+            clonedMat.side = THREE.DoubleSide; // DoubleSide required because left-side mirrored Blender nodes use [-1,-1,-1] scale
 
             // Preserve authentic GLTF maps and textures authored in the 3D model
             if (originalMat.map) clonedMat.map = originalMat.map;
@@ -2832,7 +3035,7 @@ export function Model({
           if (!originalMaterialsRef.current.has(cacheKey)) {
             const originalMat = child.material;
             const clonedMat = originalMat.clone();
-            clonedMat.side = THREE.FrontSide;
+            clonedMat.side = THREE.DoubleSide; // DoubleSide required because left-side mirrored Blender nodes use [-1,-1,-1] scale
 
             const bioMat = getVisceralBiologicalMaterial(child.name, child, child.material?.name);
             if (bioMat) {
@@ -2879,18 +3082,47 @@ export function Model({
           if (!originalMaterialsRef.current.has(cacheKey)) {
             const originalMat = child.material;
             const clonedMat = originalMat.clone();
-            clonedMat.side = THREE.FrontSide;
+            clonedMat.side = THREE.DoubleSide; // DoubleSide required because left-side mirrored Blender nodes use [-1,-1,-1] scale
+
+            const bioMat = getMuscularBiologicalMaterial(child.name, child);
+            if (bioMat) {
+              clonedMat.color.set(bioMat.color);
+              if (bioMat.roughness !== undefined) clonedMat.roughness = bioMat.roughness;
+              if (bioMat.metalness !== undefined) clonedMat.metalness = bioMat.metalness;
+              if (bioMat.transparent !== undefined) clonedMat.transparent = bioMat.transparent;
+              if (bioMat.opacity !== undefined) clonedMat.opacity = bioMat.opacity;
+            }
+
+            // Neutralize GLB white emissive factor so biological base colors are vivid
+            if (clonedMat.emissive) {
+              clonedMat.emissive.set('#000000');
+              clonedMat.emissiveIntensity = 0.0;
+            }
 
             if (originalMat.map) clonedMat.map = originalMat.map;
             if (originalMat.normalMap) clonedMat.normalMap = originalMat.normalMap;
 
+            // Apply procedural muscle fiber striation ("strips") or tendon collagen texture
+            if (bioMat?.isStriated && !clonedMat.map) {
+              const { map, bumpMap } = getMuscleFiberTextures();
+              clonedMat.map = map;
+              clonedMat.bumpMap = bumpMap;
+              clonedMat.bumpScale = 0.012;
+            } else if (bioMat?.isTendon && !clonedMat.bumpMap) {
+              clonedMat.bumpMap = getTendonBumpTexture();
+              clonedMat.bumpScale = 0.006;
+            }
+
             originalMaterialsRef.current.set(cacheKey, {
               material: originalMat,
               color: clonedMat.color.clone(),
-              roughness: clonedMat.roughness ?? 0.5,
-              metalness: clonedMat.metalness ?? 0.0,
-              opacity: originalMat.opacity ?? 1.0,
-              transparent: originalMat.transparent ?? false
+              map: clonedMat.map || null,
+              bumpMap: clonedMat.bumpMap || null,
+              bumpScale: clonedMat.bumpScale ?? 0.0,
+              roughness: clonedMat.roughness ?? 0.41,
+              metalness: clonedMat.metalness ?? 0.03,
+              opacity: bioMat?.opacity ?? originalMat.opacity ?? 1.0,
+              transparent: bioMat?.transparent ?? originalMat.transparent ?? false
             });
             child.material = clonedMat;
           }
@@ -2909,13 +3141,26 @@ export function Model({
           if (!originalMaterialsRef.current.has(cacheKey)) {
             const originalMat = child.material;
             const clonedMat = originalMat.clone();
-            clonedMat.side = THREE.FrontSide;
+            clonedMat.side = THREE.DoubleSide;
+
+            const bioMat = getMuscularInsertionBiologicalMaterial(child.name, child);
+            if (bioMat) {
+              clonedMat.color.set(bioMat.color);
+              if (bioMat.roughness !== undefined) clonedMat.roughness = bioMat.roughness;
+              if (bioMat.metalness !== undefined) clonedMat.metalness = bioMat.metalness;
+            }
+
+            // Neutralize GLB white emissive factor to prevent washed-out pastel tints
+            if (clonedMat.emissive) {
+              clonedMat.emissive.set('#000000');
+              clonedMat.emissiveIntensity = 0.0;
+            }
 
             originalMaterialsRef.current.set(cacheKey, {
               material: originalMat,
               color: clonedMat.color.clone(),
-              roughness: clonedMat.roughness ?? 0.5,
-              metalness: clonedMat.metalness ?? 0.0,
+              roughness: clonedMat.roughness ?? 0.28,
+              metalness: clonedMat.metalness ?? 0.05,
               opacity: originalMat.opacity ?? 1.0,
               transparent: originalMat.transparent ?? false
             });
@@ -3389,8 +3634,12 @@ export function Model({
           child.visible = true;
           child.raycast = THREE.Mesh.prototype.raycast;
 
-          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = showMuscular && (layerOpacities.muscular > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const canonChild = canonicalMeshKey(child.name);
+          const canonActive = canonicalMeshKey(activeOrgan);
+          const canonHovered = canonicalMeshKey(hoveredOrgan || hoveredMeshName);
+
+          const isSelected = child.name === activeOrgan || (canonActive && canonChild === canonActive) || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
+          const isHovered = showMuscular && (layerOpacities.muscular > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || (canonHovered && canonChild === canonHovered) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
 
           const orig = originalMaterialsRef.current.get(`muscular_${child.name}`);
 
@@ -3407,20 +3656,30 @@ export function Model({
             const isTrans = layerOpacities.muscular < 0.99;
             if (isTrans && orig) {
               child.material.color.copy(orig.color);
+              child.material.map = orig.map || null;
+              child.material.bumpMap = orig.bumpMap || null;
+              child.material.bumpScale = orig.bumpScale ?? 0.0;
             } else {
-              child.material.color.set('#2563eb');
+              child.material.color.set('#38bdf8');
+              child.material.map = null;
+              child.material.bumpMap = null;
             }
             child.material.opacity = 1.0;
             child.material.transparent = false;
           } else if (isHovered) {
-            child.material.color.set('#06b6d4');
+            child.material.color.set('#0ea5e9');
+            child.material.map = null;
+            child.material.bumpMap = null;
             child.material.opacity = 1.0;
             child.material.transparent = false;
           } else {
             if (orig) {
               child.material.color.copy(orig.color);
-              child.material.opacity = layerOpacities.muscular;
-              child.material.transparent = layerOpacities.muscular < 0.99;
+              child.material.map = orig.map || null;
+              child.material.bumpMap = orig.bumpMap || null;
+              child.material.bumpScale = orig.bumpScale ?? 0.0;
+              child.material.opacity = orig.transparent && orig.opacity < 1.0 ? orig.opacity * layerOpacities.muscular : layerOpacities.muscular;
+              child.material.transparent = layerOpacities.muscular < 0.99 || orig.transparent;
             }
           }
           child.material.needsUpdate = true;
@@ -3441,8 +3700,12 @@ export function Model({
           child.visible = true;
           child.raycast = THREE.Mesh.prototype.raycast;
 
-          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name);
-          const isHovered = showMuscularInsertions && (layerOpacities.muscularInsertions > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName);
+          const canonChild = canonicalMeshKey(child.name);
+          const canonActive = canonicalMeshKey(activeOrgan);
+          const canonHovered = canonicalMeshKey(hoveredOrgan || hoveredMeshName);
+
+          const isSelected = child.name === activeOrgan || (canonActive && canonChild === canonActive) || highlightedOrgans.includes(child.name);
+          const isHovered = showMuscularInsertions && (layerOpacities.muscularInsertions > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || (canonHovered && canonChild === canonHovered));
 
           const orig = originalMaterialsRef.current.get(`muscular_ins_${child.name}`);
 
@@ -3456,11 +3719,11 @@ export function Model({
           }
 
           if (isSelected) {
-            child.material.color.set('#2563eb');
+            child.material.color.set('#f59e0b'); // Vivid golden-amber highlight contrasting with red origins and blue insertions
             child.material.opacity = 1.0;
             child.material.transparent = false;
           } else if (isHovered) {
-            child.material.color.set('#06b6d4');
+            child.material.color.set('#38bdf8'); // Sky blue hover highlight
             child.material.opacity = 1.0;
             child.material.transparent = false;
           } else {

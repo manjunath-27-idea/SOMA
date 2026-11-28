@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
-import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getLayerExplosionOffset } from './Model';
+import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getLayerExplosionOffset, canonicalMeshKey } from './Model';
 
 const getAnatomicalName = (object) => {
   if (!object) return '';
@@ -427,6 +427,9 @@ export function CameraControls({
         const childName = child.name || '';
         const cleanChild = normalizeMeshName(anatomicalName || childName);
         const cleanActive = normalizeMeshName(activeOrgan);
+        const canonChild = canonicalMeshKey(childName);
+        const canonAnat = canonicalMeshKey(anatomicalName);
+        const canonActive = canonicalMeshKey(activeOrgan);
 
         let isMatch = false;
         if (activeOrgan) {
@@ -435,14 +438,17 @@ export function CameraControls({
           } else {
             isMatch = (cleanChild && cleanActive && cleanChild === cleanActive) || 
                       shareParent(anatomicalName, activeOrgan) ||
+                      (canonActive && (canonChild === canonActive || canonAnat === canonActive)) ||
                       (childName && childName === activeOrgan) ||
                       (anatomicalName && anatomicalName === activeOrgan);
           }
         } else if (highlightedOrgans && highlightedOrgans.length > 0) {
           isMatch = highlightedOrgans.some(org => {
             const cleanOrg = normalizeMeshName(org);
+            const canonOrg = canonicalMeshKey(org);
             return (cleanOrg && cleanChild && cleanOrg === cleanChild) ||
                    shareParent(anatomicalName, org) ||
+                   (canonOrg && (canonChild === canonOrg || canonAnat === canonOrg)) ||
                    (childName && childName === org);
           });
         }

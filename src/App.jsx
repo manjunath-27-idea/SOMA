@@ -890,7 +890,11 @@ function App() {
     }
 
     setActiveOrgan(null);
-    setHighlightedOrgans(organIds);
+    if (sys === "Muscular" || sys === "Muscular Insertions" || (organIds && organIds.length > 50)) {
+      setHighlightedOrgans([]);
+    } else {
+      setHighlightedOrgans(organIds);
+    }
     setInput(`/${sys}`);
   };
 
@@ -3617,7 +3621,7 @@ ${data.clinical}
                   { key: 'insertion', title: 'Muscle Insertions (Distal Tendons)', border: '#2563eb', bg: '#eff6ff', btnHover: '#dbeafe', btnActive: '#2563eb' }
                 ].map((category) => {
                   const groupMeshes = systemMeshes.filter(mesh => {
-                    const isOrigin = (mesh.id && (mesh.id.endsWith('.or') || mesh.id.endsWith('.ol'))) || (mesh.name && mesh.name.includes('(Origin)'));
+                    const isOrigin = (mesh.id && /\.o(\d*[lr]|$)/i.test(mesh.id)) || (mesh.name && mesh.name.includes('(Origin)'));
                     return category.key === 'origin' ? isOrigin : !isOrigin;
                   });
                   if (groupMeshes.length === 0) return null;
