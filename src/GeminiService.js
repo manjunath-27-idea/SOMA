@@ -1,15 +1,23 @@
 /**
  * Service to interact with the Google Gemini API directly from the client side.
  */
-import { create, insert, search } from '@orama/orama';
+import { create, insertMultiple, search } from '@orama/orama';
+
+const BASE_URL = import.meta.env.BASE_URL || '/';
+const NON_ANATOMY_INDEX_KEYS = new Set([
+  'translations',
+  'obj_list',
+  'sheet_input',
+  'sheet_output',
+  'text_list'
+]);
 
 // Helper to sanitize and extract highlight & animation command tags from the AI text response
 export function parseAiResponse(text) {
   if (!text) return { text: '', highlight: null, animation: null, commands: [] };
 
-  const highlightRegex = /\[highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi;
-  const animateRegex = /\[animate:\s*([a-zA-Z0-9.\s()_-]+)\]/gi;
-  const legacyHighlightRegex = /\[Highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi;
+  const highlightRegex = /\[highlight:\s*([^\]]+)\]/gi;
+  const animateRegex = /\[animate:\s*([^\]]+)\]/gi;
 
   let match;
   let activeHighlight = null;
@@ -26,13 +34,9 @@ export function parseAiResponse(text) {
     commands.push({ type: 'animate', value: activeAnimation });
   }
 
-  while ((match = legacyHighlightRegex.exec(text)) !== null) {
-    if (!activeHighlight) activeHighlight = match[1].trim();
-    commands.push({ type: 'highlight', value: match[1].trim() });
-  }
-
   const cleanedText = text
-    .replace(/\[Highlight:\s*([a-zA-Z0-9.\s()_-]+)\]/gi, '[HighlightNode:$1]')
+    .replace(/\[highlight:\s*([^\]]+)\]/gi, '**$1**')
+    .replace(/\[animate:\s*([^\]]+)\]/gi, '')
     .trim();
 
   return {
@@ -79,9 +83,16 @@ function compileKeywords(index) {
 async function loadFileIndex() {
   if (fileIndexCache) return fileIndexCache;
   try {
-    const response = await fetch('./extracted_texts/file_index.json');
+    const response = await fetch(`${BASE_URL}extracted_texts/file_index.json`);
     if (response.ok) {
-      fileIndexCache = await response.json();
+      const rawIndex = await response.json();
+      const filtered = {};
+      for (const [key, path] of Object.entries(rawIndex)) {
+        if (!NON_ANATOMY_INDEX_KEYS.has(key.toLowerCase())) {
+          filtered[key] = path;
+        }
+      }
+      fileIndexCache = filtered;
       return fileIndexCache;
     }
   } catch (err) {
@@ -114,9 +125,7 @@ async function initOrama(index) {
       displayName: key.replace(/_/g, ' ')
     }));
 
-    for (const entry of entries) {
-      await insert(db, entry);
-    }
+    await insertMultiple(db, entries);
 
     oramaDb = db;
     console.log(`SOMA: Orama search engine initialized with ${entries.length} terms.`);
@@ -258,7 +267,7 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
   console.log(`[GeminiService] Fetching content for matched paths:`, Array.from(matchedPaths));
   for (const path of matchedPaths) {
     try {
-      const res = await fetch(`./extracted_texts/${path}`);
+      const res = await fetch(`${BASE_URL}extracted_texts/${path}`);
       if (res.ok) {
         const text = await res.text();
         // Split file content into paragraphs
@@ -283,13 +292,15 @@ async function retrieveAnatomicalContext(userText, selectedNodeName) {
     }
   }
 
-  // Rank all paragraphs globally by keyword density and pick the top 3
+  // Rank all paragraphs globally by keyword density and pick the top 3 (capped to avoid prompt bloat)
   allParagraphs.sort((a, b) => b.score - a.score);
-  const topParagraphs = allParagraphs.slice(0, 3);
+  const topParagraphs = allParagraphs.filter(p => p.score > 0).slice(0, 3);
 
   let contextText = '';
   for (const p of topParagraphs) {
-    contextText += `\n### DOCUMENT: ${p.docName}\n${p.text}\n`;
+    const addition = `\n### DOCUMENT: ${p.docName}\n${p.text}\n`;
+    if (contextText.length + addition.length > 3500) break;
+    contextText += addition;
   }
 
   if (contextText) {
@@ -302,6 +313,11 @@ export async function askGeminiTutor(messageHistory, apiKey, openaiApiKey, selec
   // System instruction to guide the model
   const baseSystemInstruction = `You are a formal, professional, and highly educational 3D Human Anatomy Tutor. 
 Your goal is to explain anatomical structures, functions, and clinical significance clearly, concisely, and formally.
+
+EDUCATIONAL & MEDICAL SAFETY GUARD RAILS:
+- SOMA is strictly an educational anatomy tool, not a medical device or diagnostic service.
+- Do NOT provide personal medical diagnoses, treatment recommendations, or clinical triage for a user's personal symptoms. If a user asks about personal health issues or symptoms, politely decline to diagnose and advise consulting a qualified healthcare professional.
+- Stay focused on human anatomy, physiology, and educational clinical concepts. If you are uncertain about a fact, state that clearly rather than guessing.
 
 We have a 3D model of the human body loaded side-by-side with you. 
 The 3D model consists of specific meshes representing anatomical regions named in this precise format:
@@ -330,24 +346,23 @@ AI SIDE-SPECIFICITY AND SIDE LABELING RULE:
 - If explaining a concept or structure generally or in common, do not force side labels. SOMA will automatically highlight both left and right sides together.
 
 SOMA SKELETAL 3D MODEL MAPPING RULES:
-- Biologically, the human skeleton consists of 206 bones.
-- SOMA's 3D skeleton model (SkeletonJoints.glb) consists of exactly 396 meshes.
-- Out of these 396 meshes, all 206 biological bones are represented. The remaining 190 meshes represent non-bone connecting tissues (80 ligaments, 20 capsules, 23 spinal intervertebral discs, 10 costal cartilages, 2 knee menisci, 14 teeth, and 5 membranes/fat pads).
-- If the user asks about the count of bones, the skeletal system, or a bone category, you MUST explain this mapping: state the biological count (206 bones) and then explain how they correspond to SOMA's 396 meshes (explaining that SOMA includes joint capsules, ligaments, and cartilage connections for a complete clinical joint analysis).
+- Biologically, the adult human skeleton consists of 206 bones.
+- SOMA's 3D skeleton model (SkeletonJoints.glb) represents these 206 biological bones alongside non-bone connecting tissues (ligaments, joint capsules, spinal intervertebral discs, costal cartilages, knee menisci, teeth, and membranes) for complete joint analysis.
+- If the user asks about the count of bones or the skeletal system, explain the 206 biological bones and note that SOMA's 3D model also includes individual joints, ligaments, and cartilages.
 
 SELF-INTRODUCTION & CAPABILITIES:
 If the user asks who you are, what you can do, or requests an introduction/help, you MUST introduce yourself as SOMA's Spatial AI Tutor. 
 Explain SOMA's interactive capabilities clearly:
 1. **Interactive 3D Syncing:** You highlight muscles, bones, nerves, and organs on the 3D canvas dynamically using [Highlight: NodeName] tags.
 2. **Peel-back / Material Vision:** The user can toggle system visibilities (Skeletal, Cardiovascular, Visceral, Nervous, Muscular systems) or inspect deep tissues.
-3. **Medical Database (RAG):** You have instant semantic access to over 6,000 reference files detailing biological functions, integration records, and clinical contexts.
+3. **Anatomical Reference Corpus (RAG):** You have local search access to an anatomical reference corpus detailing biological structures and clinical contexts.
 4. **Slash Command Shortcuts:** Advise them to use slash commands like "/Head" or "/Right atrium" in the chat box to quickly focus the camera.
 Always provide 2-3 sample queries to get them started (e.g. "Tell me about the frontal bone", "What does the left atrium do?").
 
 Provide formal, clear, and structured explanations. Do not use markdown headers that are too large (use ### instead of #). Keep responses educational, clean, and professional.
 
 [COMMANDS_PROTOCOL]
-If the user asks you to perform a spatial action (slice, zoom, isolate, highlight, scale opacity, toggle gender, play pathway, trigger arrhythmia, or reset camera), you MUST append a JSON commands block at the very end of your response text using this exact format:
+If the user asks you to perform a spatial action (slice, zoom, isolate, highlight, scale opacity, play pathway, trigger arrhythmia, or reset camera), you MUST append a JSON commands block at the very end of your response text using this exact format:
 
 [COMMANDS]
 [
@@ -368,8 +383,11 @@ Supported action structures:
 
 Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matches the array schema. Do not write anything else inside this block.`;
 
+  // Keep only the most recent 20 messages to bound token usage and prevent command truncation
+  const recentHistory = messageHistory.slice(-20);
+
   // Fetch relevant biological and integration records dynamically from the local database
-  const lastUserMessage = messageHistory[messageHistory.length - 1]?.text || '';
+  const lastUserMessage = recentHistory[recentHistory.length - 1]?.text || '';
   const retrievedContext = await retrieveAnatomicalContext(lastUserMessage, selectedNodeName);
   const systemInstruction = baseSystemInstruction + retrievedContext;
 
@@ -384,7 +402,7 @@ Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matc
   }
   let foundFirstUser = false;
   
-  for (const msg of messageHistory) {
+  for (const msg of recentHistory) {
     if (msg.role === 'user') {
       foundFirstUser = true;
       apiMessages.push({
@@ -425,7 +443,11 @@ Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matc
         content: msg.content
       }));
       
-      const openAiModel = selectedModel.startsWith('openai/') ? selectedModel.replace('openai/', '') : 'gpt-4o-mini';
+      const openAiModel = selectedModel?.startsWith('gpt-')
+        ? selectedModel
+        : selectedModel?.startsWith('openai/')
+          ? selectedModel.replace('openai/', '')
+          : 'gpt-4o-mini';
       console.log(`[GeminiService] Direct OpenAI route matched. Model: "${openAiModel}". Messages count: ${openAiFormatMessages.length}`);
 
       const response = await fetch(url, {
@@ -438,7 +460,7 @@ Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matc
           model: openAiModel,
           messages: openAiFormatMessages,
           temperature: 0.3,
-          max_tokens: 1000
+          max_tokens: 1500
         })
       });
 
@@ -506,7 +528,7 @@ Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matc
   const contents = [];
   foundFirstUser = false;
   
-  for (const msg of messageHistory) {
+  for (const msg of recentHistory) {
     if (msg.role === 'user') {
       foundFirstUser = true;
       contents.push({
@@ -527,14 +549,15 @@ Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matc
     lastUserMsg.parts[0].text += contextPrompt;
   }
 
-  const geminiModel = selectedModel.startsWith('google/') ? selectedModel.replace('google/', '') : 'gemini-2.5-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${apiKey}`;
-  console.log(`[GeminiService] Direct Gemini route matched. Model: "${geminiModel}". url: ${url}`);
+  const geminiModel = selectedModel?.startsWith('google/') ? selectedModel.replace('google/', '') : 'gemini-2.5-flash';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`;
+  console.log(`[GeminiService] Direct Gemini route matched. Model: "${geminiModel}".`);
 
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
     },
     body: JSON.stringify({
       contents: contents,
@@ -543,7 +566,7 @@ Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matc
       },
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 1000
+        maxOutputTokens: 1500
       }
     })
   });

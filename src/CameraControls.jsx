@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useThree, useFrame } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
-import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getLayerExplosionOffset, canonicalMeshKey } from './Model';
+import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getLayerExplosionOffset, canonicalMeshKey } from './modelUtils';
 
 const getAnatomicalName = (object) => {
   if (!object) return '';
@@ -83,14 +83,8 @@ const shareParent = (name1, name2) => {
   return n1 === n2;
 };
 
-export function cubicEaseInOut(t) {
+function cubicEaseInOut(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
-
-export function calculateAutoFitDistance(maxDim, fovDegrees = 45, padding = 1.25) {
-  const fovRad = fovDegrees * (Math.PI / 180);
-  const dist = Math.abs(maxDim / Math.sin(fovRad / 2));
-  return Math.max(dist * padding, 0.35);
 }
 
 export function CameraControls({ 
@@ -262,7 +256,7 @@ export function CameraControls({
     if (!activeOrgan && (!highlightedOrgans || highlightedOrgans.length === 0)) {
       // Dynamic camera auto-framing when Nervous Sub-systems are actively customized
       if (showNervous && nervousSubsystems) {
-        const activeSubKeys = Object.entries(nervousSubsystems).filter(([k, v]) => v).map(([k]) => k);
+        const activeSubKeys = Object.entries(nervousSubsystems).filter(([, v]) => v).map(([k]) => k);
         const allOn = activeSubKeys.length === 6;
         const isNervousIsolated = !showBody && !showSkeleton && !showCardio && !showVisceral && !showMuscular && !showMuscularInsertions;
 
@@ -322,7 +316,7 @@ export function CameraControls({
 
       // Dynamic camera auto-framing when Visceral Sub-systems are actively customized
       if (showVisceral && visceralSubsystems) {
-        const activeVisceralKeys = Object.entries(visceralSubsystems).filter(([k, v]) => v).map(([k]) => k);
+        const activeVisceralKeys = Object.entries(visceralSubsystems).filter(([, v]) => v).map(([k]) => k);
         const allOn = activeVisceralKeys.length === 5;
         const isVisceralIsolated = !showBody && !showSkeleton && !showCardio && !showNervous && !showMuscular && !showMuscularInsertions;
 
@@ -609,7 +603,9 @@ export function CameraControls({
     showLayerExplosion,
     isExploded,
     updateCameraTargets,
-    onCameraSuccess
+    onCameraSuccess,
+    controls,
+    hasLockedCamera
   ]);
 
   useFrame((state, delta) => {

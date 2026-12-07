@@ -1,190 +1,396 @@
-# SOMA
+# SOMA — Spatial AI Anatomy Atlas
 
-### *The Real-Time AI-Driven Anatomical Digital Twin*
+**An interactive 3D human anatomy atlas in the browser, with an educational AI tutor that moves the camera, highlights structures, and drives the model while it explains.**
 
-<div align="center">
+[Live demo](https://manjunath-27-idea.github.io/SOMA/) · [Repository](https://github.com/manjunath-27-idea/SOMA)
 
-![SOMA Logo](https://img.shields.io/badge/SOMA-v2.0-0ea5e9?style=for-the-badge&logo=three.js&logoColor=white)
-![React](https://img.shields.io/badge/React_18-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
-![Three.js](https://img.shields.io/badge/Three.js-black?style=for-the-badge&logo=three.js&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
-![WebGL](https://img.shields.io/badge/WebGL-990000?style=for-the-badge&logo=webgl&logoColor=white)
-
-
-> **"Bridging Medical Precision with Artificial Intelligence & Real-Time Biomechanical Simulation."**
-
-[Explore Live Demo](https://manjunath-27-idea.github.io/SOMA/) • [GitHub Repository](https://github.com/manjunath-27-idea/SOMA) • [Core Features](#-core-features) • [Technical Architecture](#-technical-architecture)
-
-</div>
+> **Educational Use Only:** SOMA is an educational anatomy exploration tool, not a medical device or diagnostic service. AI responses may contain inaccuracies and do not constitute medical advice.
+>
+> SOMA (Greek *sóma*, "body") loads eight anatomical 3D models from `public/`, maps meshes to local anatomy data modules, and lets a language model control the 3D scene through tags and JSON commands embedded in its replies.
 
 ---
 
-## 📖 What is SOMA?
+## Table of contents
 
-SOMA (Greek for *"Body"*) is an interactive, web-based medical education platform and real-time anatomical digital twin that bridges the gap between complex anatomical data and natural language learning. It features a high-fidelity, 256-mesh 3D human model integrated with a "Spatial AI" brain.
-
-Unlike static 3D models or text-based medical bots, SOMA synchronizes human-like conversation with real-time 3D manipulation. When the AI explains a biological process, the model reacts—zooming into specific organs, peeling back layers of tissue, and highlighting structures precisely at the moment they are mentioned.
+1. [What SOMA does](#1-what-soma-does)
+2. [Tech stack](#2-tech-stack)
+3. [Architecture](#3-architecture)
+4. [Project structure](#4-project-structure)
+5. [How it is built (implementation guide)](#5-how-it-is-built-implementation-guide)
+6. [Asset pipeline (Blender → GLB)](#6-asset-pipeline-blender--glb)
+7. [Getting started](#7-getting-started)
+8. [Configuration](#8-configuration)
+9. [Using SOMA](#9-using-soma)
+10. [Extending SOMA](#10-extending-soma)
+11. [Known issues & technical debt](#11-known-issues--technical-debt)
+12. [Roadmap](#12-roadmap)
+13. [Credits & licensing](#13-credits--licensing)
 
 ---
 
-## 🚀 What We Have Built & Where We Are Now
+## 1. What SOMA does
 
-SOMA has evolved from an initial concept into a full-scale medical intelligence workstation featuring:
+SOMA is a single-page React application with three workspaces (tabs in the right-hand sidebar) and a chat panel on the left.
 
+| Workspace | What it is |
+|---|---|
+| **Explorer** | Browse and toggle eight 3D layers, pick regions/organs, slice with clipping planes, explode layers apart, run heart/breathing animations, and take guided tours. |
+| **Skeleton Training** | A temporomandibular-joint (TMJ) kinematics studio with four sub-tabs: Kinematics Explorer, Chewing & Mastication, Speech & Phonics, and Clinical TMD Disorders. |
+| **Clinical Simulator** | Three fictional teaching cases. Read the patient dossier, then click the matching structure on the 3D model (3 attempts, score drops per miss). |
+
+### Feature summary
+
+- **Eight 3D layers**: body skin (Fresnel glass shell), skeleton & joints, cardiovascular system, detailed heart, nervous system & sense organs, visceral systems, muscular system, and muscular origins/insertions.
+- **AI tutor** with three provider routes (OpenAI API key, Puter keyless, Google Gemini API key) and an **offline fallback** dictionary search when no AI is reachable.
+- **Retrieval-augmented answers**: indexed anatomy text files under `public/extracted_texts/` are searched in the browser (Orama, fuzzy) and injected into the prompt.
+- **AI ↔ 3D sync**: replies may contain `[Highlight: …]` tags and a `[COMMANDS]` JSON block that the app executes (zoom, isolate a system, change opacity, slice, play a pathway, set an arrhythmia, reset camera).
+- **Interaction**: hover glow (`#0ea5e9`), click-to-select with smooth camera framing, slash commands, and region tours.
+- **Physiology**: GPU-shader heartbeat with adjustable BPM and arrhythmia modes (`tachycardia`, `bradycardia`, `v-fib`), synthesized S1/S2 heart sounds, breathing animation, and procedural eye tracking.
+- **Voice**: text-to-speech per chat message, speech-to-text dictation, and jaw movement synchronised to speech.
+- **Persistence**: "Lock" the current model state and camera; it is restored after a refresh (API keys and model choice are also remembered in `localStorage`; chat history is not persisted).
+- **Responsive**: desktop (resizable sidebars) and mobile (collapsed explorer, floating chat, layer carousel).
+
+---
+
+## 2. Tech stack
+
+| Concern | Technology (from `package.json`) |
+|---|---|
+| UI framework | React 19 (`react`, `react-dom` ^19.2) |
+| Build tool | Vite 8 with `@vitejs/plugin-react` |
+| 3D rendering | Three.js ^0.182, `@react-three/fiber` ^9, `@react-three/drei` ^10 |
+| Icons | `lucide-react` |
+| In-browser search | `@orama/orama` ^3 |
+| AI | Google Gemini REST API (`x-goog-api-key` header), OpenAI REST API, Puter.js (`https://js.puter.com/v2/`, deferred) |
+| Audio / voice | Web Audio API, Web Speech API (`speechSynthesis`, `SpeechRecognition`) |
+| Lint | ESLint 10 + `react-hooks` + `react-refresh` |
+| Hosting | GitHub Pages via GitHub Actions |
+
+There is **no backend**. Everything runs in the browser; API keys are stored in `localStorage`.
+
+---
+
+## 3. Architecture
+
+```mermaid
+flowchart TD
+    subgraph Browser
+        UI[App.jsx<br/>state, chat, sidebar, dispatcher]
+        Canvas[R3F Canvas]
+        Model[Model.jsx<br/>GLB layers, materials, shaders, picking]
+        Utils[modelUtils.js<br/>classifiers, phonics, template guard]
+        Cam[CameraControls.jsx<br/>focus + slerp]
+        Skel[SkeletonTraining.jsx]
+        Clin[ClinicalSimulator.jsx]
+        Audio[AudioService.js]
+        AI[GeminiService.js<br/>RAG + provider routing + parser]
+        Data[(Anatomy data modules)]
+        Index[(file_index.json + .txt files)]
+    end
+
+    User((User)) --> UI
+    UI --> Canvas --> Model
+    Model --> Utils
+    Cam --> Utils
+    Canvas --> Cam
+    UI --> Skel
+    UI --> Clin
+    UI --> Audio
+    UI --> AI
+    AI --> Index
+    UI --> Data
+    Model -- hover / click --> UI
+    AI -- text, highlight, commands --> UI
+    UI -- dispatch(action) --> Model
+    AI --> OpenAI[(OpenAI API)]
+    AI --> Gemini[(Gemini API)]
+    AI --> Puter[(Puter.js AI)]
 ```
-                      ┌───────────────────────────────────────────────┐
-                      │              SOMA DIGITAL TWIN                │
-                      └──────────────────────┬────────────────────────┘
-                                             │
-      ┌──────────────────┬───────────────────┼───────────────────┬──────────────────┐
-      ▼                  ▼                   ▼                   ▼                  ▼
-┌───────────┐      ┌───────────┐       ┌───────────┐       ┌───────────┐      ┌───────────┐
-│ 3D Spatial│      │ Biomechan.│       │ Speech &  │       │ GPU Shader│      │ Spatial AI│
-│   Atlas   │      │Kinematics │       │  Phonics  │       │Physiology │      │ Assistant │
-│(256 Meshes│      │  Engine   │       │  Studio   │       │(Heart/Flow│      │(Gemini/   │
-│ Complete) │      │(TMJ/Jaw)  │       │(TTS/Audio)│       │ Breathing)│      │  Puter)   │
-└───────────┘      └───────────┘       └───────────┘       └───────────┘      └───────────┘
+
+### The central idea: one state owner, one dispatcher
+
+`App.jsx` owns the primary application state (active organ, highlighted organs, layer visibility and opacity, clipping planes, heartbeat/breathing, TMJ parameters, chat sessions, settings). Child components are controlled by props.
+
+Everything that changes the scene—whether from a button, slider, slash command, tour step, or the AI—goes through the same handlers. AI commands are translated to actions and sent through `dispatch(action)`:
+
+| Action type | Effect |
+|---|---|
+| `SELECT_ORGAN` | Select a mesh, auto-enable its layer, add a chat note, fill the input with `/Name`. |
+| `HIGHLIGHT_ORGANS` | Highlight a list of meshes. |
+| `ISOLATE_SYSTEM` | Show only one layer (`body`, `skeleton`, `cardiovascular`/`heart`, `nervous`, `visceral`, `muscular`, `muscular insertions`). |
+| `SET_TRANSPARENCY` | Set a layer's opacity (0–1). |
+| `SLICE_ANATOMY` | Enable/position the X, Y or Z clipping plane. |
+| `SET_ARRHYTHMIA` | Set `none`, `tachycardia`, `bradycardia` or `v-fib`, show the heart and start the heartbeat. |
+| `PLAY_PATHWAY` | Run a timed step sequence (`cardiac_cycle`, `cervical_nerve`, `swallowing_reflex`). |
+| `RESET_CAMERA` | Clear selection/highlights/explosion. |
+
+---
+
+## 4. Project structure
+
+```text
+SOMA/
+├── index.html                        # Vite entry; defers Puter.js; viewport allows zoom
+├── vite.config.js                    # base via VITE_BASE or '/SOMA/' in prod, '/' in dev
+├── eslint.config.js
+├── package.json
+├── LICENSE-DATA.md                   # Upstream BodyParts3D / Z-Anatomy CC BY-SA 2.1 JP terms
+├── .github/workflows/
+│   ├── ci.yml                        # lint + build on PR and push to main
+│   └── deploy.yml                    # build + deploy to GitHub Pages on push to main
+├── public/
+│   ├── human_model.glb               #  3.8 MiB  body skin
+│   ├── SkeletonJoints.glb            # 16.7 MiB  skeleton, joints, ligaments, teeth
+│   ├── Cardiovascular_system.glb     # 49.7 MiB  arteries, veins, lymphatics
+│   ├── Heart.glb                     #  5.7 MiB  detailed heart + valves (on-demand)
+│   ├── Nervous_system.glb            # 31.7 MiB  brain, nerves, cord, sense organs
+│   ├── Visceral_systems.glb          # 14.2 MiB  digestive, respiratory, urinary, endocrine, reproductive
+│   ├── Muscular_system.glb           # 25.3 MiB  skeletal muscles, tendons, aponeuroses, bursae
+│   ├── Muscular_insertions.glb       # 15.9 MiB  muscle origins & insertions
+│   ├── favicon.svg, icons.svg
+│   └── extracted_texts/              # RAG corpus (.txt) + file_index.json
+│       └── 1.Licence                 # upstream data licence text
+└── src/
+    ├── main.jsx                      # mounts <App/> inside an inline error boundary
+    ├── App.jsx                       # state owner, UI, chat, sidebar, settings, dispatcher
+    ├── Model.jsx                     # loads GLBs, materials, shaders, hover/click, animations
+    ├── modelUtils.js                 # shared classifiers, phonics, explosion offsets, template guard
+    ├── CameraControls.jsx            # frames selected meshes, spherical slerp camera moves
+    ├── GeminiService.js              # RAG retrieval, system prompt, provider routing, reply parsing
+    ├── SkeletonTraining.jsx          # TMJ kinematics / mastication / phonics / TMD cases
+    ├── ClinicalSimulator.jsx         # 3 fictional educational cases
+    ├── AudioService.js               # synthesized S1/S2 heart sounds, click cue, master volume
+    ├── AnatomicalOntology.js         # System → Region → Organ tree + Latin names (getOrganNode)
+    ├── *AnatomyData.js (6)           # body, skeleton, cardio, heart, nervous, visceral records
+    ├── MuscularAnatomyData.js        # muscular system records
+    ├── MuscularInsertionsData.js     # muscular origins & insertions records
+    ├── index.css, App.css            # global + breakpoint styles (mobile < 768px)
+    └── *_metadata.json, unique_skeleton_meshes.txt   # reference data, not imported
 ```
 
----
-
-## 🌟 Core Features
-
-* **AI-Spatial Synchronization:** Integrated with the Google Gemini API (with OpenAI/GPT-4o and Puter.js fallbacks). SOMA parses the AI's natural language responses in real-time, extracting anatomical coordinates to trigger smooth camera zooms, focus targets, and highlighted glows.
-* **Multi-System Biological Atlas:** Structured 3D hierarchies representing:
-  * **Skeletal System & Joints** (`SkeletonJoints.glb`)
-  * **Body Skin Surface Atlas (256 Meshes Complete)** (`human_model.glb`)
-  * **Muscular & Cardiovascular System** (`Cardiovascular_system.glb`)
-  * **High-Definition Heart & Valves** (`Heart.glb`)
-  * **Nervous System & Sense Organs** (`Nervous_system.glb`)
-  * **Visceral Systems (Digestive, Respiratory, Urinary, Endocrine)** (`Visceral_systems.glb`)
-* **🦴 Skeleton Kinematics & TMJ Training Studio (`src/SkeletonTraining.jsx`):**
-  * **Temporomandibular Joint (TMJ) Kinematics:** Full 3-axis biomechanical control over mandibular depression/elevation ($0^\circ \text{--} 28^\circ$), anterior protrusion ($0\text{--}6\text{mm}$), retrusion, and lateral grinding excursion.
-  * **Interactive Speech Simulator:** Real-time jaw cadence engine generating rhythmic speech articulation curves and syllable stress cycles.
-  * **Letter & Phonics Studio:** Complete phonemic catalog (vowels, bilabials, labiodentals, dentals, velars, glottals) with phonetic descriptions, viseme shape preview, and audible Web Speech API pronunciation.
-  * **Continuous Anatomical Sentence Pronunciation:** Automated speech synthesis that continuously articulates full sentences with synchronized mandibular and lip movement.
-  * **Motion Recording & Trajectory Playback:** Record multi-parameter kinematic trajectories, loop playback in real time, and inspect bone angle vectors.
-* **👤 100% Complete Z-Anatomy Body Skin & Biomechanical Elasticity:**
-  * **256 Verified Regional Skin Meshes:** Authentic anatomical surface mesh with zero geometry cut-outs, missing triangles, or holes.
-  * **Procedural Facial Elasticity:** Lower facial tissues (mental chin, oral lips, mentolabial sulcus, buccal cheeks, submandibular triangle) deform elastically in sync with bone motion.
-  * **Volume-Preserving Cushioning:** Outward $+Y/+Z$ tissue compensation prevents moving teeth or mandibular bone from piercing or clipping through the skin.
-  * **Pulmonary Breathing Dynamics:** Pectoral and thoracic skin smoothly expands anteriorly and laterally synchronized with respiratory ventilation.
-* **🖱️ Universal Unified Raycasting & Deep Sky Blue Glow (`#0ea5e9`):**
-  * **Single-Pass Root Raycasting:** Unified pointer handling across all loaded anatomical systems without conflict or cancellation.
-  * **Vibrant Deep Sky Blue Glow:** Immediate visual feedback highlighting hovered bones, organs, vessels, and skin regions.
-  * **Smooth Spherical Camera Zoom (Cubic Easing):** Clicking any anatomical structure computes its exact 3D bounding volume and smoothly frames the camera directly onto that organ.
-* **🔊 Per-Message Audio Synthesis & Listen Controls:**
-  * **Individual Message Read-Aloud:** Every chat bubble (including the initial welcome guide) features dedicated **🔊 Listen / ⏹️ Stop** toggle buttons.
-  * **Visual Speech State Feedback:** Real-time speaker pulse animations indicate which message is actively being pronounced.
-* **Dynamic X-Ray & Peel-Back Vision:** Dynamic material manipulation allows the rendering engine to hide or make muscle/bone layers transparent, exposing deep internal organs when referenced by the AI.
-* **GPU-Accelerated Heartbeat Animation:** Conceptual cardiac cycles (atrial contraction, ventricular contraction, and valve closure rebounds) are animated in real-time directly on the GPU using custom vertex shaders.
-* **Selection-to-Input Sync:** Clicking any organ in the 3D viewport or browsing the anatomical hierarchy sidebar automatically focuses the region, highlights it, and populates the chat box with its corresponding slash command.
-* **Contextual Command Palette:** Support for slash commands (e.g., `/head`, `/abdomen`, `/Epigastric Region`) to trigger automated zooming, side-matching, and orbital rotations.
-* **🫁 Multi-Planar Volumetric Sectioning (MPR):** Interactive sagittal ($X$), coronal ($Z$), and axial ($Y$) clipping planes allow peeling through solid anatomy to inspect internal pathology.
-* **🧠 Stratified Layer Explosion & Mobile Carousel:** 3D exploded layout for desktop and touch carousel mode for mobile.
+Design docs kept in the repo root: `heart.md` (heartbeat math), `glb.md` (nervous-system asset), `walkthrough.md` (historical development log), `SOMA_Code_Guide.md` (older code guide, partly outdated).
 
 ---
 
-## 🛠️ Technical Architecture
+## 5. How it is built (implementation guide)
 
-SOMA is built on a modular, decoupled architecture consisting of the following key pillars:
+### 5.1 Boot and loading
 
-### 1. 3D Graphics & Render Pipeline
-* **React Three Fiber (R3F) & Drei:** A React wrapper for Three.js. It handles the WebGL scene graph, camera setups, lights, and rendering cycles.
-* **On-Demand Lazy Loading:** Model components (e.g. Visceral, Nervous, Cardio) are lazy-loaded dynamically using R3F's `<Suspense>` boundary only when enabled in the Explorer Sidebar. This minimizes initial payload size and paint latency.
-* **Preloading:** The base anatomy skeleton model (`SkeletonJoints.glb`) is pre-loaded via `useGLTF.preload` to render the initial frame instantly.
+1. `index.html` defers Puter.js (`<script defer>`) and mounts `src/main.jsx`.
+2. `main.jsx` wraps `<App/>` in `StrictMode` and an inline class `ErrorBoundary`. Its "Reset State & Reload" button removes `soma_locked_state` from `localStorage`, recovering from a corrupted saved view.
+3. `Model.jsx` calls `useGLTF.preload(...)` for **seven** GLBs at module load (`Heart.glb` loads on demand when the heart layer is shown).
+4. `App.jsx` reads `useProgress()` from drei. A full-screen splash stays until loading reaches 100%, then fades out (800 ms).
 
-### 2. GPU-Accelerated Heartbeat Shaders
-* **Vertex Shader Deformations:** Instead of animating mesh shapes on the CPU, SOMA injects GLSL code directly into standard Three.js materials via `onBeforeCompile`.
-* **uniform Time Synced:** An atrial/ventricular contraction curve deforms the heart vertices along their normals in real-time, synchronized with the heartbeat frequency (BPM) parameter.
+GLB URLs are built with `import.meta.env.BASE_URL`, so the same code works at `/` in dev and `/SOMA/` on GitHub Pages.
 
-### 3. Layout and Resizing System
-* **Dynamic Sidebar Resizing:** Custom React hooks listen to drag events on left and right resize borders. Sidebars support adjustable limits (`MIN_WIDTH`, `MAX_WIDTH`) and transition overrides to prevent lag during dragging.
-* **Desktop vs. Mobile Viewports:** 
-  * **Desktop:** Displays sidebars side-by-side with resizable bounds and syncs Top Navigation headers.
-  * **Mobile:** Collapses the right sidebar by default. The chat box floats at `bottom: 70px` (avoiding mobile browser address bars) and overlays a center-aligned minimal region information HUD.
+### 5.2 The 3D scene
 
-### 4. 3D Exploded View & Carousel
-* **Desktop exploded layout:** Translates active systems horizontally along the X-axis. Spacing factor calculates dynamically based on R3F's `viewport.width` to fit all components cleanly on screen without clipping.
-* **Mobile exploded layout:** Arranges layers into a virtual horizontal sliding carousel. Uses vertically-centered, frameless edge arrow button overlays (`ChevronLeft`, `ChevronRight`) allowing users to cycle through systems one-by-one, with active layer info rendered inside the top-left HUD.
+- `<Canvas dpr={[1, 1.5]} gl={{ antialias: true, powerPreference: 'high-performance', localClippingEnabled: true }}>` with camera `fov 45`, starting at `z = 4.5` (desktop) or `5.5` (mobile), plus drei `OrbitControls`.
+- **Lighting**: an ambient + hemisphere + three directional rig, and a `CameraLight` that keeps three lights following the camera. No shadows are cast.
+- **`Model`** renders one `<group scale={1.4} position={[0,-1.2,0]}>` containing all eight anatomical scenes, each shown or hidden by its `show*` flag.
+- **Turntable**: the group rotates slowly (`0.15 rad/s`) until an organ is selected or layers are exploded.
+- **Body skin** uses a custom Fresnel `ShaderMaterial` (rim-lit glass, opacity = body layer opacity, default `0.15`).
+- **Per-frame / effect material pass**: updates colour, opacity, transparency, depth-write, and clipping per mesh depending on selection, hover, highlight, or disabled subsystem.
 
-### 5. Generative AI Cognitive Layer
-* **Puter.js & Gemini API Integration:** Integrates Puter's keyless AI backend and direct Gemini endpoints to query advanced medical LLMs on the cloud.
-* **Contextual Parsing:** Translates natural language responses, matching them against coordinate indices and slash commands to trigger animations and camera zooms in lockstep.
-* **Credentials Manager:** Offers a dual-fallback setup allowing users to use either their linked Puter Profile or input their custom Gemini API key.
+### 5.3 Mesh names → data
+
+Every mesh in the GLBs carries an anatomical name. Regions in the body skin follow `System.Region.side.index`, for example `Head.Frontal region.l.001`. Other layers use plain TA-style names, for example `Left ventricle`. Numeric suffixes (`.001`), helper suffixes (`.g`, `.j`, `.t`), system prefixes, and left/right markers are stripped when matching meshes to database records.
+
+### 5.4 Picking: hover and click
+
+Pointer events are handled **once on the root group** of `Model` (and separately on `HeartPrimitive`):
+
+- `onPointerMove` / `onClick` read `e.object`, skip hidden meshes or disabled nervous/visceral subsystems, call `e.stopPropagation()`, and report the mesh name upward.
+- Non-interactive helper meshes and hidden layers have `raycast` disabled.
+- The hovered mesh highlights in **sky blue `#0ea5e9`**.
+
+### 5.5 Camera framing
+
+`CameraControls.jsx` reacts to `activeOrgan` / `highlightedOrgans`:
+
+1. Finds matching meshes in the scene (retrying up to ~300 frames while models load).
+2. Computes a combined `Box3` (accounting for layer-explosion offsets) → centre and distance from FOV.
+3. Animates over **1.0 s** with **cubic ease-in-out** using spherical quaternion **slerp**, then applies exponential smoothing (`1 − e^(−10·dt)`).
+
+### 5.6 Chat and the AI pipeline
+
+```text
+user text
+   │
+   ▼
+findMatchingRegions()  ── match in local data? ──► yes: select/highlight + (list + tour button) — no AI call
+   │ no
+   ▼
+isPending = true
+   │
+   ├─ OpenAI key set  ─► direct OpenAI chat completions (gpt-4o / gpt-4o-mini)
+   ├─ no Gemini key   ─► Puter.js  (keyless; prompts for Puter sign-in)
+   └─ Gemini key set  ─► direct Gemini generateContent (x-goog-api-key header)
+   │
+   ▼  (each route: guarded system prompt + RAG context + last 20 messages + selected-organ context)
+parseAiResponse()  →  { text, highlight, animation, commands }
+   │
+   ├─ executeAICommands()  parse [COMMANDS]…[/COMMANDS] JSON → dispatch()
+   ├─ optional TTS read-aloud
+   ├─ [Highlight: Name] → resolve → handleSelectOrgan()
+   └─ [animate: blood|heart|pulse|flow] → show heart + start heartbeat
+   │
+   ▼ on any error: show provider-specific error and run triggerOfflineSearch()
+```
+
+**Provider routing** (`askGeminiTutor` in `GeminiService.js`):
+
+| Priority | Condition | Route | Model |
+|---|---|---|---|
+| 1 | OpenAI key saved | `https://api.openai.com/v1/chat/completions` | Selected `gpt-*` / `openai/*` model (default `gpt-4o-mini`) |
+| 2 | no Gemini key | `window.puter.ai.chat(...)` after `puter.auth` sign-in | Selected model (default `google/gemini-2.5-flash`) |
+| 3 | Gemini key saved | `generativelanguage.googleapis.com … :generateContent` (via `x-goog-api-key` header) | Selected `google/*` model (default `gemini-2.5-flash`) |
+
+**Safety guard rails**: the system prompt instructs the tutor that SOMA is strictly educational, refuses personal diagnosis or treatment advice, and advises consulting a qualified healthcare professional.
+
+### 5.7 Retrieval-augmented generation (RAG)
+
+In `retrieveAnatomicalContext()`:
+
+1. Skips greetings and very short queries.
+2. Loads `${BASE_URL}extracted_texts/file_index.json` once, filtering out non-anatomy index keys (`translations`, `obj_list`, `sheet_input`, `sheet_output`, `text_list`).
+3. Compiles anatomical keywords; skips retrieval if the query has none and is not a slash command.
+4. Indexes entries with Orama (`insertMultiple`) and searches `key` + `displayName` (`limit: 5`, `tolerance: 1`), with a regex fallback.
+5. Fetches matched `.txt` files, scores paragraphs, keeps the top positive-scoring paragraphs capped at 3,500 characters, and injects them under `### ANATOMICAL DATABASE CONTEXT`.
+
+### 5.8 Layers, opacity, clipping and explosion
+
+- **Layer opacity** (`layerOpacities`): per-layer sliders for all 8 layers.
+- **Multi-planar clipping**: X (sagittal), Y (axial) and Z (coronal) `THREE.Plane`s, with `localClippingEnabled: true` on the WebGL renderer.
+- **Subsystem filters**: nervous (6 subsystems) and visceral (5 subsystems) have checkboxes; muscular structures are grouped by region.
+- **Layer explosion**: nervous-system meshes lerp to per-subsystem offsets (`getLayerExplosionOffset`); whole layers spread along X (or become a carousel on mobile).
+
+### 5.9 Heartbeat (GPU) & Arrhythmia
+
+`HeartPrimitive` injects GLSL into `MeshStandardMaterial.onBeforeCompile` (`#include <begin_vertex>`). The phase `φ` drives atrial systole, ventricular systole, diastole, and valve rebound oscillations. `enableArrhythmia` modulates the animation:
+- `tachycardia`: elevated rate (≥130 BPM)
+- `bradycardia`: slowed rate (≤45 BPM)
+- `v-fib`: irregular high-frequency quiver across atria and ventricles
+
+Heart sounds (S1/S2) are synthesized in `AudioService.js` via Web Audio API.
+
+### 5.10 Skeleton Training (TMJ studio) & Clinical Simulator
+
+- **Skeleton Training** (`SkeletonTraining.jsx`) drives `skeletonTrainingState` (`openingMm`, `protrusionMm`, `lateralMm`) across 4 tabs (Kinematics Explorer, Chewing & Mastication, Speech & Phonics, Clinical TMD Disorders).
+- **Clinical Simulator** (`ClinicalSimulator.jsx`) presents 3 fictional educational cases; wrong clicks deduct 25 points (floor 20) and 3 misses reveal the target structure.
+
+### 5.11 Voice & Persistence
+
+- **Voice**: per-message Listen/Stop buttons strip markdown/tags and use `speechSynthesis` with synchronised jaw animation; dictation uses `SpeechRecognition` (with an inline notice if unsupported).
+- **Persistence** (`localStorage`): `soma_gemini_api_key`, `soma_openai_api_key`, `soma_selected_model`, and `soma_locked_state`. Chat history is kept in React state and resets on refresh.
 
 ---
 
-## 🌐 CDN Asset Delivery
+## 6. Asset pipeline (Blender → GLB)
 
-To optimize loading times (especially on mobile devices) and reduce bandwidth consumption on the hosting server, SOMA loads its large 3D models (`SkeletonJoints.glb`, `human_model.glb`, `Cardiovascular_system.glb`, `Nervous_system.glb`, `Visceral_systems.glb`, `Heart.glb`) via a Content Delivery Network (CDN).
+The models derive from the open Z-Anatomy / BodyParts3D datasets and are prepared in Blender, then exported to GLB into `public/`.
 
-* **CDN Provider:** [jsDelivr](https://www.jsdelivr.com/) (cached globally at edge servers with low-latency delivery).
-* **Base CDN URL:** `https://cdn.jsdelivr.net/gh/manjunath-27-idea/SOMA@main/public`
-* **Local Fallback:** Development assets are kept in the `/public` folder and can be loaded locally by editing the `GLB_CDN_URL` prefix inside [src/Model.jsx](file:///c:/Users/91849/AntiGravityProjects/SOMA/src/Model.jsx).
-
----
-
-## 📦 Installation & Setup
-
-1. **Install Dependencies:**
-   ```bash
-   npm install
-   ```
-2. **Run in Development Mode:**
-   ```bash
-   npm run dev
-   ```
-3. **Build for Production:**
-   ```bash
-   npm run build
-   ```
-4. **Preview Production Build:**
-   ```bash
-   npm run preview
-   ```
+1. **Clean up**: hide or delete helper objects ending in `.g`, `.j`, `.t` and relationship lines.
+2. **Bake transforms**: unparent objects while keeping world transforms.
+3. **Rename**: remove `.001`-style suffixes; follow `System.Region.side.index` for body regions.
+4. **Materials**: use a direct **Principled BSDF** with biological colours (see [`glb.md`](glb.md)).
+5. **Export** to GLB with glTF materials into `public/`.
 
 ---
 
-## 🔍 Slash Command Examples
+## 7. Getting started
 
-* `/Head` — Automatically focuses and frames the cranial region.
-* `/Neck` — Zooms into the cervical vertebrae and neck musculature.
-* `/Epigastric Region` — Focuses and highlights abdominal regions.
-* `/Mandible` — Lower jaw, temporomandibular joint, and chin.
-* `/Heart` — High-definition cardiac chambers, aorta, and coronary vessels.
-* `/Brain` — Cerebral hemispheres, cerebellum, and brainstem.
-* `/Lungs` — Right and left pulmonary lobes, trachea, and bronchi.
-* `/Left Epigastric Region, Left Umbilical Region` — Highlights multiple specific structures simultaneously.
+### Prerequisites
+
+- Node.js 20 or newer (CI uses Node 20)
+- npm
+- A modern browser with WebGL 2
+
+### Install and run
+
+```bash
+git clone https://github.com/manjunath-27-idea/SOMA.git
+cd SOMA
+npm ci
+npm run dev        # http://localhost:5173
+```
+
+### Other scripts
+
+```bash
+npm run build      # production build into dist/ (base path /SOMA/)
+npm run preview    # serve the production build locally
+npm run lint       # ESLint
+```
+
+### Deploy
+
+- Pull requests and pushes to `main` run `.github/workflows/ci.yml` (`npm ci`, `npm run lint`, `npm run build`).
+- Pushes to `main` also run `.github/workflows/deploy.yml` to publish `dist/` to GitHub Pages.
+- Override the base path via `VITE_BASE` if deploying elsewhere.
 
 ---
 
-## 🎯 Mission Statement
+## 8. Configuration
 
-The goal of Project SOMA is to democratize medical knowledge. By turning a complex 3D human atlas into a conversational partner, we make the study of human biology intuitive, accessible, and interactive for students, medical professionals, and curious minds alike.
-
----
-
-## 🗺️ Roadmap: What We Are Building Next
-
-- [x] Complete 256-mesh Z-Anatomy body skin verification
-- [x] Biomechanical mandibular kinematics & phonics voice studio
-- [x] Universal single-pass raycasting & deep sky blue hover highlights
-- [x] Dedicated per-message listen/read-aloud buttons
-- [ ] **Multimodal Voice-to-Voice AI:** Real-time conversational microphone input with lip-sync visemes.
-- [ ] **Clinical Pathology Simulator:** 3D visualization of fractures, ischemic strokes, atherosclerosis, and tumors.
-- [ ] **Surgical Pathway Guide:** Step-by-step procedural simulation with interactive instrument placement.
-- [ ] **VR / AR Spatial Computing:** WebXR integration for Apple Vision Pro, Meta Quest, and spatial medical headsets.
+| Setting | Where | Notes |
+|---|---|---|
+| Gemini API key | Settings (gear icon) | Stored in `localStorage`; sent via `x-goog-api-key` header. |
+| OpenAI API key | Settings (gear icon) | Stored in `localStorage`; when set, the OpenAI route is used first. |
+| Preferred model | Settings | Gemini 2.5 Flash (default), 2.5 Pro, 1.5 Flash; GPT-4o, GPT-4o mini. |
+| Puter profile | Settings | Connect/Disconnect; used when no Gemini or OpenAI key is set. |
+| Production base path | `vite.config.js` | `VITE_BASE` env var or `/SOMA/` in production. |
+| Model preload | `Model.jsx` bottom | `useGLTF.preload(...)` lines. |
 
 ---
 
-## 📄 License & Attribution
+## 9. Using SOMA
 
-* **License:** MIT License. Free for educational, research, and non-commercial medical exploration.
-* **Anatomical Data:** Built with anatomical references adapted from the open-source **Z-Anatomy** project.
+- **Slash commands**: `/Head`, `/Epigastric Region`, `/Mandible`, `/Heart`, or plain questions like *"What does the left atrium do?"*.
+- **Spatial commands**: *"Isolate the nervous system and make the skin transparent."*, *"Slice the body along the coronal plane."*, *"Play the swallowing reflex."*, *"Highlight both kidneys."*
+- **Controls**: drag to orbit, scroll/pinch to zoom, click to select, **Reset** to clear selection, **Layers** to explode, **Lock** to save the current view, **Scissors** for clipping, mic for dictation, speaker icon to hear a message.
 
-<div align="center">
+---
 
-**Developed with ❤️ by [manjunath-27-idea](https://github.com/manjunath-27-idea)**
+## 10. Extending SOMA
 
-</div>
+1. **Add a 3D layer**: place the GLB in `public/`, load/preload it in `Model.jsx`, add its `*AnatomyData.js`, and wire visibility/opacity/selection into `App.jsx` and `modelUtils.js`.
+2. **Add RAG knowledge**: add `.txt` files under `public/extracted_texts/` and register them in `file_index.json`.
+3. **Add an AI command**: document it in `[COMMANDS_PROTOCOL]` (`GeminiService.js`), map it in `executeAICommands()`, and handle it in `dispatch()` (`App.jsx`).
+4. **Add a clinical case**: append to `simulatorCases` in `ClinicalSimulator.jsx`.
+
+---
+
+## 11. Known issues & technical debt
+
+- **Asset payload**: the eight GLBs in `public/` total ~163 MiB uncompressed (no Draco/Meshopt) and seven are preloaded at startup. Compressing with `gltfpack`/`gltf-transform` and lazy-loading layers would significantly improve mobile load times.
+- **Templated dataset text**: several `*AnatomyData.js` modules repeat generic `function` and `clinical` strings across many entries. Offline lookup (`isGenericTemplateText` in `src/modelUtils.js`) now hides those boilerplate strings instead of presenting them as unique clinical notes, but the underlying data files have not yet been regenerated per structure.
+- **Large components**: `App.jsx` (~4,200 lines) and `Model.jsx` (~3,350 lines) should be further split into feature components, hooks, and per-layer modules.
+- **Browser-side keys**: API keys live in `localStorage` for personal use; a small proxy server is recommended for any public deployment with shared keys.
+- **No automated tests**: unit tests (e.g., Vitest) and E2E smoke tests (Playwright) are not yet configured.
+- **Unused template/reference files**: `*_metadata.json` and `unique_skeleton_meshes.txt` in `src/` are unimported reference files, and `@heyputer/puter.js` / `ws` in `package.json` are unused dependencies.
+
+---
+
+## 12. Roadmap
+
+- [x] 8-layer 3D anatomical atlas (including muscular system & insertions)
+- [x] TMJ kinematics, phonics, and clinical TMD cases
+- [x] Single-pass raycasting with unified hover highlight (`#0ea5e9`)
+- [x] Per-message read-aloud and speech-to-text dictation
+- [x] Local RAG over anatomy documents + AI safety guard rails
+- [x] CI workflow (`lint` + `build` on PRs and pushes to `main`)
+- [ ] Compress GLBs (Meshopt/Draco) and lazy-load layers on demand
+- [ ] Replace templated `*AnatomyData.js` entries with per-structure descriptions
+- [ ] Split `App.jsx` and `Model.jsx` into smaller modules and add Vitest/Playwright tests
+- [ ] Backend proxy for API keys
+
+---
+
+## 13. Credits & licensing
+
+- **Anatomical models and text corpus**: derived from [Z-Anatomy](https://www.z-anatomy.com/), which builds on **BodyParts3D** (© The Database Center for Life Science, licensed under **CC Attribution-Share Alike 2.1 Japan**). See [`LICENSE-DATA.md`](LICENSE-DATA.md) and [`public/extracted_texts/1.Licence`](public/extracted_texts/1.Licence).
+- **Source code**: this repository does **not** grant an MIT license. All original application source code remains copyright of the repository author(s) unless an explicit code license is added.
+- **Libraries**: React, Three.js, React Three Fiber, drei, Vite, Orama, Lucide, Puter.js.
+
+Built by [manjunath-27-idea](https://github.com/manjunath-27-idea).

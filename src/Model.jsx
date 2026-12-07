@@ -1,7 +1,14 @@
-import { useRef, useEffect, useState, useMemo } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { useGLTF } from '@react-three/drei';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import {
+  canonicalMeshKey,
+  PHONICS_A_TO_Z,
+  getNervousMeshSubsystem,
+  getVisceralMeshSubsystem,
+  getLayerExplosionOffset
+} from './modelUtils';
 
 // Custom Fresnel / Rim-lit Glowing Silhouette Skin Shader
 const FresnelShader = {
@@ -47,39 +54,6 @@ const FresnelShader = {
       gl_FragColor = vec4(uColor, intensity * uOpacity);
     }
   `
-};
-
-// Comprehensive Phonics A-Z & Speech Sound Biomechanical Viseme Profiles
-export const PHONICS_A_TO_Z = {
-  A: { name: 'A /æ/ (Apple)', angle: 6.8, protrusion: 0.0005, category: 'Open Vowel' },
-  B: { name: 'B /b/ (Bat)', angle: 0.2, protrusion: 0.0, category: 'Bilabial Stop' },
-  C: { name: 'C /k/ (Cat)', angle: 2.4, protrusion: 0.0, category: 'Velar Plosive' },
-  D: { name: 'D /d/ (Dog)', angle: 1.8, protrusion: 0.0002, category: 'Alveolar Stop' },
-  E: { name: 'E /e/ (Egg)', angle: 4.2, protrusion: 0.0003, category: 'Front Vowel' },
-  F: { name: 'F /f/ (Fish)', angle: 1.2, protrusion: -0.0008, category: 'Labiodental' },
-  G: { name: 'G /g/ (Goat)', angle: 2.6, protrusion: 0.0, category: 'Velar Stop' },
-  H: { name: 'H /h/ (Hat)', angle: 3.5, protrusion: 0.0, category: 'Glottal Fricative' },
-  I: { name: 'I /ɪ/ (Igloo)', angle: 2.2, protrusion: 0.0002, category: 'Close Vowel' },
-  J: { name: 'J /dʒ/ (Jug)', angle: 2.8, protrusion: 0.0006, category: 'Postalveolar Affricate' },
-  K: { name: 'K /k/ (Kite)', angle: 2.4, protrusion: 0.0, category: 'Velar Stop' },
-  L: { name: 'L /l/ (Lion)', angle: 2.6, protrusion: 0.0002, category: 'Alveolar Lateral' },
-  M: { name: 'M /m/ (Monkey)', angle: 0.1, protrusion: 0.0, category: 'Bilabial Nasal' },
-  N: { name: 'N /n/ (Nest)', angle: 1.6, protrusion: 0.0002, category: 'Alveolar Nasal' },
-  O: { name: 'O /ɒ/ (Orange)', angle: 5.4, protrusion: 0.0008, category: 'Rounded Open Vowel' },
-  P: { name: 'P /p/ (Pig)', angle: 0.2, protrusion: 0.0, category: 'Bilabial Plosive' },
-  Q: { name: 'Q /kw/ (Queen)', angle: 3.8, protrusion: 0.0006, category: 'Labialized Velar' },
-  R: { name: 'R /r/ (Rabbit)', angle: 3.2, protrusion: 0.0004, category: 'Alveolar Approximant' },
-  S: { name: 'S /s/ (Sun)', angle: 1.2, protrusion: 0.0002, category: 'Alveolar Sibilant' },
-  T: { name: 'T /t/ (Tiger)', angle: 1.6, protrusion: 0.0002, category: 'Alveolar Plosive' },
-  U: { name: 'U /ʌ/ (Umbrella)', angle: 4.6, protrusion: 0.0004, category: 'Mid Vowel' },
-  V: { name: 'V /v/ (Van)', angle: 1.2, protrusion: -0.0008, category: 'Labiodental' },
-  W: { name: 'W /w/ (Watch)', angle: 3.0, protrusion: 0.0008, category: 'Labio-velar' },
-  X: { name: 'X /ks/ (Box)', angle: 2.2, protrusion: 0.0002, category: 'Compound Fricative' },
-  Y: { name: 'Y /j/ (Yellow)', angle: 2.8, protrusion: 0.0004, category: 'Palatal Approximant' },
-  Z: { name: 'Z /z/ (Zebra)', angle: 1.2, protrusion: 0.0002, category: 'Voiced Sibilant' },
-  TH: { name: 'TH /θ/ (Thumb)', angle: 1.5, protrusion: 0.0005, category: 'Dental Fricative' },
-  CH: { name: 'CH /tʃ/ (Chair)', angle: 2.6, protrusion: 0.0006, category: 'Affricate' },
-  SH: { name: 'SH /ʃ/ (Ship)', angle: 2.2, protrusion: 0.0006, category: 'Postalveolar' }
 };
 
 // Pristine Smooth Sclera Base Texture Generator (Blood Vessels Removed)
@@ -219,9 +193,6 @@ function getTendonBumpTexture() {
   cachedTendonBump.needsUpdate = true;
   return cachedTendonBump;
 }
-
-export const canonicalMeshKey = (name = '') =>
-  (name || '').toLowerCase().replace(/[()._\s]+/g, '');
 
 const getGlbUrl = (path) => {
   const base = import.meta.env.BASE_URL || '/';
@@ -555,6 +526,7 @@ function HeartPrimitive({
   highlightedOrgans,
   heartbeatActive,
   heartbeatBpm,
+  enableArrhythmia = 'none',
   layerOpacities,
   clipX,
   clipY,
@@ -577,31 +549,45 @@ function HeartPrimitive({
 
   useFrame((state, delta) => {
     if (heartbeatActive) {
-      const bps = heartbeatBpm / 60;
+      let effectiveBpm = heartbeatBpm;
+      if (enableArrhythmia === 'tachycardia') {
+        effectiveBpm = Math.max(heartbeatBpm, 130);
+      } else if (enableArrhythmia === 'bradycardia') {
+        effectiveBpm = Math.min(heartbeatBpm, 45);
+      }
+
+      const bps = effectiveBpm / 60;
       heartbeatPhaseRef.current += delta * bps;
       const p = heartbeatPhaseRef.current % 1.0;
 
       let atriaScale = 1.0;
       let ventricleScale = 1.0;
-
-      if (p < 0.15) {
-        const pAtria = p / 0.15;
-        atriaScale = 1.0 - 0.08 * Math.sin(pAtria * Math.PI);
-        ventricleScale = 1.0 + 0.02 * Math.sin(pAtria * Math.PI);
-      } else if (p >= 0.15 && p < 0.50) {
-        const pVent = (p - 0.15) / 0.35;
-        ventricleScale = 1.0 - 0.14 * Math.sin(pVent * Math.PI);
-        atriaScale = 1.0 + 0.03 * Math.sin(pVent * Math.PI);
-      }
-
       let jiggle = 0;
-      if (p >= 0.18 && p < 0.33) {
-        const d = p - 0.18;
-        jiggle += 0.015 * Math.exp(-25 * d) * Math.sin(60 * Math.PI * d);
-      }
-      if (p >= 0.50 && p < 0.70) {
-        const d = p - 0.50;
-        jiggle += 0.012 * Math.exp(-20 * d) * Math.sin(50 * Math.PI * d);
+
+      if (enableArrhythmia === 'v-fib') {
+        const t = state.clock.elapsedTime;
+        atriaScale = 1.0 + 0.025 * Math.sin(t * 28.0);
+        ventricleScale = 1.0 + 0.02 * Math.sin(t * 37.0 + 1.3);
+        jiggle = 0.02 * Math.sin(t * 55.0);
+      } else {
+        if (p < 0.15) {
+          const pAtria = p / 0.15;
+          atriaScale = 1.0 - 0.08 * Math.sin(pAtria * Math.PI);
+          ventricleScale = 1.0 + 0.02 * Math.sin(pAtria * Math.PI);
+        } else if (p >= 0.15 && p < 0.50) {
+          const pVent = (p - 0.15) / 0.35;
+          ventricleScale = 1.0 - 0.14 * Math.sin(pVent * Math.PI);
+          atriaScale = 1.0 + 0.03 * Math.sin(pVent * Math.PI);
+        }
+
+        if (p >= 0.18 && p < 0.33) {
+          const d = p - 0.18;
+          jiggle += 0.015 * Math.exp(-25 * d) * Math.sin(60 * Math.PI * d);
+        }
+        if (p >= 0.50 && p < 0.70) {
+          const d = p - 0.50;
+          jiggle += 0.012 * Math.exp(-20 * d) * Math.sin(50 * Math.PI * d);
+        }
       }
 
       needsResetRef.current = true;
@@ -871,136 +857,8 @@ function HeartPrimitive({
   );
 }
 
-// Comprehensive sub-system classifier for all 582 meshes of the Nervous System
-export function getNervousMeshSubsystem(meshName) {
-  const n = (meshName || '').toLowerCase();
-
-  // 1. Sensory Organs (Visual & Auditory / Vestibular)
-  if (
-    n.includes('cornea') || n.includes('iris') || n.includes('pupil') || n.includes('lens') || 
-    n.includes('retina') || n.includes('sclera') || n.includes('vitreous') || n.includes('zonular') || 
-    n.includes('eyeball') || n.includes('cochlea') || n.includes('vestibular') || n.includes('tympan') || 
-    n.includes('semicircular') || n.includes('labyrinth') || n.includes('lacrimal') || n.includes('canaliculus') ||
-    n.includes('vestibule') || n.includes('auditory tube')
-  ) {
-    return 'specialSenses';
-  }
-
-  // 2. Autonomic Nervous System (Sympathetic & Parasympathetic)
-  if (
-    n.includes('sympathetic') || n.includes('splanchnic') || n.includes('ganglia of sympathetic') || 
-    n.includes('sympathetic trunk') || n.includes('parasympathetic')
-  ) {
-    return 'autonomic';
-  }
-
-  // 3. Cranial Nerves & Brainstem Nuclei (CN I - CN XII)
-  if (
-    n.includes('cranial') || n.includes('olfactory nerve') || n.includes('olfactory bulb') || n.includes('olfactory tract') || n.includes('optic') || 
-    n.includes('oculomotor') || n.includes('trochlear') || n.includes('trigeminal') || n.includes('abducens') || 
-    n.includes('facial nerve') || n.includes('vestibulocochlear') || n.includes('glossopharyngeal') || 
-    n.includes('vagus') || n.includes('accessory nerve') || n.includes('hypoglossal') || 
-    n.includes('mandibular nerve') || n.includes('maxillary nerve') || n.includes('ophthalmic nerve') ||
-    n.includes('buccal nerve') || n.includes('mental nerve') || n.includes('mylohyoid') || 
-    n.includes('inferior alveolar nerve') || n.includes('lingual nerve') ||
-    n.includes('nucleus of') || n.includes('nuclei') || n.includes('chorda tympani') ||
-    n.includes('salivatory nucleus') || n.includes('nucleus ambiguus')
-  ) {
-    return 'cranialNerves';
-  }
-
-  // 4. Spinal Cord, Spinal Tracts & Ventricular / CSF System
-  if (
-    n.includes('spinal cord') || n.includes('conus medullaris') || n.includes('cauda equina') || 
-    n.includes('filum terminale') || n.includes('ventricle') || n.includes('aqueduct') || 
-    n.includes('choroid plexus') || n.includes('central canal') || n.includes('spinal dura') ||
-    n.includes('tract') || n.includes('fasciculus') || n.includes('spinal ganglion') ||
-    n.includes('root of spinal nerve') || n.includes('intermediolateral nucleus') ||
-    n.includes('intermediomedial nucleus') || n.includes('lateral intermediate substance') ||
-    n.includes('nucleus proprius') || n.includes('spinal reticular process')
-  ) {
-    return 'spinalCord';
-  }
-
-  // 5. Peripheral Nerves & Plexuses (PNS)
-  if (
-    n.includes('plexus') || n.includes('cervical nerve') || n.includes('thoracic nerve') || 
-    n.includes('lumbar nerve') || n.includes('sacral nerve') || n.includes('coccygeal') || 
-    n.includes('sciatic') || n.includes('femoral') || n.includes('radial') || n.includes('ulnar') || 
-    n.includes('median') || n.includes('phrenic') || n.includes('tibial') || n.includes('fibular') || 
-    n.includes('peroneal') || n.includes('intercostal') || n.includes('obturator') || 
-    n.includes('ilio') || n.includes('genitofemoral') || n.includes('saphenous') || 
-    n.includes('cutaneous') || n.includes('muscular branch') || n.includes('palmar') || 
-    n.includes('digital branch') || n.includes('plantar') || n.includes('sural') || 
-    n.includes('gluteal') || n.includes('pudendal') || n.includes('axillary') || n.includes('suprascapular') ||
-    n.includes('pectoral nerve') || n.includes('subscapular nerve') || n.includes('thoracodorsal') ||
-    n.includes('interosseous nerve') || n.includes('dorsal scapular') || n.includes('subclavian nerve') ||
-    n.includes('piriformis') || n.includes('quadratus femoris') || n.includes('nerve')
-  ) {
-    return 'peripheralNerves';
-  }
-
-  // 6. Brain & Encephalon (Default CNS)
-  return 'brain';
-}
-
-// Comprehensive region group classifier for meshes of the Muscular System
-export function getMuscularGroup(meshName = '') {
-  const n = (meshName || '').toLowerCase().replace(/[_.]/g, ' ');
-  if (
-    n.includes('rectus muscle') || n.includes('oblique muscle') || n.includes('tarsus') ||
-    n.includes('orbicularis') || n.includes('frontalis') || n.includes('occipitalis') ||
-    n.includes('temporalis') || n.includes('temporoparietalis') || n.includes('masseter') ||
-    n.includes('pterygoid') || n.includes('nasalis') || n.includes('zygomaticus') ||
-    n.includes('buccinator') || n.includes('mentalis') || n.includes('auricularis') ||
-    n.includes('levator palpebrae') || n.includes('depressor') || n.includes('platysma') ||
-    n.includes('sternocleidomastoid') || n.includes('digastric') || n.includes('mylohyoid') ||
-    n.includes('geniohyoid') || n.includes('stylohyoid') || n.includes('sternohyoid') ||
-    n.includes('thyrohyoid') || n.includes('cricothyroid') || n.includes('pharyngeus') ||
-    n.includes('palatopharyngeus') || n.includes('tongue') || n.includes('genioglossus') ||
-    n.includes('hyoglossus') || n.includes('styloglossus') || n.includes('scalene') ||
-    n.includes('splenius capitis') || n.includes('splenius cervicis') || n.includes('longus colli') ||
-    n.includes('longus capitis') || n.includes('epicranial') || n.includes('trochlea') ||
-    n.includes('tendinous ring')
-  ) {
-    return 'Head & Neck';
-  }
-
-  if (
-    n.includes('pectoralis') || n.includes('subclavius') || n.includes('serratus') ||
-    n.includes('intercostal') || n.includes('diaphragm') || n.includes('transversus thoracis') ||
-    n.includes('levatores costarum') || n.includes('abdominis') || n.includes('transversus abdominis') ||
-    n.includes('pyramidalis') || n.includes('quadratus lumborum') || n.includes('trapezius') ||
-    n.includes('latissimus dorsi') || n.includes('rhomboid') || n.includes('levator scapulae') ||
-    n.includes('erector spinae') || n.includes('iliocostalis') || n.includes('longissimus') ||
-    n.includes('spinalis') || n.includes('multifidus') || n.includes('rotatores') ||
-    n.includes('interspinales') || n.includes('intertransversarii') || n.includes('coccygeus') ||
-    n.includes('levator ani') || n.includes('perineal') || n.includes('sphincter') ||
-    n.includes('psoas') || n.includes('iliacus')
-  ) {
-    return 'Chest, Abdomen & Spine';
-  }
-
-  if (
-    n.includes('deltoid') || n.includes('supraspinatus') || n.includes('infraspinatus') ||
-    n.includes('teres') || n.includes('subscapularis') || n.includes('coracobrachialis') ||
-    n.includes('biceps brachii') || n.includes('brachialis') || n.includes('triceps brachii') ||
-    n.includes('anconeus') || n.includes('pronator') || n.includes('supinator') ||
-    n.includes('brachioradialis') || n.includes('flexor carpi') || n.includes('extensor carpi') ||
-    n.includes('palmaris') || n.includes('flexor digitorum') || n.includes('extensor digitorum') ||
-    n.includes('flexor pollicis') || n.includes('extensor pollicis') || n.includes('abductor pollicis') ||
-    n.includes('adductor pollicis') || n.includes('lumbrical') || n.includes('interossei') ||
-    n.includes('thenar') || n.includes('hypothenar') || n.includes('palmar') ||
-    n.includes('abductor digiti minimi') || n.includes('flexor digiti minimi') || n.includes('opponens')
-  ) {
-    return 'Upper Extremity (Shoulder, Arm, Hand)';
-  }
-
-  return 'Lower Extremity (Hip, Thigh, Leg, Foot)';
-}
-
 // Medical-grade biological realistic coloration and PBR material properties for Muscular System structures
-export function getMuscularBiologicalMaterial(meshName = '', object = null) {
+function getMuscularBiologicalMaterial(meshName = '') {
   const n = (meshName || '').toLowerCase().replace(/[_.]/g, ' ');
 
   // 1. Synovial Bursae (cushioning fluid-filled friction pads: subtendinous/prepatellar bursae)
@@ -1067,7 +925,7 @@ export function getMuscularBiologicalMaterial(meshName = '', object = null) {
 }
 
 // Medical atlas standard biological coloration for Muscle Insertions & Origins
-export function getMuscularInsertionBiologicalMaterial(meshName = '', object = null) {
+function getMuscularInsertionBiologicalMaterial(meshName = '', object = null) {
   const matName = (object?.material?.name || '').toLowerCase();
   const isOriginByMat = matName.startsWith('origin');
   const isEndByMat = matName.startsWith('end');
@@ -1084,65 +942,8 @@ export function getMuscularInsertionBiologicalMaterial(meshName = '', object = n
   return { color: '#2563eb', roughness: 0.28, metalness: 0.05, transparent: false, opacity: 1.0 };
 }
 
-// Comprehensive sub-system classifier for all meshes of the Visceral System
-export function getVisceralMeshSubsystem(meshName, object = null) {
-  let combinedNames = [meshName || ''];
-  if (object) {
-    let p = object.parent;
-    while (p && p.name && p.name !== 'Scene' && p.name !== 'Scene001') {
-      combinedNames.push(p.name);
-      p = p.parent;
-    }
-  }
-  const n = combinedNames.join(' ').toLowerCase().replace(/[_.]/g, ' ');
-
-  // 1. Respiratory System (Airway, Larynx, Trachea, Bronchi, Lungs & Pleura)
-  if (
-    n.includes('lung') || n.includes('bronch') || n.includes('trachea') || n.includes('larynx') || 
-    n.includes('epiglott') || n.includes('cricoid') || n.includes('thyroid cartilage') || 
-    n.includes('arytenoid') || n.includes('vocal') || n.includes('pleura') || n.includes('carina') ||
-    n.includes('respiratory') || n.includes('alveol') || n.includes('nasal cavity') ||
-    n.includes('nasopharynx')
-  ) {
-    return 'respiratory';
-  }
-
-  // 2. Endocrine System (Pituitary/Hypophysis, Pineal, Thyroid gland, Parathyroids, Adrenal/Suprarenal Glands, Thymus)
-  if (
-    n.includes('thyroid gland') || n.includes('parathyroid') || n.includes('thymus') || 
-    n.includes('suprarenal') || n.includes('adrenal') || n.includes('hypophysis') || 
-    n.includes('pineal') || n.includes('islet')
-  ) {
-    return 'endocrine';
-  }
-
-  // 3. Urinary / Excretory System (Kidneys, Renal Pelvis, Calyces, Ureters, Urinary Bladder & Urethra)
-  if (
-    n.includes('kidney') || (n.includes('renal') && !n.includes('suprarenal')) || n.includes('ureter') || 
-    (n.includes('bladder') && !n.includes('gall')) || n.includes('urethra') || n.includes('calyx') || 
-    n.includes('nephron') || n.includes('urinary')
-  ) {
-    return 'urinary';
-  }
-
-  // 4. Reproductive System (Male & Female Genital Organs, Testes, Epididymis, Deferent/Ejaculatory Ducts, Seminal, Prostate, Penis)
-  if (
-    n.includes('testis') || n.includes('testes') || n.includes('epididym') || n.includes('prostate') || 
-    n.includes('seminal') || n.includes('ductus') || n.includes('deferens') || n.includes('vas deferens') || 
-    n.includes('ejaculatory') || n.includes('penis') || n.includes('scrotum') || n.includes('ovary') || 
-    n.includes('ovaries') || n.includes('uterine') || n.includes('uterus') || n.includes('fallopian') || 
-    n.includes('vagina') || n.includes('vulva') || n.includes('bulbourethral') || n.includes('spermatic') ||
-    n.includes('genital')
-  ) {
-    return 'reproductive';
-  }
-
-  // 5. Digestive System (G.I. Tract, Liver, Gallbladder, Pancreas & Peritoneum)
-  return 'digestive';
-}
-
 // Medical-grade biological realistic coloration and PBR properties for all visceral organs
-export function getVisceralBiologicalMaterial(meshName, object = null, matName = '') {
+function getVisceralBiologicalMaterial(meshName, object = null, matName = '') {
   let combinedNames = [meshName || ''];
   if (object) {
     let p = object.parent;
@@ -1349,340 +1150,6 @@ export function getVisceralBiologicalMaterial(meshName, object = null, matName =
   return null;
 }
 
-// Computes 3D layer explosion displacement vector for eye hierarchies and full brain anatomical stratification
-export function getLayerExplosionOffset(meshName, object = null) {
-  if (!meshName) return null;
-  const n = meshName.toLowerCase().replace(/[_.]/g, ' ');
-
-  // 1. EYE LAYERS (Exact anatomical progression matching medical stratification from back to front in +Z)
-  if (n.includes('cornea')) {
-    return new THREE.Vector3(0, 0, 0.35); // 1. Cornea (Anterior Optical Dome)
-  }
-  if (n.includes('anterior chamber') || n.includes('anterior segment')) {
-    return new THREE.Vector3(0, 0, 0.30); // 2. Anterior Chamber & Aqueous Fluid
-  }
-  if (n.includes('iris') || n.includes('pupil')) {
-    return new THREE.Vector3(0, 0, 0.25); // 3. Iris Diaphragm & Pupil
-  }
-  if (n.includes('lens')) {
-    return new THREE.Vector3(0, 0, 0.20); // 4. Crystalline Biconvex Lens
-  }
-  if (n.includes('zonular') || n.includes('ciliary')) {
-    return new THREE.Vector3(0, 0, 0.15); // 5. Ciliary Body & Zonular Fibres
-  }
-  if (n.includes('vitreous')) {
-    return new THREE.Vector3(0, 0, 0.10); // 6. Vitreous Gel Body (Humor)
-  }
-  if (n.includes('retina')) {
-    return new THREE.Vector3(0, 0, 0.06); // 7. Sensory Neural Retina
-  }
-  if (n.includes('posterior segment') || n.includes('choroid')) {
-    return new THREE.Vector3(0, 0, 0.03); // 8. Choroid (Middle Vascular Uveal Tunic)
-  }
-  if (n.includes('sclera') || n.includes('eyeball')) {
-    return new THREE.Vector3(0, 0, 0.01); // 9. Sclera (Outer Fibrous Protective Shell)
-  }
-  if (n.includes('suspend') || n.includes('lacrimal') || n.includes('canaliculus')) {
-    return new THREE.Vector3(0, 0.01, 0.01); // Lacrimal & Suspensory Ligaments
-  }
-
-  // 2. BRAIN ANATOMICAL STRATIFICATION (Expands outward from the middle/sagittal center)
-  const isBrainRegion = 
-    n.includes('cerebr') || n.includes('cortex') || n.includes('lobe') || n.includes('gyrus') || 
-    n.includes('sulcus') || n.includes('ventricle') || n.includes('thalam') || n.includes('hypothalam') || 
-    n.includes('epithalam') || n.includes('caudate') || n.includes('putamen') || n.includes('pallidus') || 
-    n.includes('striatum') || n.includes('capsule') || n.includes('claustrum') || n.includes('substantia') || 
-    n.includes('hippocamp') || n.includes('amygdal') || n.includes('fornix') || n.includes('callosum') || 
-    n.includes('cingulat') || n.includes('commissur') || n.includes('cerebell') || n.includes('vermis') || 
-    n.includes('floccul') || n.includes('tonsil of cerebell') || n.includes('culmen') || n.includes('declive') || 
-    n.includes('folium') || n.includes('tuber') || n.includes('pyramis') || n.includes('uvula') || 
-    n.includes('nodule') || n.includes('semilunar') || n.includes('quadrangular') || n.includes('biventral') || 
-    n.includes('gracile lobule') || n.includes('central lobule') || n.includes('pons') || n.includes('medulla') || 
-    n.includes('midbrain') || n.includes('olive') || n.includes('colliculus') || n.includes('peduncle') || 
-    n.includes('falx') || n.includes('dura') || n.includes('tentorium') || n.includes('lat fis') || 
-    n.includes('habenula') || n.includes('mamillary') || n.includes('septal');
-
-  if (isBrainRegion) {
-    let posX = 0;
-    if (object && object.position) {
-      posX = object.position.x;
-    }
-    const isLeft = n.endsWith('l') || n.includes(' l ') || n.includes('left') || n.endsWith(' 1') || posX > 0.005;
-    const isRight = n.endsWith('r') || n.includes(' r ') || n.includes('right') || (!n.endsWith(' 1') && posX < -0.005);
-    const sideSign = isLeft ? 1.0 : (isRight ? -1.0 : 0.0);
-
-    // 2.1 Sagittal dural divider & cranial vault (Falx cerebri) expands vertically upward
-    if (n.includes('falx') || n.includes('dura') || n.includes('tentorium')) {
-      return new THREE.Vector3(0, 0.22, 0.02);
-    }
-
-    // 2.2 Cerebellum & Cerebellar Lobules (expands backward -Z, downward -Y, and laterally)
-    if (
-      n.includes('cerebell') || n.includes('vermis') || n.includes('floccul') || 
-      n.includes('culmen') || n.includes('declive') || n.includes('folium') || 
-      n.includes('tuber') || n.includes('pyramis') || n.includes('uvula') || 
-      n.includes('nodule') || n.includes('semilunar') || n.includes('quadrangular') || 
-      n.includes('biventral') || n.includes('gracile lobule') || n.includes('central lobule')
-    ) {
-      return new THREE.Vector3(sideSign * 0.08, -0.08, -0.16);
-    }
-
-    // 2.3 Ventricular System & CSF Pathways (expands forward +Z and slightly +Y for maximum exposure)
-    if (n.includes('ventricle') || n.includes('choroid plexus') || n.includes('aqueduct')) {
-      return new THREE.Vector3(sideSign * 0.04, 0.06, 0.10);
-    }
-
-    // 2.4 Corpus Callosum, Fornix & Cingulate Gyrus (expands upward +Y)
-    if (n.includes('corpus callosum') || n.includes('fornix') || n.includes('cingulat') || n.includes('septum pellucidum') || n.includes('commissur')) {
-      return new THREE.Vector3(sideSign * 0.05, 0.12, 0.02);
-    }
-
-    // 2.5 Deep Basal Ganglia & Diencephalon (Thalamus, Hypothalamus, Caudate, Putamen, Globus Pallidus, Amygdala, Hippocampus)
-    if (
-      n.includes('thalam') || n.includes('hypothalam') || n.includes('epithalam') || 
-      n.includes('caudate') || n.includes('putamen') || n.includes('pallidus') || 
-      n.includes('lentiform') || n.includes('claustrum') || n.includes('internal capsule') || 
-      n.includes('external capsule') || n.includes('stria terminalis') || n.includes('hippocamp') || 
-      n.includes('amygdal') || n.includes('dentate gyrus') || n.includes('parahippocampal') || 
-      n.includes('mamillary') || n.includes('habenula') || n.includes('subthalam')
-    ) {
-      return new THREE.Vector3(sideSign * 0.07, 0.03, 0.02);
-    }
-
-    // 2.6 Brainstem & Cranial Nerves Core (Midbrain, Pons, Medulla Oblongata, Cranial Nerves)
-    if (
-      n.includes('pons') || n.includes('medulla') || n.includes('midbrain') || 
-      n.includes('olive') || n.includes('pyramid') || n.includes('colliculus') || 
-      n.includes('peduncle') || n.includes('interpeduncular') || n.includes('crus cerebri') || 
-      n.includes('nerve') || n.includes('nucleus') || n.includes('tract') || 
-      n.includes('chiasm') || n.includes('ganglion')
-    ) {
-      return new THREE.Vector3(sideSign * 0.03, -0.04, -0.02);
-    }
-
-    // 2.7 Outer Cerebral Cortex Lobes, Gyri & Sulci (Frontal, Parietal, Temporal, Occipital, Insula)
-    if (sideSign !== 0) {
-      // Left hemisphere expands outward to Left (+X in Three.js coordinates)
-      // Right hemisphere expands outward to Right (-X in Three.js coordinates)
-      return new THREE.Vector3(sideSign * 0.22, 0.05, 0.04);
-    }
-
-    // Default sagittal brain mesh displacement
-    return new THREE.Vector3(0, 0.15, 0.05);
-  }
-
-  return null;
-}
-
-// Generates subtle, realistic masculine 3D eyelashes along the eyelid margin
-function createEyelashGeometry(isUpper = true, isLeft = true, count = 26) {
-  const geom = new THREE.BufferGeometry();
-  const positions = [];
-  const normals = [];
-  const uvs = [];
-  const indices = [];
-
-  const arcRadiusX = 0.0122; // Matches anatomical eye aperture (~24.4mm width)
-  const arcRadiusY = isUpper ? 0.0055 : 0.0040;
-  const lashBaseLength = isUpper ? 0.0028 : 0.0016; // 1.6mm - 2.8mm subtle masculine length
-  let vertexOffset = 0;
-
-  for (let i = 0; i < count; i++) {
-    const t = i / (count - 1);
-    const angle = (t - 0.5) * Math.PI * 0.65; // Natural fanning arc along eyelid edge
-    
-    // Position directly on the eyelid skin margin
-    const baseX = Math.sin(angle) * arcRadiusX * (isLeft ? -1 : 1);
-    const baseY = (isUpper ? 1 : -1) * (Math.cos(angle) - 0.70) * arcRadiusY;
-    const baseZ = Math.cos(angle) * 0.0055 + 0.0120; // Anchored directly to skin margin
-
-    // Subtle masculine length profile
-    const lengthFactor = isUpper
-      ? 0.70 + 0.40 * Math.sin(t * Math.PI * 0.85 + 0.15)
-      : 0.65 + 0.35 * Math.sin(t * Math.PI * 0.85 + 0.15);
-    const len = lashBaseLength * lengthFactor;
-
-    // Gentle forward-outward direction (not exaggerated mascara curl)
-    const curlX = Math.sin(angle) * 0.25 * (isLeft ? -1 : 1);
-    const curlY = isUpper ? 0.40 : -0.40;
-    const curlZ = 0.90;
-    const dir = new THREE.Vector3(curlX, curlY, curlZ).normalize();
-
-    const midPoint = new THREE.Vector3(baseX, baseY, baseZ).addScaledVector(dir, len * 0.55);
-    midPoint.y += isUpper ? len * 0.15 : -len * 0.15;
-
-    const tipPoint = new THREE.Vector3(baseX, baseY, baseZ).addScaledVector(dir, len);
-    tipPoint.y += isUpper ? len * 0.45 : -len * 0.45;
-    tipPoint.x += (isLeft ? -1 : 1) * len * 0.15;
-
-    // Fine, natural hair shaft
-    const w = 0.00022; // ~0.22mm natural hair thickness
-    const p0 = new THREE.Vector3(baseX - w, baseY, baseZ);
-    const p1 = new THREE.Vector3(baseX + w, baseY, baseZ);
-    const p2 = midPoint;
-    const p3 = tipPoint;
-
-    const idx = vertexOffset;
-    positions.push(
-      p0.x, p0.y, p0.z,
-      p1.x, p1.y, p1.z,
-      p2.x, p2.y, p2.z,
-      p3.x, p3.y, p3.z
-    );
-
-    normals.push(
-      0, 0, 1,
-      0, 0, 1,
-      0, 0, 1,
-      0, 0, 1
-    );
-
-    uvs.push(
-      0, 0,
-      1, 0,
-      0.5, 0.5,
-      0.5, 1.0
-    );
-
-    indices.push(
-      idx, idx + 1, idx + 2,
-      idx + 1, idx, idx + 2,
-      idx, idx + 2, idx + 3,
-      idx + 2, idx, idx + 3,
-      idx + 1, idx + 3, idx + 2,
-      idx + 3, idx + 1, idx + 2
-    );
-
-    vertexOffset += 4;
-  }
-
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geom.setIndex(indices);
-  geom.computeVertexNormals();
-  return geom;
-}
-
-// Procedural 3D Eyelashes & Natural Human Blinking Eyelid Skin Component
-function BlinkingEyelashesAndLids({ showNervous, showBody, showLayerExplosion, nervousSubsystems, eyeTrackingRef, modelRef }) {
-  const leftUpperLidRef = useRef();
-  const leftLowerLidRef = useRef();
-  const rightUpperLidRef = useRef();
-  const rightLowerLidRef = useRef();
-
-  const upperLashL = useMemo(() => createEyelashGeometry(true, true, 26), []);
-  const lowerLashL = useMemo(() => createEyelashGeometry(false, true, 16), []);
-  const upperLashR = useMemo(() => createEyelashGeometry(true, false, 26), []);
-  const lowerLashR = useMemo(() => createEyelashGeometry(false, false, 16), []);
-
-  // Anatomical eyelid skin dome geometries
-  const upperLidGeom = useMemo(() => new THREE.SphereGeometry(0.0125, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.48), []);
-  const lowerLidGeom = useMemo(() => new THREE.SphereGeometry(0.0125, 24, 16, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48), []);
-
-  // Matching head skin material for organic eyelid closure
-  const skinMaterial = useMemo(() => new THREE.MeshStandardMaterial({
-    color: '#9e6b52', // Natural human head tan skin tone
-    roughness: 0.65,
-    metalness: 0.02,
-    side: THREE.DoubleSide
-  }), []);
-
-  // Subtle dark brown/black masculine lash hair material
-  const lashMaterial = useMemo(() => new THREE.MeshStandardMaterial({
-    color: '#1c1917', // Natural dark brown-black hair
-    roughness: 0.35,
-    metalness: 0.05,
-    side: THREE.DoubleSide
-  }), []);
-
-  const blinkRef = useRef({
-    timer: 0,
-    interval: 3.5,
-    isBlinking: false,
-    duration: 0.20,
-    progress: 0
-  });
-
-  useFrame((state, delta) => {
-    const isSpecialSensesOn = !nervousSubsystems || nervousSubsystems.specialSenses !== false;
-    const shouldRender = (showNervous && isSpecialSensesOn) || showBody;
-
-    // Procedural Human Blinking Engine (Natural 3-5s rhythm with double blinks)
-    const b = blinkRef.current;
-    if (shouldRender && !showLayerExplosion) {
-      b.timer += delta;
-      if (b.timer >= b.interval && !b.isBlinking) {
-        b.isBlinking = true;
-        b.timer = 0;
-        const isDouble = Math.random() < 0.15;
-        b.interval = isDouble ? 0.35 : 2.8 + Math.random() * 2.5;
-      }
-
-      if (b.isBlinking) {
-        const half = b.duration * 0.5;
-        if (b.timer < half) {
-          const t = b.timer / half;
-          b.progress = Math.sin(t * Math.PI * 0.5);
-        } else if (b.timer < b.duration) {
-          const t = (b.timer - half) / half;
-          b.progress = Math.cos(t * Math.PI * 0.5);
-        } else {
-          b.progress = 0;
-          b.isBlinking = false;
-          b.timer = 0;
-        }
-      } else {
-        b.progress = 0;
-      }
-    } else {
-      b.progress = 0;
-      b.isBlinking = false;
-    }
-
-    // Eyelid skin layer sweeps down over the eyeball; lashes ride along on the lid edge
-    const upperRotX = THREE.MathUtils.lerp(-1.05, 0.12, b.progress);
-    const lowerRotX = THREE.MathUtils.lerp(0.95, 0.72, b.progress);
-
-    if (leftUpperLidRef.current) leftUpperLidRef.current.rotation.x = upperRotX;
-    if (leftLowerLidRef.current) leftLowerLidRef.current.rotation.x = lowerRotX;
-    if (rightUpperLidRef.current) rightUpperLidRef.current.rotation.x = upperRotX;
-    if (rightLowerLidRef.current) rightLowerLidRef.current.rotation.x = lowerRotX;
-  });
-
-  const isSpecialSensesOn = !nervousSubsystems || nervousSubsystems.specialSenses !== false;
-  const shouldRender = (showNervous && isSpecialSensesOn) || showBody;
-  if (!shouldRender || showLayerExplosion) return null;
-
-  return (
-    <>
-      {/* Left Eye (Subject's Left = +X) */}
-      <group position={[0.03055, 1.59070, 0.06406]} name="eyelid-left-system">
-        <group ref={leftUpperLidRef}>
-          <mesh geometry={upperLidGeom} material={skinMaterial} />
-          <mesh geometry={upperLashL} material={lashMaterial} />
-        </group>
-        <group ref={leftLowerLidRef}>
-          <mesh geometry={lowerLidGeom} material={skinMaterial} />
-          <mesh geometry={lowerLashL} material={lashMaterial} />
-        </group>
-      </group>
-
-      {/* Right Eye (Subject's Right = -X) */}
-      <group position={[-0.03055, 1.59070, 0.06406]} name="eyelid-right-system">
-        <group ref={rightUpperLidRef}>
-          <mesh geometry={upperLidGeom} material={skinMaterial} />
-          <mesh geometry={upperLashR} material={lashMaterial} />
-        </group>
-        <group ref={rightLowerLidRef}>
-          <mesh geometry={lowerLidGeom} material={skinMaterial} />
-          <mesh geometry={lowerLashR} material={lashMaterial} />
-        </group>
-      </group>
-    </>
-  );
-}
-
 function HeartModel({ showHeart, ...props }) {
   if (!showHeart) return null;
   return <HeartPrimitive {...props} />;
@@ -1730,17 +1197,11 @@ export function Model({
   clipEnabledY = false,
   clipEnabledZ = false,
   enableArrhythmia = 'none',
-  onPlayHeartSound = null,
   jawSpeechActive = false,
   jawSpeechPhoneme = 'sentence',
   jawSpeechAngle = 0,
   skeletonTrainingState = null
 }) {
-  const { gl } = useThree();
-  useEffect(() => {
-    gl.localClippingEnabled = true;
-  }, [gl]);
-
   // Setup shared shader uniforms for global sync
   const globalUniformsRef = useRef({
     uTime: { value: 0 },
@@ -1754,13 +1215,12 @@ export function Model({
     uClipGlowColor: { value: new THREE.Color('#06b6d4') }
   });
 
-  const genderMorphRef = useRef(0);
   const planeX = useRef(new THREE.Plane(new THREE.Vector3(1, 0, 0), 0));
   const planeY = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
   const planeZ = useRef(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0));
 
   // Custom compiled shader wrapper (clean standard clipping without artificial light fringes)
-  const compileCustomShader = (material, isCardio = false) => {
+  const compileCustomShader = (material) => {
     material.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = globalUniformsRef.current.uTime;
       shader.uniforms.uGenderMorph = globalUniformsRef.current.uGenderMorph;
@@ -2204,7 +1664,7 @@ export function Model({
         const p = la.breathingPhase;
 
         // Physiological Inspiration (0.0 to 0.40), Plateau (0.40 to 0.45), Passive Recoil (0.45 to 1.0)
-        let targetFactor = 0.0;
+        let targetFactor;
         if (p < 0.40) {
           const u = p / 0.40;
           // Smooth biological S-curve inspiration
@@ -3132,10 +2592,23 @@ export function Model({
 
     // Configure muscular insertions scene
     if (muscularInsertions && muscularInsertions.scene) {
+      muscularInsertions.scene.updateWorldMatrix(true, true);
+      const meshesToMirrorX = [];
+
       muscularInsertions.scene.traverse((child) => {
         if (child.isMesh) {
           child.castShadow = false;
           child.receiveShadow = false;
+
+          // Fix Blender export symmetry bug: 227+ left-side (.ol/.el) attachments were exported at -X stacked on top of .or/.er
+          if (/[oe]\d*l$/i.test(child.name || '') && child.parent?.name !== 'SomaMirrorXGroup') {
+            const box = new THREE.Box3().setFromObject(child);
+            const center = new THREE.Vector3();
+            box.getCenter(center);
+            if (center.x < -0.002) {
+              meshesToMirrorX.push(child);
+            }
+          }
 
           const cacheKey = `muscular_ins_${child.name}`;
           if (!originalMaterialsRef.current.has(cacheKey)) {
@@ -3166,6 +2639,18 @@ export function Model({
             });
             child.material = clonedMat;
           }
+        }
+      });
+
+      // Wrap stacked left-side attachments in a sagittal X-mirror group after traversal
+      meshesToMirrorX.forEach((child) => {
+        const parent = child.parent;
+        if (parent && parent.name !== 'SomaMirrorXGroup') {
+          const mirrorGroup = new THREE.Group();
+          mirrorGroup.name = 'SomaMirrorXGroup';
+          mirrorGroup.scale.set(-1, 1, 1);
+          parent.add(mirrorGroup);
+          mirrorGroup.add(child);
         }
       });
     }
@@ -3737,7 +3222,7 @@ export function Model({
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions, highlightedOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, showMuscular, showMuscularInsertions, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions, highlightedOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, showBody, showCardio, showSkeleton, showMuscular, showMuscularInsertions, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
   // Handle pointer interactions across all systems
   const handlePointerMove = (e) => {
@@ -3765,7 +3250,7 @@ export function Model({
     }
   };
 
-  const handlePointerOut = (e) => {
+  const handlePointerOut = () => {
     setHoveredMeshName(null);
     if (onHoverOrgan) onHoverOrgan(null);
   };
@@ -3825,6 +3310,7 @@ export function Model({
         highlightedOrgans={highlightedOrgans}
         heartbeatActive={heartbeatActive}
         heartbeatBpm={heartbeatBpm}
+        enableArrhythmia={enableArrhythmia}
         layerOpacities={layerOpacities}
         clipX={clipX}
         clipY={clipY}

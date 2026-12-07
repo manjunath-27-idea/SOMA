@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, useProgress } from '@react-three/drei';
-import { Model, getNervousMeshSubsystem, getVisceralMeshSubsystem, getMuscularGroup, PHONICS_A_TO_Z } from './Model';
+import { Model } from './Model';
+import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getMuscularGroup, PHONICS_A_TO_Z, isGenericTemplateText } from './modelUtils';
 import { CameraControls } from './CameraControls';
 import { anatomyData, systems } from './AnatomyData';
 import { skeletonAnatomyData } from './SkeletonAnatomyData';
@@ -68,7 +69,7 @@ import { askGeminiTutor } from './GeminiService';
 import { playS1, playS2, playClickIndicator, setAudioVolume } from './AudioService';
 import { ClinicalSimulator } from './ClinicalSimulator';
 import { SkeletonTraining } from './SkeletonTraining';
-import { Send, Settings, RefreshCw, Layers, MessageSquare, Info, AlertCircle, HelpCircle, PanelRight, PanelRightClose, PanelRightOpen, X, Play, Pause, ChevronLeft, ChevronRight, Mic, Volume2, Scissors, User, Lock, Unlock } from 'lucide-react';
+import { Send, Settings, RefreshCw, Layers, PanelRight, X, Play, Pause, ChevronLeft, ChevronRight, Mic, Volume2, Scissors, User, Lock, Unlock } from 'lucide-react';
 
 // Read remembered 3D models state & camera view from localStorage
 const getSavedLockedState = () => {
@@ -88,16 +89,6 @@ function CameraStateBridge({ cameraRef, lockedState }) {
   const hasRestored = useRef(false);
 
   useFrame(() => {
-    if (cameraRef) {
-      cameraRef.current = {
-        position: [camera.position.x, camera.position.y, camera.position.z],
-        target: controls ? [controls.target.x, controls.target.y, controls.target.z] : [0, -0.2, 0],
-        zoom: camera.zoom
-      };
-    }
-  });
-
-  useEffect(() => {
     if (!hasRestored.current && lockedState && lockedState.camera) {
       const { position, target, zoom } = lockedState.camera;
       if (Array.isArray(position) && position.length === 3) {
@@ -108,12 +99,20 @@ function CameraStateBridge({ cameraRef, lockedState }) {
         controls.update();
       }
       if (typeof zoom === 'number' && zoom > 0) {
-        camera.zoom = zoom;
+        Object.assign(camera, { zoom });
         camera.updateProjectionMatrix();
       }
       hasRestored.current = true;
     }
-  }, [camera, controls, lockedState]);
+
+    if (cameraRef) {
+      cameraRef.current = {
+        position: [camera.position.x, camera.position.y, camera.position.z],
+        target: controls ? [controls.target.x, controls.target.y, controls.target.z] : [0, -0.2, 0],
+        zoom: camera.zoom
+      };
+    }
+  });
 
   return null;
 }
@@ -125,13 +124,11 @@ function App() {
   const [activeOrgan, setActiveOrgan] = useState(() => initialLockedState?.organ?.activeOrgan || null);
   const [hoveredOrgan, setHoveredOrgan] = useState(null);
   const [highlightedOrgans, setHighlightedOrgans] = useState(() => initialLockedState?.organ?.highlightedOrgans || []);
-  const [tooltipData, setTooltipData] = useState({ visible: false, x: 0, y: 0, name: '', system: '', latinName: '' });
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
   const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
   const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('soma_selected_model') || 'google/gemini-2.5-flash');
   
   // Dual-State Spatial States
-  const [gender, setGender] = useState(() => initialLockedState?.materials?.gender || 'male');
   const [layerOpacities, setLayerOpacities] = useState(() => initialLockedState?.materials?.layerOpacities || {
     body: 0.15,
     skeleton: 1.0,
@@ -154,7 +151,6 @@ function App() {
   // Audio and Speech Integration
   const [enableArrhythmia, setEnableArrhythmia] = useState(() => initialLockedState?.heart?.enableArrhythmia || 'none');
   const [enableTTS, setEnableTTS] = useState(false);
-  const [enableSTT, setEnableSTT] = useState(false);
   const [volume, setVolume] = useState(0.5);
 
   // Explorer vs Skeleton Training vs Clinical Mode Tab selection
@@ -208,9 +204,32 @@ function App() {
   };
 
   useEffect(() => {
-    if (showSettings) {
-      checkPuterAuth();
-    }
+    if (!showSettings) return;
+    let cancelled = false;
+    const syncAuth = async () => {
+      if (typeof window !== 'undefined' && window.puter) {
+        setLoadingPuterAuth(true);
+        try {
+          const signedIn = await window.puter.auth.isSignedIn();
+          if (cancelled) return;
+          setPuterSignedIn(signedIn);
+          if (signedIn) {
+            const user = await window.puter.auth.getUser();
+            if (!cancelled) setPuterUser(user);
+          } else {
+            setPuterUser(null);
+          }
+        } catch (err) {
+          console.error("Failed to fetch Puter session details:", err);
+        } finally {
+          if (!cancelled) setLoadingPuterAuth(false);
+        }
+      }
+    };
+    syncAuth();
+    return () => {
+      cancelled = true;
+    };
   }, [showSettings]);
 
   const handlePuterSignIn = async () => {
@@ -274,7 +293,6 @@ function App() {
   const [customPhonicsText, setCustomPhonicsText] = useState('SOMA Anatomy');
   const [isAlphabetTourActive, setIsAlphabetTourActive] = useState(false);
   const tourIntervalRef = useRef(null);
-  const [blenderTexts, setBlenderTexts] = useState(null);
 
   const playPhonemeWithAudio = (key) => {
     if (tourIntervalRef.current) {
@@ -350,7 +368,6 @@ function App() {
       setJawSpeechPhoneme(key);
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
-        const profile = PHONICS_A_TO_Z[key];
         const utter = new SpeechSynthesisUtterance(key);
         utter.rate = 1.1;
         window.speechSynthesis.speak(utter);
@@ -462,12 +479,14 @@ function App() {
     }
   };
 
+  const handleSelectOrganRef = useRef(null);
+
   // Central State Dispatcher (Synchronizing viewport controls, UI sliders, and AI)
   const dispatch = (action) => {
     console.log('[Dispatcher] Dispatched Action:', action);
     switch (action.type) {
       case 'SELECT_ORGAN':
-        handleSelectOrgan(action.organId);
+        handleSelectOrganRef.current?.(action.organId);
         break;
       case 'HIGHLIGHT_ORGANS':
         setHighlightedOrgans(action.organIds || []);
@@ -504,9 +523,6 @@ function App() {
           setClipZ(action.height);
           setClipEnabledZ(action.enabled);
         }
-        break;
-      case 'SET_GENDER':
-        setGender(action.gender);
         break;
       case 'SET_ARRHYTHMIA':
         setEnableArrhythmia(action.arrhythmia || 'none');
@@ -573,7 +589,10 @@ function App() {
   const toggleSpeechRecognition = () => {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
-      alert('Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.');
+      setMessages(prev => [
+        ...prev,
+        { role: 'ai', text: 'Speech recognition is not supported in this browser. Please use Chrome, Edge, or Safari.' }
+      ]);
       return;
     }
 
@@ -663,7 +682,7 @@ function App() {
       if (pathwayStep < pathwaySteps.length - 1) {
         const nextIdx = pathwayStep + 1;
         setPathwayStep(nextIdx);
-        handleSelectOrgan(pathwaySteps[nextIdx].organId);
+        handleSelectOrganRef.current?.(pathwaySteps[nextIdx].organId);
       } else {
         setPathwayPlaying(false);
         setPathwaySteps([]);
@@ -692,7 +711,6 @@ function App() {
             else if (cmd.action === 'playPathway') type = 'PLAY_PATHWAY';
             else if (cmd.action === 'resetCamera') type = 'RESET_CAMERA';
             else if (cmd.action === 'setArrhythmia') type = 'SET_ARRHYTHMIA';
-            else if (cmd.action === 'setGender') type = 'SET_GENDER';
 
             if (type) {
               dispatch({
@@ -706,8 +724,7 @@ function App() {
                 height: cmd.height,
                 enabled: cmd.enabled,
                 pathway: cmd.pathway,
-                arrhythmia: cmd.type || cmd.arrhythmia,
-                gender: cmd.gender
+                arrhythmia: cmd.type || cmd.arrhythmia
               });
             }
           });
@@ -724,23 +741,18 @@ function App() {
 
   useEffect(() => {
     if (!active && progress === 100) {
-      setFadeOut(true);
+      queueMicrotask(() => setFadeOut(true));
       const timer = setTimeout(() => {
         setShowLoader(false);
       }, 800);
       return () => clearTimeout(timer);
     } else {
-      setShowLoader(true);
-      setFadeOut(false);
+      queueMicrotask(() => {
+        setShowLoader(true);
+        setFadeOut(false);
+      });
     }
   }, [active, progress]);
-
-  useEffect(() => {
-    fetch('./blender_texts.json')
-      .then(res => res.json())
-      .then(data => setBlenderTexts(data))
-      .catch(err => console.error('Failed to load Blender texts:', err));
-  }, []);
 
   const [tourActive, setTourActive] = useState(false);
   const [tourRegions, setTourRegions] = useState([]);
@@ -769,10 +781,10 @@ function App() {
   useEffect(() => {
     if (tourActive && tourRegions.length > 0 && tourRegions[tourIndex]) {
       const currentStep = tourRegions[tourIndex];
-      // Select the first mesh in this step to load descriptions/metadata
-      setActiveOrgan(currentStep.keys[0]);
-      // Highlight all matching keys in this step (e.g. left and right sides)
-      setHighlightedOrgans(currentStep.keys);
+      queueMicrotask(() => {
+        setActiveOrgan(currentStep.keys[0]);
+        setHighlightedOrgans(currentStep.keys);
+      });
     }
   }, [tourIndex, tourActive, tourRegions]);
 
@@ -900,7 +912,7 @@ function App() {
 
   useEffect(() => {
     if (showSettings) {
-      setSettingsKeyInput(apiKey);
+      queueMicrotask(() => setSettingsKeyInput(apiKey));
     }
   }, [showSettings, apiKey]);
 
@@ -928,7 +940,7 @@ function App() {
   const [messages, setMessages] = useState([
     {
       role: 'ai',
-      text: "### Welcome to SOMA\nI am your biological anatomy tutor. \n\n* **Select a region** directly on the 3D model in the center to examine it.\n* **Browse systems** using the explorer on the right (toggle with the sidebar arrow icon in the top header).\n* **Ask a question** about any anatomical area in the input below.\n\n*Note: To enable full conversational AI, click the gear icon in SOMA Explorer to set your Gemini API Key.*"
+      text: "### Welcome to SOMA\nI am your educational 3D anatomy tutor.\n\n* **Select a region** directly on the 3D model in the center to examine it.\n* **Browse systems** using the explorer on the right (toggle with the sidebar arrow icon in the top header).\n* **Ask a question** about any anatomical area in the input below.\n\n*AI Tutor: Connect a Puter profile (keyless) or add a Gemini / OpenAI API key via the gear icon in SOMA Explorer.*\n\n> *Educational use only — not medical advice. AI responses may contain inaccuracies.*"
     }
   ]);
 
@@ -1079,6 +1091,10 @@ function App() {
     return Object.values(grouped); // returns list of { name, system, keys: [] }
   };
 
+  useEffect(() => {
+    handleSelectOrganRef.current = handleSelectOrgan;
+  });
+
   // Performs command processing and AI/Offline tutoring queries
   const triggerSlashCommand = async (userText, currentMessages = messages) => {
     if (isPending) return;
@@ -1186,9 +1202,10 @@ function App() {
           }
         }
       } catch (error) {
+        const providerName = openaiApiKey ? 'OpenAI API' : apiKey ? 'Gemini API' : 'Puter AI';
         setMessages([
           ...newMessages,
-          { role: 'ai', text: `**Error calling Gemini API:** ${error.message}\n\n*Falling back to offline dictionary search.*` }
+          { role: 'ai', text: `**Error calling ${providerName}:** ${error.message}\n\n*Falling back to offline dictionary search.*` }
         ]);
         triggerOfflineSearch(userText, newMessages);
       } finally {
@@ -1348,47 +1365,37 @@ function App() {
       setActiveOrgan(bestMatchKey);
       setHighlightedOrgans([bestMatchKey]); // Highlight the organ
 
-      // Look up detailed Blender description
-      let detailedNotes = '';
-      const parts = bestMatchKey.split('.');
-      if (parts.length >= 2) {
-        const regionName = parts[1];
-        if (blenderTexts) {
-          let text = blenderTexts[regionName];
-          if (!text) {
-            const key = Object.keys(blenderTexts).find(k => k.toLowerCase() === regionName.toLowerCase());
-            if (key) text = blenderTexts[key];
-          }
-          if (text) {
-            detailedNotes = text.trim();
-          }
-        }
-      }
+      const fnText = isGenericTemplateText(data.function)
+        ? 'No detailed functional summary available yet for this structure.'
+        : data.function;
+      const clinText = isGenericTemplateText(data.clinical)
+        ? 'No specific clinical notes available yet for this structure.'
+        : data.clinical;
 
-      let responseText = '';
+      let responseText;
       if (isClinical) {
         responseText = `### 🏥 Clinical Notes: ${data.name}
 **Primary Clinical Significance:**
-> ${data.clinical}
+> ${clinText}
 
 ---
 **Overview:**
 ${data.description}
 
 **Functional Role:**
-${data.function}
+${fnText}
 `;
       } else if (isFunction) {
         responseText = `### ⚙️ Functional Role: ${data.name}
 **Primary Function:**
-> ${data.function}
+> ${fnText}
 
 ---
 **Overview:**
 ${data.description}
 
 **Clinical Significance:**
-${data.clinical}
+${clinText}
 `;
       } else {
         responseText = `### 📘 ${data.name} (${data.system} System)
@@ -1396,20 +1403,14 @@ ${data.clinical}
 ${data.description}
 
 **Function:**
-${data.function}
+${fnText}
 
 **Clinical Significance:**
-${data.clinical}
+${clinText}
 `;
       }
 
-      if (detailedNotes) {
-        // Strip duplicate header titles from Blender notes if they are parenthesized
-        const cleanedNotes = detailedNotes.replace(/^\([^)]+\)\s*/gi, '');
-        responseText += `\n\n**Detailed Structure & Anatomy (from Blender):**\n${cleanedNotes}`;
-      }
-
-      responseText += `\n\n*Note: Running in offline lookup mode. Configure a Gemini API key in settings for interactive tutoring.*`;
+      responseText += `\n\n*Note: Running in offline lookup mode. Connect a Puter profile or configure an API key in Settings for interactive tutoring.*`;
 
       setMessages([
         ...currentMessages,
@@ -1544,7 +1545,6 @@ ${data.clinical}
           highlightedOrgans
         },
         materials: {
-          gender,
           layerOpacities
         },
         clipping: {
@@ -1602,11 +1602,11 @@ ${data.clinical}
     if (!name) return '';
     let clean = name;
     // Strip trailing .g, .j, .t helper suffixes
-    clean = clean.replace(/[\._][gjt](?=\b|[\._]|$)/i, '');
+    clean = clean.replace(/[._][gjt](?=\b|[._]|$)/i, '');
     // 1. Strip l/r sides separated by dot or underscore
-    clean = clean.replace(/[\._][lr](?=\b|[\._]|$)/i, '');
+    clean = clean.replace(/[._][lr](?=\b|[._]|$)/i, '');
     // 2. Strip trailing numerical suffixes like .001, _2, 001_2, .001_2
-    clean = clean.replace(/[\._\s]?\d+[\._\s\d]*$/, '');
+    clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
     // 3. Strip digits attached directly to word ends, e.g. region001 -> region
     clean = clean.replace(/(\D)\d+$/, '$1');
 
@@ -1646,32 +1646,6 @@ ${data.clinical}
       clinical: "Evaluated for physical health, trauma, or clinical deficits."
     }
   ) : null;
-
-  // Extract region/bone name and match it with Blender text descriptions
-  const getDetailedDesc = () => {
-    if (!activeOrgan) return null;
-    if (!blenderTexts) return null;
-    let regionName = activeOrgan;
-
-    // 1. strip suffixes like .l or .r first
-    regionName = regionName.replace(/[\._][lr](?=\b|[\._]|$)/i, '');
-    // 2. strip trailing numbers
-    regionName = regionName.replace(/[\._\s]?\d+[\._\s\d]*$/, '');
-
-    // 3. Then split by dot (category prefix)
-    const parts = regionName.split('.');
-    if (parts.length >= 2) {
-      regionName = parts[1];
-    }
-
-    let text = blenderTexts[regionName];
-    if (!text) {
-      const key = Object.keys(blenderTexts).find(k => k.toLowerCase() === regionName.toLowerCase());
-      if (key) text = blenderTexts[key];
-    }
-    return text;
-  };
-  const detailedDesc = getDetailedDesc();
 
   const renderLineWithClickableSlashCommands = (line, idx, isListItem = false) => {
     const regex = /(\/[a-zA-Z0-9.()_-]+(?:\s[a-zA-Z0-9.()_-]+)*)/g;
@@ -2151,9 +2125,10 @@ ${data.clinical}
         {/* 3D Canvas */}
         <div style={{ flex: 1, width: '100%', height: '100%', minHeight: 0, minWidth: 0, position: 'relative', overflow: 'hidden' }}>
           <Canvas
+            dpr={[1, 1.5]}
             camera={{ position: [0, 0, isMobile ? 5.5 : 4.5], fov: 45, near: 0.1, far: 20 }}
             style={{ background: '#ffffff', width: '100%', height: '100%' }}
-            gl={{ antialias: true, powerPreference: 'high-performance' }}
+            gl={{ antialias: true, powerPreference: 'high-performance', localClippingEnabled: true }}
           >
             <color attach="background" args={['#ffffff']} />
 
@@ -4103,7 +4078,7 @@ ${data.clinical}
 
       {/* SETTINGS DRAWER MODAL */}
       {showSettings && (
-        <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', background: 'rgba(15, 23, 42, 0.3)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div role="dialog" aria-modal="true" aria-label="AI Tutor Settings" style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', background: 'rgba(15, 23, 42, 0.3)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div style={{ background: '#ffffff', width: '90%', maxWidth: '420px', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)' }}>
             <h3 style={{ margin: '0 0 10px 0', fontSize: '18px', fontWeight: '700', color: '#0f172a' }}>Gemini Tutor Settings</h3>
             <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
@@ -4215,6 +4190,16 @@ ${data.clinical}
             </div>
 
 
+
+            {/* Educational Disclaimer & Data Attribution */}
+            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '12px', paddingTop: '12px', marginBottom: '16px', fontSize: '11px', color: '#64748b', lineHeight: '1.45' }}>
+              <p style={{ margin: '0 0 6px 0', color: '#475569' }}>
+                <strong>Educational Use Only:</strong> SOMA is an educational anatomy tool, not a medical device or diagnostic service. AI responses may contain inaccuracies.
+              </p>
+              <p style={{ margin: 0 }}>
+                <strong>3D Models &amp; Data Attribution:</strong> Derived from <a href="https://www.z-anatomy.com/" target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>Z-Anatomy</a> and <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>BodyParts3D</a> (© DBCLS, CC Attribution-Share Alike 2.1 Japan). API keys are stored only in your browser&apos;s localStorage.
+              </p>
+            </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
               <button

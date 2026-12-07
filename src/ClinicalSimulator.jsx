@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, RotateCcw, AlertTriangle, CheckCircle, HelpCircle } from 'lucide-react';
 import { playClickIndicator } from './AudioService';
 
-// Definition of clinical simulator cases
-export const simulatorCases = [
+// Definition of fictional educational clinical simulator cases
+const simulatorCases = [
   {
     id: 'case-1',
     title: 'Case 1: Cardiopulmonary Valve Failure',
@@ -57,32 +57,30 @@ export const simulatorCases = [
   }
 ];
 
-export function ClinicalSimulator({ activeOrgan, onSelectOrgan, setMessages, messages }) {
+export function ClinicalSimulator({ activeOrgan, setMessages, messages }) {
   const [activeCaseIndex, setActiveCaseIndex] = useState(0);
   const [gameState, setGameState] = useState('briefing'); // 'briefing', 'inspecting', 'solved', 'failed'
   const [attempts, setAttempts] = useState(0);
-  const [score, setScore] = useState(100); // starts at 100, drops by 20 per wrong attempt
+  const [score, setScore] = useState(100); // starts at 100, drops by 25 per wrong attempt
   const [feedback, setFeedback] = useState('');
-  const [inspectedOrgans, setInspectedOrgans] = useState([]);
+  const lastProcessedOrganRef = useRef(null);
 
   const currentCase = simulatorCases[activeCaseIndex];
 
   const startInspection = () => {
+    lastProcessedOrganRef.current = activeOrgan;
     setGameState('inspecting');
     setAttempts(0);
     setScore(100);
     setFeedback('Clinical inspection active. Rotate the 3D model, locate the suspect anatomical structure, and click it to submit your diagnosis.');
-    setInspectedOrgans([]);
   };
 
-  const handleOrganClick = (organId) => {
+  const handleOrganClick = useCallback((organId) => {
     if (gameState !== 'inspecting') return;
     
     // Normalize and clean names
-    const clickedClean = organId.replace(/\.\d+$/, '').replace(/[\._][gjt](\b|[\._]|$)/i, '').trim().toLowerCase();
+    const clickedClean = organId.replace(/\.\d+$/, '').replace(/[._][gjt](\b|[._]|$)/i, '').trim().toLowerCase();
     const isCorrect = currentCase.targetKeywords.some(keyword => clickedClean.includes(keyword)) || organId.toLowerCase() === currentCase.targetNode.toLowerCase();
-    
-    setInspectedOrgans(prev => [...prev, organId]);
 
     if (isCorrect) {
       setGameState('solved');
@@ -120,14 +118,15 @@ export function ClinicalSimulator({ activeOrgan, onSelectOrgan, setMessages, mes
         setFeedback(`Incorrect structure. Inspected: "${organId.split('.')[1] || organId}". This structure does not account for the patient's focal lab findings. (Remaining attempts: ${3 - nextAttempts})`);
       }
     }
-  };
+  }, [gameState, currentCase, messages, setMessages, score, attempts]);
 
-  // Expose clinical click handler globally
-  React.useEffect(() => {
-    if (gameState === 'inspecting' && activeOrgan) {
-      handleOrganClick(activeOrgan);
+  // Trigger diagnosis check when a new organ is selected during inspection
+  useEffect(() => {
+    if (gameState === 'inspecting' && activeOrgan && activeOrgan !== lastProcessedOrganRef.current) {
+      lastProcessedOrganRef.current = activeOrgan;
+      queueMicrotask(() => handleOrganClick(activeOrgan));
     }
-  }, [activeOrgan]);
+  }, [activeOrgan, gameState, handleOrganClick]);
 
   const nextCase = () => {
     setActiveCaseIndex((prev) => (prev + 1) % simulatorCases.length);

@@ -1,13 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { 
   Play, Pause, RotateCcw, Activity, Volume2, 
-  HelpCircle, CheckCircle, AlertTriangle, Sparkles, 
-  Layers, ChevronRight, Zap, Info, ShieldAlert
+  ChevronRight, ShieldAlert
 } from 'lucide-react';
 import { playClickIndicator } from './AudioService';
 
 // Speech Phonics profiles
-export const PHONEME_PROFILES = [
+const PHONEME_PROFILES = [
   { key: 'A', label: 'A /æ/ (Apple)', angle: 16.0, translation: 0.0035, protrusion: 0.001, category: 'Open Vowel' },
   { key: 'E', label: 'E /e/ (Egg)', angle: 10.0, translation: 0.0015, protrusion: 0.0005, category: 'Front Vowel' },
   { key: 'I', label: 'I /ɪ/ (Igloo)', angle: 5.5, translation: 0.0005, protrusion: 0.0002, category: 'Close Vowel' },
@@ -22,7 +21,7 @@ export const PHONEME_PROFILES = [
 ];
 
 // Clinical TMJ Cases / Pathologies
-export const TMJ_CLINICAL_CASES = [
+const TMJ_CLINICAL_CASES = [
   {
     id: 'normal',
     title: 'Normal Ginglymoarthrodial Kinematics',
@@ -77,8 +76,7 @@ export function SkeletonTraining({
   trainingState, 
   setTrainingState, 
   onFocusRegion, 
-  setMessages, 
-  messages 
+  setMessages
 }) {
   const [activeTab, setActiveTab] = useState('kinematics'); // 'kinematics', 'chewing', 'speech', 'clinical'
   const [isChewing, setIsChewing] = useState(false);
@@ -86,24 +84,24 @@ export function SkeletonTraining({
   const [chewPattern, setChewPattern] = useState('right'); // 'right', 'left', 'bilateral'
   const [activePhoneme, setActivePhoneme] = useState('A');
   const [selectedCaseId, setSelectedCaseId] = useState('normal');
-  const [tmdClicked, setTmdClicked] = useState(false);
+  const clickPlayedRef = useRef(false);
 
   // Active training state properties
   const {
     openingMm = 0,             // 0 to 50 mm
     protrusionMm = 0,          // -2 to +8 mm
-    lateralMm = 0,             // -10 to +10 mm (negative = left, positive = right)
-    mode = 'manual',           // 'manual', 'chewing', 'speech', 'clinical'
-    activeClinicalCase = 'normal'
+    lateralMm = 0              // -10 to +10 mm (negative = left, positive = right)
   } = trainingState || {};
 
   const currentCase = TMJ_CLINICAL_CASES.find(c => c.id === selectedCaseId) || TMJ_CLINICAL_CASES[0];
+  const tmdClicked = Boolean(currentCase.hasClick && openingMm >= currentCase.clickThreshold);
 
   // Auto focus cranial/mandibular region on mount
   useEffect(() => {
     if (onFocusRegion) {
       onFocusRegion('Head.Mandible');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Update master training state
@@ -127,17 +125,17 @@ export function SkeletonTraining({
 
   // Sound trigger on TMD click threshold
   useEffect(() => {
-    if (currentCase.hasClick && openingMm >= currentCase.clickThreshold && !tmdClicked) {
+    if (currentCase.hasClick && openingMm >= currentCase.clickThreshold && !clickPlayedRef.current) {
       playClickIndicator();
-      setTmdClicked(true);
-    } else if (openingMm < currentCase.clickThreshold - 5 && tmdClicked) {
-      setTmdClicked(false);
+      clickPlayedRef.current = true;
+    } else if (openingMm < currentCase.clickThreshold - 5) {
+      clickPlayedRef.current = false;
     }
-  }, [openingMm, currentCase, tmdClicked]);
+  }, [openingMm, currentCase]);
 
   const handleCaseChange = (cId) => {
     setSelectedCaseId(cId);
-    setTmdClicked(false);
+    clickPlayedRef.current = false;
     const chosen = TMJ_CLINICAL_CASES.find(c => c.id === cId);
     if (chosen) {
       updateState({
