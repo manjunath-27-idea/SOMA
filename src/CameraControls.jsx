@@ -3,6 +3,7 @@ import { useThree, useFrame } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
 import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getLayerExplosionOffset, canonicalMeshKey } from './modelUtils';
+import { normalizeRegionName as normalizeMeshName } from './lib/meshName';
 
 const getAnatomicalName = (object) => {
   if (!object) return '';
@@ -48,33 +49,6 @@ const getAnatomicalName = (object) => {
   return object.name || '';
 };
 
-const normalizeMeshName = (name) => {
-  if (!name) return '';
-  let raw = name.toLowerCase().trim();
-  let clean = raw;
-  
-  // Strip trailing .g, .j, .t helper suffixes
-  clean = clean.replace(/[._][gjt](?=\b|[._]|$)/i, '');
-  
-  // 1. Strip system prefix at the start IF it has more words after it
-  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]+(.+)$/i, '$2');
-  
-  // 2. Strip side suffixes like l/r separated by dot, space, underscore, or attached directly
-  clean = clean.replace(/[._\s][lr](?=\b|[._\s]|$)/i, '');
-  clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon|canine|incisor|molar|premolar|tooth|teeth|concha|process)[lr]\b/i, '$1');
-  
-  // Strip left/right whole words
-  clean = clean.replace(/\b(left|right|l|r)\b/gi, '');
-  
-  // 3. Strip trailing numerical suffixes like .001, _2
-  clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
-  clean = clean.replace(/(\D)\d+$/, '$1');
-  
-  // Replace underscores and dots with spaces, replace multiple spaces, and trim
-  clean = clean.replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim();
-  return clean || raw.replace(/[._]/g, ' ').trim();
-};
-
 const shareParent = (name1, name2) => {
   if (!name1 || !name2) return false;
   const n1 = normalizeMeshName(name1);
@@ -105,6 +79,7 @@ export function CameraControls({
   showLayerExplosion = false,
   isExploded = false,
   hasLockedCamera = false,
+  viewHint = null,
   onCameraError,
   onCameraSuccess
 }) {
@@ -159,6 +134,9 @@ export function CameraControls({
     if (horizontalDir.lengthSq() < 0.0001) {
       horizontalDir.set(0, 0, 1);
     }
+    // Scene Director: a beat can ask for a standard view (patient's left = +X, front = +Z)
+    const VIEW_DIRS = { anterior: [0, 0, 1], posterior: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0] };
+    if (viewHint && VIEW_DIRS[viewHint]) horizontalDir.set(...VIEW_DIRS[viewHint]);
 
     // 1. Layer Explosion Mode: Smoothly auto-focus to Side/Oblique Profile View of stratified layers
     if (showLayerExplosion) {
@@ -543,7 +521,7 @@ export function CameraControls({
       return true;
     }
     return false;
-  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, controls, isExploded, showHeart, showCardio, showNervous, nervousSubsystems, showSkeleton, showVisceral, visceralSubsystems, showMuscular, showMuscularInsertions, showBody, showLayerExplosion]);
+  }, [activeOrgan, highlightedOrgans, zoomToWholeTour, tourRegions, scene, camera, controls, isExploded, showHeart, showCardio, showNervous, nervousSubsystems, showSkeleton, showVisceral, visceralSubsystems, showMuscular, showMuscularInsertions, showBody, showLayerExplosion, viewHint]);
 
   useEffect(() => {
     // If a locked camera was restored on initial page load, preserve its exact view
@@ -605,7 +583,8 @@ export function CameraControls({
     updateCameraTargets,
     onCameraSuccess,
     controls,
-    hasLockedCamera
+    hasLockedCamera,
+    viewHint
   ]);
 
   useFrame((state, delta) => {

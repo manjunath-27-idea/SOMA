@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect, useState, useMemo, useCallback, Suspense } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -9,6 +9,7 @@ import {
   getVisceralMeshSubsystem,
   getLayerExplosionOffset
 } from './modelUtils';
+import { normalizeMeshName } from './lib/meshName';
 
 // Custom Fresnel / Rim-lit Glowing Silhouette Skin Shader
 const FresnelShader = {
@@ -201,6 +202,22 @@ const getGlbUrl = (path) => {
   return `${cleanBase}${cleanPath}`;
 };
 
+/**
+ * Loads one atlas layer only when its layer is actually requested.
+ *
+ * `useGLTF` cannot be called conditionally, so each layer gets its own mounted
+ * component instead. Until the user enables the layer (or a Director beat asks
+ * for it), its GLB is never fetched — SOMA used to download all ~163 MB before
+ * the first interaction.
+ */
+function GlbLayer({ layer, url, onLoad }) {
+  const gltf = useGLTF(getGlbUrl(url));
+  useEffect(() => {
+    if (gltf?.scene) onLoad(layer, gltf.scene);
+  }, [gltf, layer, onLoad]);
+  return null;
+}
+
 const getAnatomicalName = (object) => {
   if (!object) return '';
   let name = object.name || '';
@@ -218,20 +235,7 @@ const getAnatomicalName = (object) => {
   return name;
 };
 
-const normalizeMeshName = (name) => {
-  if (!name) return '';
-  let raw = name.toLowerCase().trim();
-  let clean = raw;
-  clean = clean.replace(/[._][gjt](\b|[._]|$)/i, '');
-  clean = clean.replace(/^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|nervous|visceral|skeleton|heart)[._\s]+(.+)$/i, '$2');
-  clean = clean.replace(/[._\s][lr](\b|[._\s]|$)/i, '');
-  clean = clean.replace(/\b(bone|region|muscle|joint|ligament|vessel|artery|vein|nerve|cartilage|disc|atrium|ventricle|arch|sinus|tract|lobe|organ|tissue|tendon)[lr]$/i, '$1');
-  clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
-  clean = clean.replace(/(\D)\d+$/, '$1');
-  clean = clean.replace(/[._]/g, ' ').trim();
-  return clean || raw.replace(/[._]/g, ' ').trim();
-};
-
+// normalizeMeshName now lives in ./lib/meshName.js (single shared implementation).
 const shareParentRegion = (name1, name2) => {
   if (!name1 || !name2) return false;
   const n1 = normalizeMeshName(name1);
@@ -275,8 +279,7 @@ const handleHeartPointerClick = (e, onSelectOrgan) => {
   }
 };
 
-function HeartColorMatcher({ heartScene, originalMaterialsRef }) {
-  const cardio = useGLTF(getGlbUrl('./Cardiovascular_system.glb'));
+function HeartColorMatcher({ heartScene, cardio, originalMaterialsRef }) {
   useEffect(() => {
     if (heartScene && cardio && cardio.scene) {
       heartScene.traverse((child) => {
@@ -517,6 +520,7 @@ const setupHeartMaterial = (child, heartScene, heartCenterRef, heartYMinRef, hea
 
 function HeartPrimitive({
   showCardio,
+  cardio,
   activeOrgan,
   hoveredOrgan,
   hoveredMeshName,
@@ -524,6 +528,7 @@ function HeartPrimitive({
   onSelectOrgan,
   onHoverOrgan,
   highlightedOrgans,
+  cursorOrgans = [],
   heartbeatActive,
   heartbeatBpm,
   enableArrhythmia = 'none',
@@ -768,7 +773,7 @@ function HeartPrimitive({
           const cleanChild = normalizeMeshName(anatomicalName);
           const isHeartActive = activeOrgan && (activeOrgan.toLowerCase().trim() === 'heart' || activeOrgan.toLowerCase().trim() === 'heart.heart');
           const isSelected = (activeOrgan && (isHeartActive || cleanChild === normalizeMeshName(activeOrgan) || shareParentRegion(anatomicalName, activeOrgan))) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild);
-          const isHovered = cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
+          const isHovered = cursorOrgans.some((o) => normalizeMeshName(o) === cleanChild) || cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`heart_${child.uuid}`);
 
           const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
@@ -840,7 +845,7 @@ function HeartPrimitive({
         }
       });
     }
-  }, [heart, activeOrgan, hoveredOrgan, hoveredMeshName, highlightedOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+  }, [heart, activeOrgan, hoveredOrgan, hoveredMeshName, highlightedOrgans, cursorOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
   return (
     <group>
@@ -850,8 +855,8 @@ function HeartPrimitive({
         onPointerOut={(e) => handleHeartPointerOut(e, setHoveredMeshName, onHoverOrgan)}
         onClick={(e) => handleHeartPointerClick(e, onSelectOrgan)}
       />
-      {showCardio && (
-        <HeartColorMatcher heartScene={heart.scene} originalMaterialsRef={originalMaterialsRef} />
+      {showCardio && cardio && (
+        <HeartColorMatcher heartScene={heart.scene} cardio={cardio} originalMaterialsRef={originalMaterialsRef} />
       )}
     </group>
   );
@@ -1161,6 +1166,7 @@ export function Model({
   onSelectOrgan,
   onHoverOrgan,
   highlightedOrgans = [],
+  cursorOrgans = [],
   showBody = true,
   showSkeleton = true,
   showCardio = true,
@@ -1257,14 +1263,24 @@ export function Model({
     side: THREE.DoubleSide
   }));
 
-  // Load the glTF models from the public directory
+  // Load the glTF models from the public directory.
+  // Body is the default view and small enough to load eagerly. Every other
+  // layer is fetched by a <GlbLayer> only after its switch is turned on.
   const { scene } = useGLTF(getGlbUrl('human_model.glb'));
-  const skeleton = useGLTF(getGlbUrl('SkeletonJoints.glb'));
-  const cardio = useGLTF(getGlbUrl('Cardiovascular_system.glb'));
-  const nervous = useGLTF(getGlbUrl('Nervous_system.glb'));
-  const visceral = useGLTF(getGlbUrl('Visceral_systems.glb'));
-  const muscular = useGLTF(getGlbUrl('Muscular_system.glb'));
-  const muscularInsertions = useGLTF(getGlbUrl('Muscular_insertions.glb'));
+  const [layerScenes, setLayerScenes] = useState({});
+  const registerLayer = useCallback((layer, loadedScene) => {
+    setLayerScenes((prev) => (prev[layer] === loadedScene ? prev : { ...prev, [layer]: loadedScene }));
+  }, []);
+
+  // Wrappers keep the existing `skeleton && skeleton.scene` / dependency arrays
+  // working, while staying referentially stable between renders.
+  const skeleton = useMemo(() => (layerScenes.skeleton ? { scene: layerScenes.skeleton } : null), [layerScenes.skeleton]);
+  const cardio = useMemo(() => (layerScenes.cardio ? { scene: layerScenes.cardio } : null), [layerScenes.cardio]);
+  const nervous = useMemo(() => (layerScenes.nervous ? { scene: layerScenes.nervous } : null), [layerScenes.nervous]);
+  const visceral = useMemo(() => (layerScenes.visceral ? { scene: layerScenes.visceral } : null), [layerScenes.visceral]);
+  const muscular = useMemo(() => (layerScenes.muscular ? { scene: layerScenes.muscular } : null), [layerScenes.muscular]);
+  const muscularInsertions = useMemo(() => (layerScenes.muscularInsertions ? { scene: layerScenes.muscularInsertions } : null), [layerScenes.muscularInsertions]);
+
   const [hoveredMeshName, setHoveredMeshName] = useState(null);
   const modelRef = useRef();
 
@@ -2698,7 +2714,7 @@ export function Model({
 
       if (child.isMesh) {
         const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-        const isHovered = showBody && (layerOpacities.body > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+        const isHovered = showBody && (layerOpacities.body > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
         const orig = originalMaterialsRef.current.get(`body_${child.name}`);
 
         // Enable raycasting whenever body skin layer is visible
@@ -2763,7 +2779,7 @@ export function Model({
       skeleton.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = showSkeleton && (layerOpacities.skeleton > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const isHovered = showSkeleton && (layerOpacities.skeleton > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
           const isLigament = child.name.toLowerCase().includes('ligament') || child.name.toLowerCase().includes('capsule') || child.name.toLowerCase().includes('tendon');
 
           // Enable raycasting whenever skeleton layer is visible
@@ -2826,7 +2842,7 @@ export function Model({
       cardio.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = showCardio && (layerOpacities.cardio > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const isHovered = showCardio && (layerOpacities.cardio > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
           const orig = originalMaterialsRef.current.get(`cardio_${child.name}`);
 
           // Enable raycasting whenever cardio layer is visible
@@ -2884,7 +2900,7 @@ export function Model({
 
           const sub = getNervousMeshSubsystem(child.name);
           const isSubEnabled = !nervousSubsystems || nervousSubsystems[sub] !== false;
-          const isHovered = isSubEnabled && (layerOpacities.nervous > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const isHovered = isSubEnabled && (layerOpacities.nervous > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
 
           // Check if mesh is an internal placeholder structure
           const meshOrMatName = `${child.name} ${child.material?.name || ''}`.toLowerCase();
@@ -3041,7 +3057,7 @@ export function Model({
           const isPleura = meshOrParentName.includes('pleura');
 
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = isSubEnabled && (layerOpacities.visceral > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const isHovered = isSubEnabled && (layerOpacities.visceral > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
 
           if (isPleura && !isSelected && !isHovered) {
             child.visible = false;
@@ -3124,7 +3140,7 @@ export function Model({
           const canonHovered = canonicalMeshKey(hoveredOrgan || hoveredMeshName);
 
           const isSelected = child.name === activeOrgan || (canonActive && canonChild === canonActive) || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = showMuscular && (layerOpacities.muscular > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || (canonHovered && canonChild === canonHovered) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+          const isHovered = showMuscular && (layerOpacities.muscular > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || (canonHovered && canonChild === canonHovered) || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
 
           const orig = originalMaterialsRef.current.get(`muscular_${child.name}`);
 
@@ -3190,7 +3206,7 @@ export function Model({
           const canonHovered = canonicalMeshKey(hoveredOrgan || hoveredMeshName);
 
           const isSelected = child.name === activeOrgan || (canonActive && canonChild === canonActive) || highlightedOrgans.includes(child.name);
-          const isHovered = showMuscularInsertions && (layerOpacities.muscularInsertions > 0.05) && (child.name === hoveredOrgan || child.name === hoveredMeshName || (canonHovered && canonChild === canonHovered));
+          const isHovered = showMuscularInsertions && (layerOpacities.muscularInsertions > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || (canonHovered && canonChild === canonHovered));
 
           const orig = originalMaterialsRef.current.get(`muscular_ins_${child.name}`);
 
@@ -3222,7 +3238,7 @@ export function Model({
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions, highlightedOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, showBody, showCardio, showSkeleton, showMuscular, showMuscularInsertions, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions, highlightedOrgans, cursorOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, showBody, showCardio, showSkeleton, showMuscular, showMuscularInsertions, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
 
   // Handle pointer interactions across all systems
   const handlePointerMove = (e) => {
@@ -3287,13 +3303,45 @@ export function Model({
       onPointerOut={handlePointerOut}
       onClick={handlePointerClick}
     >
+      {/* Layer loaders: mounting one is what triggers its GLB download. */}
+      {(showSkeleton || skeleton) && (
+        <Suspense fallback={null}>
+          <GlbLayer layer="skeleton" url="SkeletonJoints.glb" onLoad={registerLayer} />
+        </Suspense>
+      )}
+      {(showCardio || cardio) && (
+        <Suspense fallback={null}>
+          <GlbLayer layer="cardio" url="Cardiovascular_system.glb" onLoad={registerLayer} />
+        </Suspense>
+      )}
+      {(showNervous || nervous) && (
+        <Suspense fallback={null}>
+          <GlbLayer layer="nervous" url="Nervous_system.glb" onLoad={registerLayer} />
+        </Suspense>
+      )}
+      {(showVisceral || visceral) && (
+        <Suspense fallback={null}>
+          <GlbLayer layer="visceral" url="Visceral_systems.glb" onLoad={registerLayer} />
+        </Suspense>
+      )}
+      {(showMuscular || muscular) && (
+        <Suspense fallback={null}>
+          <GlbLayer layer="muscular" url="Muscular_system.glb" onLoad={registerLayer} />
+        </Suspense>
+      )}
+      {(showMuscularInsertions || muscularInsertions) && (
+        <Suspense fallback={null}>
+          <GlbLayer layer="muscularInsertions" url="Muscular_insertions.glb" onLoad={registerLayer} />
+        </Suspense>
+      )}
+
       {showBody && (
         <primitive object={scene} />
       )}
-      {showSkeleton && (
+      {showSkeleton && skeleton && (
         <primitive object={skeleton.scene} />
       )}
-      {showCardio && (
+      {showCardio && cardio && (
         <group name="cardio-group">
           <primitive object={cardio.scene} />
         </group>
@@ -3301,6 +3349,7 @@ export function Model({
       <HeartModel
         showHeart={showHeart}
         showCardio={showCardio}
+        cardio={cardio}
         activeOrgan={activeOrgan}
         hoveredOrgan={hoveredOrgan}
         hoveredMeshName={hoveredMeshName}
@@ -3308,6 +3357,7 @@ export function Model({
         onSelectOrgan={onSelectOrgan}
         onHoverOrgan={onHoverOrgan}
         highlightedOrgans={highlightedOrgans}
+        cursorOrgans={cursorOrgans}
         heartbeatActive={heartbeatActive}
         heartbeatBpm={heartbeatBpm}
         enableArrhythmia={enableArrhythmia}
@@ -3319,22 +3369,22 @@ export function Model({
         clipEnabledY={clipEnabledY}
         clipEnabledZ={clipEnabledZ}
       />
-      {showNervous && (
+      {showNervous && nervous && (
         <group name="nervous-group">
           <primitive object={nervous.scene} />
         </group>
       )}
-      {showVisceral && (
+      {showVisceral && visceral && (
         <group name="visceral-group">
           <primitive object={visceral.scene} />
         </group>
       )}
-      {showMuscular && (
+      {showMuscular && muscular && (
         <group name="muscular-group">
           <primitive object={muscular.scene} />
         </group>
       )}
-      {showMuscularInsertions && (
+      {showMuscularInsertions && muscularInsertions && (
         <group name="muscular-insertions-group">
           <primitive object={muscularInsertions.scene} />
         </group>
@@ -3342,12 +3392,3 @@ export function Model({
     </group>
   );
 }
-
-// Pre-load the glTF files for better responsiveness
-useGLTF.preload(getGlbUrl('human_model.glb'));
-useGLTF.preload(getGlbUrl('SkeletonJoints.glb'));
-useGLTF.preload(getGlbUrl('Cardiovascular_system.glb'));
-useGLTF.preload(getGlbUrl('Nervous_system.glb'));
-useGLTF.preload(getGlbUrl('Visceral_systems.glb'));
-useGLTF.preload(getGlbUrl('Muscular_system.glb'));
-useGLTF.preload(getGlbUrl('Muscular_insertions.glb'));

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, useProgress } from '@react-three/drei';
 import { Model } from './Model';
@@ -13,8 +13,24 @@ import { visceralAnatomyData } from './VisceralAnatomyData';
 import { muscularAnatomyData } from './MuscularAnatomyData';
 import { muscularInsertionsData } from './MuscularInsertionsData';
 import { getOrganNode } from './AnatomicalOntology';
+import { migrateLockedState, createLockedStateSnapshot, LOCKED_STATE_KEY, DEFAULT_LAYER_OPACITIES } from './lib/lockedState';
+import { cleanDisplayName, findOrganRecord } from './lib/anatomyLookup';
 
 const allSystems = [...systems, "Skeleton", "Cardiovascular", "Heart", "Nervous", "Visceral", "Muscular", "Muscular Insertions"];
+
+// Every atlas dataset, in the order the offline search should prefer them.
+// Keeping this list in one place is why muscular + insertions are searchable
+// (they used to be missing from the offline dictionary entirely).
+const ANATOMY_SOURCES = [
+  ['body', anatomyData],
+  ['skeleton', skeletonAnatomyData],
+  ['cardio', cardioAnatomyData],
+  ['heart', heartAnatomyData],
+  ['nervous', nervousAnatomyData],
+  ['visceral', visceralAnatomyData],
+  ['muscular', muscularAnatomyData],
+  ['muscularInsertions', muscularInsertionsData],
+];
 
 // Dynamic directional light that follows the camera position to keep the focused side illuminated
 function CameraLight() {
@@ -66,16 +82,24 @@ function StudioLighting() {
   );
 }
 import { askGeminiTutor } from './GeminiService';
+import { loadMeshIndex } from './director/meshIndex';
+import { scriptFromText } from './director/script';
+import { askSceneDirector } from './director/directorService';
+import { useSceneDirector } from './director/useSceneDirector';
+import DirectorBar from './director/DirectorBar';
 import { playS1, playS2, playClickIndicator, setAudioVolume } from './AudioService';
-import { ClinicalSimulator } from './ClinicalSimulator';
-import { SkeletonTraining } from './SkeletonTraining';
-import { Send, Settings, RefreshCw, Layers, PanelRight, X, Play, Pause, ChevronLeft, ChevronRight, Mic, Volume2, Scissors, User, Lock, Unlock } from 'lucide-react';
+// Workspaces are only needed when their tab is opened — keep them out of the
+// initial bundle. (They are heavy: TMJ UI + clinical case engine.)
+const SkeletonTraining = lazy(() => import('./SkeletonTraining').then((m) => ({ default: m.SkeletonTraining })));
+const ClinicalSimulator = lazy(() => import('./ClinicalSimulator').then((m) => ({ default: m.ClinicalSimulator })));
+import WebGLBoundary from './components/WebGLBoundary';
+import { Send, Settings, RefreshCw, Layers, PanelRight, X, Play, Pause, ChevronLeft, ChevronRight, Mic, Volume2, Scissors, User, Lock, Unlock, Clapperboard } from 'lucide-react';
 
 // Read remembered 3D models state & camera view from localStorage
 const getSavedLockedState = () => {
   try {
-    const raw = localStorage.getItem('soma_locked_state');
-    if (raw) return JSON.parse(raw);
+    const raw = localStorage.getItem(LOCKED_STATE_KEY);
+    if (raw) return migrateLockedState(JSON.parse(raw));
   } catch (e) {
     console.error('Failed to parse soma_locked_state:', e);
   }
@@ -117,6 +141,16 @@ function CameraStateBridge({ cameraRef, lockedState }) {
   return null;
 }
 
+// Lightweight placeholder while a lazily-loaded workspace chunk arrives.
+function WorkspaceLoading({ label = 'workspace' }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', minHeight: 160, gap: 10, color: '#64748b', fontSize: 13 }}>
+      <RefreshCw size={15} className="soma-spin" />
+      Loading {label}…
+    </div>
+  );
+}
+
 function App() {
   const [input, setInput] = useState('');
   const [isListening, setIsListening] = useState(false);
@@ -126,18 +160,13 @@ function App() {
   const [highlightedOrgans, setHighlightedOrgans] = useState(() => initialLockedState?.organ?.highlightedOrgans || []);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
   const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
+  const [claudeApiKey, setClaudeApiKey] = useState(() => localStorage.getItem('soma_claude_api_key') || '');
+  const [settingsClaudeKeyInput, setSettingsClaudeKeyInput] = useState(() => localStorage.getItem('soma_claude_api_key') || '');
   const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('soma_selected_model') || 'google/gemini-2.5-flash');
   
   // Dual-State Spatial States
   const [layerOpacities, setLayerOpacities] = useState(() => initialLockedState?.materials?.layerOpacities || {
-    body: 0.15,
-    skeleton: 1.0,
-    cardio: 1.0,
-    heart: 1.0,
-    nervous: 1.0,
-    visceral: 1.0,
-    muscular: 1.0,
-    muscularInsertions: 1.0
+    ...DEFAULT_LAYER_OPACITIES
   });
 
   // Multi-Planar Clipping Planes
@@ -289,6 +318,32 @@ function App() {
   const [breathingRate, setBreathingRate] = useState(() => initialLockedState?.visceral?.breathingRate ?? 14);
   const [jawSpeechActive, setJawSpeechActive] = useState(false);
   const [jawSpeechPhoneme, setJawSpeechPhoneme] = useState('sentence');
+
+  // ---- Scene Director: the AI narrates and the 3D body follows ----
+  const [meshIndex, setMeshIndex] = useState(null);
+  const [cursorOrgans, setCursorOrgans] = useState([]);   // structure being spoken right now
+  const [cameraView, setCameraView] = useState(null);     // anterior | posterior | left | right
+  const [narrationMode, setNarrationMode] = useState(() => localStorage.getItem('soma_narration_mode') !== 'off');
+  useEffect(() => {
+    let alive = true;
+    loadMeshIndex(import.meta.env.BASE_URL).then((idx) => { if (alive) setMeshIndex(idx); })
+      .catch((e) => console.warn('[Director] mesh manifest unavailable; narration disabled:', e.message));
+    return () => { alive = false; };
+  }, []);
+  const narrator = useSceneDirector({
+    index: meshIndex,
+    scene: {
+      showBody, showSkeleton, showCardio, showHeart, showNervous, showVisceral, showMuscular, showMuscularInsertions,
+      setShowBody, setShowSkeleton, setShowCardio, setShowHeart, setShowNervous, setShowVisceral, setShowMuscular, setShowMuscularInsertions,
+      layerOpacities, setLayerOpacities,
+      nervousSubsystems, setNervousSubsystems, visceralSubsystems, setVisceralSubsystems,
+      clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ,
+      setClipX, setClipY, setClipZ, setClipEnabledX, setClipEnabledY, setClipEnabledZ,
+      heartbeatActive, setHeartbeatActive,
+      activeOrgan, setActiveOrgan, highlightedOrgans, setHighlightedOrgans,
+      setCursorOrgans, setCameraView, setJawSpeechActive, setJawSpeechPhoneme,
+    },
+  });
   const [jawSpeechAngle, setJawSpeechAngle] = useState(0);
   const [customPhonicsText, setCustomPhonicsText] = useState('SOMA Anatomy');
   const [isAlphabetTourActive, setIsAlphabetTourActive] = useState(false);
@@ -738,9 +793,15 @@ function App() {
   const { active, progress } = useProgress();
   const [showLoader, setShowLoader] = useState(true);
   const [fadeOut, setFadeOut] = useState(false);
+  // The splash is for the initial view only. Layers now load on demand, so
+  // re-opening the full-screen loader every time a layer is switched on would
+  // make the app feel stuck for the duration of a 50 MB download.
+  const initialLoadDoneRef = useRef(false);
 
   useEffect(() => {
+    if (initialLoadDoneRef.current) return;
     if (!active && progress === 100) {
+      initialLoadDoneRef.current = true;
       queueMicrotask(() => setFadeOut(true));
       const timer = setTimeout(() => {
         setShowLoader(false);
@@ -958,6 +1019,9 @@ function App() {
     
     setOpenaiApiKey(openaiKey);
     localStorage.setItem('soma_openai_api_key', openaiKey || '');
+
+    setClaudeApiKey(settingsClaudeKeyInput);
+    localStorage.setItem('soma_claude_api_key', settingsClaudeKeyInput || '');
     
     setSelectedModel(model);
     localStorage.setItem('soma_selected_model', model || 'google/gemini-2.5-flash');
@@ -1143,9 +1207,25 @@ function App() {
     const newMessages = [...currentMessages, { role: 'user', text: userText }];
     setMessages(newMessages);
 
-    if (apiKey || (typeof window !== 'undefined' && window.puter)) {
+    if (apiKey || openaiApiKey || claudeApiKey || (typeof window !== 'undefined' && window.puter)) {
       // ONLINE MODE: Call Gemini
       try {
+        // 3D narration: the AI returns a directed script (what to say + what to show),
+        // and the Director performs it on the 3D body.
+        if (narrationMode && meshIndex) {
+          try {
+            const directed = await askSceneDirector({
+              messages: newMessages, index: meshIndex, apiKey, openaiApiKey, claudeApiKey,
+              selectedModel, selectedOrganId: activeOrgan,
+            });
+            if (directed.warnings.length) console.warn('[Director] script warnings:', directed.warnings);
+            setMessages([...newMessages, { role: 'ai', text: directed.text, narrated: true, followups: directed.script.followups }]);
+            narrator.play(directed.script);
+            return;
+          } catch (directorError) {
+            console.warn('[Director] falling back to the normal tutor:', directorError.message);
+          }
+        }
         const response = await askGeminiTutor(newMessages, apiKey, openaiApiKey, selectedModel, activeOrgan);
 
         // Parse and execute commands
@@ -1154,13 +1234,18 @@ function App() {
         // Clean up commands block for clean presentation
         const cleanText = response.text.replace(/\[COMMANDS\][\s\S]*?\[\/COMMANDS\]/g, '').trim();
 
-        // Speak response if TTS is enabled
-        speakAnatomy(cleanText);
-
         setMessages([
           ...newMessages,
           { role: 'ai', text: cleanText }
         ]);
+
+        // Narration on: act the answer out on the 3D body (structures are highlighted as they are spoken).
+        // Otherwise: speak it if TTS is enabled, as before.
+        if (narrationMode && meshIndex) {
+          narrator.play(scriptFromText(cleanText, meshIndex));
+        } else {
+          speakAnatomy(cleanText);
+        }
 
         if (response.highlight) {
           const ontologyNode = getOrganNode(response.highlight);
@@ -1239,129 +1324,33 @@ function App() {
     const isFunction = ['function', 'do', 'role', 'work', 'action', 'use', 'purpose', 'job', 'mechanism', 'physiology'].some(word => lowerQuery.includes(word));
 
     let bestMatchKey = null;
+    let bestMatchData = null;
     let matchScore = 0;
-    let matchType = 'body'; // 'body', 'skeleton', or 'cardio'
 
-    // Look for exact/partial name matches in our body keys
-    Object.keys(anatomyData).forEach(key => {
-      const data = anatomyData[key];
-      const name = data.name.toLowerCase();
+    // Score every dataset the same way. Ties keep the first (body → … → insertions).
+    for (const [, dataset] of ANATOMY_SOURCES) {
+      for (const key of Object.keys(dataset)) {
+        const item = dataset[key];
+        if (!item?.name) continue;
+        const name = item.name.toLowerCase();
 
-      let score = 0;
-      if (lowerQuery.includes(name)) score += 10;
-      if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
+        let score = 0;
+        if (lowerQuery.includes(name)) score += 10;
+        if (lowerQuery.includes(String(item.id || key).toLowerCase())) score += 8;
 
-      const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
-      if (lowerQuery.includes(cleanRegionName)) score += 5;
+        const cleanRegionName = item.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
+        if (lowerQuery.includes(cleanRegionName)) score += 5;
 
-      if (score > matchScore) {
-        matchScore = score;
-        bestMatchKey = key;
-        matchType = 'body';
+        if (score > matchScore) {
+          matchScore = score;
+          bestMatchKey = key;
+          bestMatchData = item;
+        }
       }
-    });
+    }
 
-    // Look for exact/partial name matches in our skeleton keys
-    Object.keys(skeletonAnatomyData).forEach(key => {
-      const data = skeletonAnatomyData[key];
-      const name = data.name.toLowerCase();
-
-      let score = 0;
-      if (lowerQuery.includes(name)) score += 10;
-      if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-
-      const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
-      if (lowerQuery.includes(cleanRegionName)) score += 5;
-
-      if (score > matchScore) {
-        matchScore = score;
-        bestMatchKey = key;
-        matchType = 'skeleton';
-      }
-    });
-
-    // Look for exact/partial name matches in our cardio keys
-    Object.keys(cardioAnatomyData).forEach(key => {
-      const data = cardioAnatomyData[key];
-      const name = data.name.toLowerCase();
-
-      let score = 0;
-      if (lowerQuery.includes(name)) score += 10;
-      if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-
-      const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
-      if (lowerQuery.includes(cleanRegionName)) score += 5;
-
-      if (score > matchScore) {
-        matchScore = score;
-        bestMatchKey = key;
-        matchType = 'cardio';
-      }
-    });
-
-    // Look for exact/partial name matches in our heart keys
-    Object.keys(heartAnatomyData).forEach(key => {
-      const data = heartAnatomyData[key];
-      const name = data.name.toLowerCase();
-
-      let score = 0;
-      if (lowerQuery.includes(name)) score += 10;
-      if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-
-      const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
-      if (lowerQuery.includes(cleanRegionName)) score += 5;
-
-      if (score > matchScore) {
-        matchScore = score;
-        bestMatchKey = key;
-        matchType = 'heart';
-      }
-    });
-
-    // Look for exact/partial name matches in our nervous keys
-    Object.keys(nervousAnatomyData).forEach(key => {
-      const data = nervousAnatomyData[key];
-      const name = data.name.toLowerCase();
-
-      let score = 0;
-      if (lowerQuery.includes(name)) score += 10;
-      if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-
-      const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
-      if (lowerQuery.includes(cleanRegionName)) score += 5;
-
-      if (score > matchScore) {
-        matchScore = score;
-        bestMatchKey = key;
-        matchType = 'nervous';
-      }
-    });
-
-    // Look for exact/partial name matches in our visceral keys
-    Object.keys(visceralAnatomyData).forEach(key => {
-      const data = visceralAnatomyData[key];
-      const name = data.name.toLowerCase();
-
-      let score = 0;
-      if (lowerQuery.includes(name)) score += 10;
-      if (lowerQuery.includes(data.id.toLowerCase())) score += 8;
-
-      const cleanRegionName = data.name.replace(/(Left|Right|Central)/, '').trim().toLowerCase();
-      if (lowerQuery.includes(cleanRegionName)) score += 5;
-
-      if (score > matchScore) {
-        matchScore = score;
-        bestMatchKey = key;
-        matchType = 'visceral';
-      }
-    });
-
-    if (bestMatchKey && matchScore > 0) {
-      const data = matchType === 'skeleton' ? skeletonAnatomyData[bestMatchKey] :
-        (matchType === 'cardio' ? cardioAnatomyData[bestMatchKey] :
-          (matchType === 'heart' ? heartAnatomyData[bestMatchKey] :
-            (matchType === 'nervous' ? nervousAnatomyData[bestMatchKey] :
-              (matchType === 'visceral' ? visceralAnatomyData[bestMatchKey] : anatomyData[bestMatchKey]))));
+    if (bestMatchKey && bestMatchData && matchScore > 0) {
+      const data = bestMatchData;
       setActiveOrgan(bestMatchKey);
       setHighlightedOrgans([bestMatchKey]); // Highlight the organ
 
@@ -1433,12 +1422,9 @@ ${clinText}
           }
         };
 
-        Object.keys(anatomyData).forEach(key => checkSuggest(key, anatomyData[key]));
-        Object.keys(skeletonAnatomyData).forEach(key => checkSuggest(key, skeletonAnatomyData[key]));
-        Object.keys(cardioAnatomyData).forEach(key => checkSuggest(key, cardioAnatomyData[key]));
-        Object.keys(heartAnatomyData).forEach(key => checkSuggest(key, heartAnatomyData[key]));
-        Object.keys(nervousAnatomyData).forEach(key => checkSuggest(key, nervousAnatomyData[key]));
-        Object.keys(visceralAnatomyData).forEach(key => checkSuggest(key, visceralAnatomyData[key]));
+        for (const [, dataset] of ANATOMY_SOURCES) {
+          Object.keys(dataset).forEach(key => checkSuggest(key, dataset[key]));
+        }
         suggestions.sort((a, b) => b.score - a.score);
       }
 
@@ -1469,50 +1455,53 @@ ${clinText}
     }
   };
 
-  // Helper to get meshes belonging to the selected system from active layers
-  const bodyMeshes = showBody ? Object.values(anatomyData).filter(
+  // Helper to get meshes belonging to the selected system from active layers.
+  // Memoised: Object.values over the full anatomy datasets is expensive and used
+  // to run on every hover-driven render.
+  const bodyMeshes = useMemo(() => (showBody ? Object.values(anatomyData).filter(
     item => item.system === selectedSystem
-  ) : [];
+  ) : []), [showBody, selectedSystem]);
 
-  const skeletonMeshes = showSkeleton ? Object.values(skeletonAnatomyData).filter(
+  const skeletonMeshes = useMemo(() => (showSkeleton ? Object.values(skeletonAnatomyData).filter(
     item => item.system === selectedSystem
-  ) : [];
+  ) : []), [showSkeleton, selectedSystem]);
 
-  const cardioMeshes = showCardio ? Object.values(cardioAnatomyData).filter(
+  const cardioMeshes = useMemo(() => (showCardio ? Object.values(cardioAnatomyData).filter(
     item => item.system === selectedSystem
-  ) : [];
+  ) : []), [showCardio, selectedSystem]);
 
-  const heartMeshes = showHeart ? Object.values(heartAnatomyData).filter(
+  const heartMeshes = useMemo(() => (showHeart ? Object.values(heartAnatomyData).filter(
     item => item.system === selectedSystem
-  ) : [];
+  ) : []), [showHeart, selectedSystem]);
 
-  const nervousMeshes = showNervous ? Object.values(nervousAnatomyData).filter(
+  const nervousMeshes = useMemo(() => (showNervous ? Object.values(nervousAnatomyData).filter(
     item => {
       if (item.system !== selectedSystem) return false;
       const sub = getNervousMeshSubsystem(item.id || item.name);
       return !nervousSubsystems || nervousSubsystems[sub] !== false;
     }
-  ) : [];
+  ) : []), [showNervous, selectedSystem, nervousSubsystems]);
 
-  const visceralMeshes = showVisceral ? Object.values(visceralAnatomyData).filter(
+  const visceralMeshes = useMemo(() => (showVisceral ? Object.values(visceralAnatomyData).filter(
     item => {
       if (item.system !== selectedSystem) return false;
       const sub = getVisceralMeshSubsystem(item.id || item.name);
       return !visceralSubsystems || visceralSubsystems[sub] !== false;
     }
-  ) : [];
+  ) : []), [showVisceral, selectedSystem, visceralSubsystems]);
 
-  const muscularMeshes = showMuscular ? Object.values(muscularAnatomyData) : [];
-  const muscularInsertionsMeshes = showMuscularInsertions ? Object.values(muscularInsertionsData) : [];
+  const muscularMeshes = useMemo(() => (showMuscular ? Object.values(muscularAnatomyData) : []), [showMuscular]);
+  const muscularInsertionsMeshes = useMemo(() => (showMuscularInsertions ? Object.values(muscularInsertionsData) : []), [showMuscularInsertions]);
 
-  const systemMeshes =
+  const systemMeshes = useMemo(() => (
     selectedSystem === "Cardiovascular" ? cardioMeshes :
       (selectedSystem === "Heart" ? heartMeshes :
         (selectedSystem === "Nervous" ? nervousMeshes :
           (selectedSystem === "Visceral" ? visceralMeshes :
             (selectedSystem === "Muscular" ? (muscularMeshes.length > 0 ? muscularMeshes : Object.values(muscularAnatomyData)) :
               (selectedSystem === "Muscular Insertions" ? (muscularInsertionsMeshes.length > 0 ? muscularInsertionsMeshes : Object.values(muscularInsertionsData)) :
-                (selectedSystem === "Skeleton" ? (skeletonMeshes.length > 0 ? skeletonMeshes : Object.values(skeletonAnatomyData)) : bodyMeshes))))));
+                (selectedSystem === "Skeleton" ? (skeletonMeshes.length > 0 ? skeletonMeshes : Object.values(skeletonAnatomyData)) : bodyMeshes))))))
+  ), [selectedSystem, cardioMeshes, heartMeshes, nervousMeshes, visceralMeshes, muscularMeshes, muscularInsertionsMeshes, skeletonMeshes, bodyMeshes]);
 
   // Locks and remembers the current state and 3D camera position of all activated GLB models
   const handleToggleLockState = () => {
@@ -1523,9 +1512,7 @@ ${clinText}
         zoom: 1.0
       };
 
-      const stateSnapshot = {
-        isLocked: true,
-        timestamp: Date.now(),
+      const stateSnapshot = createLockedStateSnapshot({
         layers: {
           showBody,
           showSkeleton,
@@ -1561,9 +1548,9 @@ ${clinText}
           enableArrhythmia
         },
         camera: cam
-      };
+      });
 
-      localStorage.setItem('soma_locked_state', JSON.stringify(stateSnapshot));
+      localStorage.setItem(LOCKED_STATE_KEY, JSON.stringify(stateSnapshot));
       setIsStateLocked(true);
       setLockToast({
         type: 'locked',
@@ -1579,7 +1566,7 @@ ${clinText}
   const handleClearLockState = (e) => {
     if (e) e.stopPropagation();
     try {
-      localStorage.removeItem('soma_locked_state');
+      localStorage.removeItem(LOCKED_STATE_KEY);
       setIsStateLocked(false);
       setLockToast({
         type: 'unlocked',
@@ -1598,54 +1585,14 @@ ${clinText}
     setShowLayerExplosion(false); // Reset layer explosion on camera reset
   };
 
-  const cleanDisplayName = (name) => {
-    if (!name) return '';
-    let clean = name;
-    // Strip trailing .g, .j, .t helper suffixes
-    clean = clean.replace(/[._][gjt](?=\b|[._]|$)/i, '');
-    // 1. Strip l/r sides separated by dot or underscore
-    clean = clean.replace(/[._][lr](?=\b|[._]|$)/i, '');
-    // 2. Strip trailing numerical suffixes like .001, _2, 001_2, .001_2
-    clean = clean.replace(/[._\s]?\d+[._\s\d]*$/, '');
-    // 3. Strip digits attached directly to word ends, e.g. region001 -> region
-    clean = clean.replace(/(\D)\d+$/, '$1');
-
-    const parts = clean.split('.');
-    if (parts.length >= 2) {
-      let regionName = parts[1];
-      // Replace underscores with spaces and trim
-      regionName = regionName.replace(/_/g, ' ').trim();
-      if (regionName) {
-        regionName = regionName.charAt(0).toUpperCase() + regionName.slice(1);
-      }
-      return regionName;
-    }
-
-    clean = clean.replace(/_/g, ' ').trim();
-    if (clean) {
-      clean = clean.charAt(0).toUpperCase() + clean.slice(1);
-    }
-    return clean;
-  };
-
-  const activeOrganData = activeOrgan ? (
-    anatomyData[activeOrgan] ||
-    skeletonAnatomyData[activeOrgan] ||
-    cardioAnatomyData[activeOrgan] ||
-    heartAnatomyData[activeOrgan] ||
-    nervousAnatomyData[activeOrgan] ||
-    visceralAnatomyData[activeOrgan] ||
-    muscularAnatomyData[activeOrgan] ||
-    muscularInsertionsData[activeOrgan] ||
-    {
-      id: activeOrgan,
-      name: cleanDisplayName(activeOrgan),
-      system: showHeart ? "Heart" : (showNervous ? "Nervous" : (showVisceral ? "Visceral" : "Cardiovascular")),
-      description: `Part of the ${showHeart ? "heart" : (showNervous ? "nervous" : (showVisceral ? "visceral" : "cardiovascular"))} system.`,
-      function: "Supports anatomical structure and physiological function.",
-      clinical: "Evaluated for physical health, trauma, or clinical deficits."
-    }
-  ) : null;
+  const activeOrganData = activeOrgan ? (findOrganRecord(activeOrgan) || {
+    id: activeOrgan,
+    name: cleanDisplayName(activeOrgan),
+    system: showHeart ? "Heart" : (showNervous ? "Nervous" : (showVisceral ? "Visceral" : "Cardiovascular")),
+    description: `Part of the ${showHeart ? "heart" : (showNervous ? "nervous" : (showVisceral ? "visceral" : "cardiovascular"))} system.`,
+    function: "Supports anatomical structure and physiological function.",
+    clinical: "Evaluated for physical health, trauma, or clinical deficits."
+  }) : null;
 
   const renderLineWithClickableSlashCommands = (line, idx, isListItem = false) => {
     const regex = /(\/[a-zA-Z0-9.()_-]+(?:\s[a-zA-Z0-9.()_-]+)*)/g;
@@ -1823,8 +1770,8 @@ ${clinText}
               </span>
               <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a', lineHeight: '1.2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {hoveredOrgan ?
-                  (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || visceralAnatomyData[hoveredOrgan]?.name || muscularAnatomyData[hoveredOrgan]?.name || muscularInsertionsData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) :
-                  (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || visceralAnatomyData[activeOrgan]?.name || muscularAnatomyData[activeOrgan]?.name || muscularInsertionsData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : '')}
+                  (findOrganRecord(hoveredOrgan)?.name || cleanDisplayName(hoveredOrgan)) :
+                  (activeOrgan ? (findOrganRecord(activeOrgan)?.name || cleanDisplayName(activeOrgan)) : '')}
               </span>
             </div>
           )}
@@ -2063,8 +2010,8 @@ ${clinText}
             </span>
             <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a' }}>
               {hoveredOrgan ?
-                (anatomyData[hoveredOrgan]?.name || skeletonAnatomyData[hoveredOrgan]?.name || cardioAnatomyData[hoveredOrgan]?.name || heartAnatomyData[hoveredOrgan]?.name || nervousAnatomyData[hoveredOrgan]?.name || visceralAnatomyData[hoveredOrgan]?.name || muscularAnatomyData[hoveredOrgan]?.name || muscularInsertionsData[hoveredOrgan]?.name || cleanDisplayName(hoveredOrgan)) :
-                (activeOrgan ? (anatomyData[activeOrgan]?.name || skeletonAnatomyData[activeOrgan]?.name || cardioAnatomyData[activeOrgan]?.name || heartAnatomyData[activeOrgan]?.name || nervousAnatomyData[activeOrgan]?.name || visceralAnatomyData[activeOrgan]?.name || muscularAnatomyData[activeOrgan]?.name || muscularInsertionsData[activeOrgan]?.name || cleanDisplayName(activeOrgan)) : 'None')}
+                (findOrganRecord(hoveredOrgan)?.name || cleanDisplayName(hoveredOrgan)) :
+                (activeOrgan ? (findOrganRecord(activeOrgan)?.name || cleanDisplayName(activeOrgan)) : 'None')}
             </span>
           </div>
         )}
@@ -2124,6 +2071,7 @@ ${clinText}
 
         {/* 3D Canvas */}
         <div style={{ flex: 1, width: '100%', height: '100%', minHeight: 0, minWidth: 0, position: 'relative', overflow: 'hidden' }}>
+          <WebGLBoundary>
           <Canvas
             dpr={[1, 1.5]}
             camera={{ position: [0, 0, isMobile ? 5.5 : 4.5], fov: 45, near: 0.1, far: 20 }}
@@ -2141,6 +2089,7 @@ ${clinText}
               onSelectOrgan={handleSelectOrgan}
               onHoverOrgan={setHoveredOrgan}
               highlightedOrgans={highlightedOrgans}
+              cursorOrgans={cursorOrgans}
               showBody={showBody}
               showSkeleton={showSkeleton}
               showCardio={showCardio}
@@ -2180,6 +2129,7 @@ ${clinText}
             <CameraControls
               activeOrgan={activeOrgan}
               highlightedOrgans={highlightedOrgans}
+              viewHint={cameraView}
               zoomToWholeTour={tourActive && !manualFocus}
               tourRegions={tourRegions}
               showHeart={showHeart}
@@ -2204,6 +2154,9 @@ ${clinText}
               maxDistance={12.0}
             />
           </Canvas>
+          </WebGLBoundary>
+
+          {narrator.ready && <DirectorBar director={narrator} isMobile={isMobile} />}
 
           {/* Lock State notification toast */}
           {lockToast && (
@@ -2578,6 +2531,20 @@ ${clinText}
                   <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', opacity: 0.8, color: isAi ? '#64748b' : '#dbeafe' }}>
                     {isAi ? 'Anatomy Tutor' : 'You'}
                   </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+                  {isAi && narrator.ready && (
+                    <button
+                      onClick={() => {
+                        if (narrator.ui.status !== 'idle') narrator.stop();
+                        else narrator.play(scriptFromText(m.text, meshIndex));
+                      }}
+                      title="Act this answer out on the 3D body"
+                      style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px 8px', color: '#0ea5e9', display: 'flex', alignItems: 'center', gap: '4px', borderRadius: '6px', userSelect: 'none' }}
+                    >
+                      <Clapperboard size={13} />
+                      <span style={{ fontSize: '10px', fontWeight: 700 }}>{narrator.ui.status !== 'idle' ? 'Stop 3D' : 'Show in 3D'}</span>
+                    </button>
+                  )}
                   <button
                     onClick={() => speakAnatomy(m.text, true, i)}
                     title={playingMessageIndex === i ? "Stop voice articulation" : "Speak this specific chat info with skeleton jaw articulation"}
@@ -2602,6 +2569,7 @@ ${clinText}
                       {playingMessageIndex === i ? 'Stop' : 'Listen'}
                     </span>
                   </button>
+                  </div>
                 </div>
                 {/* Basic rendering of simple markdown bullets and headers */}
                 <div style={{ whiteSpace: 'pre-line' }}>
@@ -2698,6 +2666,32 @@ ${clinText}
             onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
             onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
           />
+          <button
+            type="button"
+            onClick={() => {
+              const next = !narrationMode;
+              setNarrationMode(next);
+              localStorage.setItem('soma_narration_mode', next ? 'on' : 'off');
+              if (!next) narrator.stop();
+            }}
+            title={narrationMode ? '3D narration is ON: the body follows the explanation' : '3D narration is OFF'}
+            aria-pressed={narrationMode}
+            aria-label="Toggle 3D narration"
+            style={{
+              padding: '10px',
+              background: narrationMode ? '#e0f2fe' : '#f1f5f9',
+              border: '1px solid',
+              borderColor: narrationMode ? '#0ea5e9' : '#cbd5e1',
+              borderRadius: '8px',
+              color: narrationMode ? '#0369a1' : '#475569',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Clapperboard size={16} />
+          </button>
           <button
             type="button"
             onClick={toggleSpeechRecognition}
@@ -2910,25 +2904,29 @@ ${clinText}
 
         {activeTab === 'training' ? (
           <div style={{ flex: 1, overflowY: 'auto' }}>
-            <SkeletonTraining
-              trainingState={skeletonTrainingState}
-              setTrainingState={setSkeletonTrainingState}
-              onFocusRegion={(region) => {
-                handleSelectOrgan(region);
-                setShowSkeleton(true);
-              }}
-              setMessages={setMessages}
-              messages={messages}
-            />
+            <Suspense fallback={<WorkspaceLoading label="Skeleton Training" />}>
+              <SkeletonTraining
+                trainingState={skeletonTrainingState}
+                setTrainingState={setSkeletonTrainingState}
+                onFocusRegion={(region) => {
+                  handleSelectOrgan(region);
+                  setShowSkeleton(true);
+                }}
+                setMessages={setMessages}
+                messages={messages}
+              />
+            </Suspense>
           </div>
         ) : activeTab === 'clinical' ? (
           <div style={{ flex: 1, overflowY: 'auto' }}>
-            <ClinicalSimulator
-              activeOrgan={activeOrgan}
-              onSelectOrgan={handleSelectOrgan}
-              setMessages={setMessages}
-              messages={messages}
-            />
+            <Suspense fallback={<WorkspaceLoading label="Clinical Simulator" />}>
+              <ClinicalSimulator
+                activeOrgan={activeOrgan}
+                onSelectOrgan={handleSelectOrgan}
+                setMessages={setMessages}
+                messages={messages}
+              />
+            </Suspense>
           </div>
         ) : (
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -4092,6 +4090,19 @@ ${clinText}
                 value={settingsKeyInput}
                 onChange={(e) => setSettingsKeyInput(e.target.value)}
                 placeholder="AIzaSy..."
+                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
+                onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+                onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
+              />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Claude API Key (Optional, best for 3D narration)</label>
+              <input
+                type="password"
+                value={settingsClaudeKeyInput}
+                onChange={(e) => setSettingsClaudeKeyInput(e.target.value)}
+                placeholder="sk-ant-..."
                 style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
                 onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
                 onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}

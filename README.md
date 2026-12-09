@@ -165,10 +165,13 @@ SOMA/
     ├── MuscularAnatomyData.js        # muscular system records
     ├── MuscularInsertionsData.js     # muscular origins & insertions records
     ├── index.css, App.css            # global + breakpoint styles (mobile < 768px)
-    └── *_metadata.json, unique_skeleton_meshes.txt   # reference data, not imported
+    ├── lib/                          # pure shared helpers
+    │   ├── meshName.js               # ONE mesh-name normaliser (all layers)
+    │   └── lockedState.js            # versioned soma_locked_state schema
+    └── components/WebGLBoundary.jsx  # keeps GPU/WebGL failures inside the viewport
 ```
 
-Design docs kept in the repo root: `heart.md` (heartbeat math), `glb.md` (nervous-system asset), `walkthrough.md` (historical development log), `SOMA_Code_Guide.md` (older code guide, partly outdated).
+Design docs kept in the repo root: `heart.md` (heartbeat math), `glb.md` (nervous-system asset), `walkthrough.md` (historical development log), `SOMA_Code_Guide.md` (older code guide, partly outdated). Large reference metadata (`SkeletonJoints_metadata.json`, etc.) now lives in `tools/reference/` and is not part of the app bundle.
 
 ---
 
@@ -178,8 +181,8 @@ Design docs kept in the repo root: `heart.md` (heartbeat math), `glb.md` (nervou
 
 1. `index.html` defers Puter.js (`<script defer>`) and mounts `src/main.jsx`.
 2. `main.jsx` wraps `<App/>` in `StrictMode` and an inline class `ErrorBoundary`. Its "Reset State & Reload" button removes `soma_locked_state` from `localStorage`, recovering from a corrupted saved view.
-3. `Model.jsx` calls `useGLTF.preload(...)` for **seven** GLBs at module load (`Heart.glb` loads on demand when the heart layer is shown).
-4. `App.jsx` reads `useProgress()` from drei. A full-screen splash stays until loading reaches 100%, then fades out (800 ms).
+3. Layers are loaded on demand: `<GlbLayer>` mounts a `useGLTF` call only when its layer is enabled (or the Director asks for it). The body is a small eager load; the other seven GLBs (~160 MiB) no longer download on first paint.
+4. `App.jsx` reads `useProgress()` from drei. A full-screen splash stays until the currently requested layers finish loading, then fades out (800 ms).
 
 GLB URLs are built with `import.meta.env.BASE_URL`, so the same code works at `/` in dev and `/SOMA/` on GitHub Pages.
 
@@ -187,7 +190,7 @@ GLB URLs are built with `import.meta.env.BASE_URL`, so the same code works at `/
 
 - `<Canvas dpr={[1, 1.5]} gl={{ antialias: true, powerPreference: 'high-performance', localClippingEnabled: true }}>` with camera `fov 45`, starting at `z = 4.5` (desktop) or `5.5` (mobile), plus drei `OrbitControls`.
 - **Lighting**: an ambient + hemisphere + three directional rig, and a `CameraLight` that keeps three lights following the camera. No shadows are cast.
-- **`Model`** renders one `<group scale={1.4} position={[0,-1.2,0]}>` containing all eight anatomical scenes, each shown or hidden by its `show*` flag.
+- **`Model`** renders one `<group scale={1.4} position={[0,-1.2,0]}>` containing the anatomical scenes, each shown or hidden by its `show*` flag. Each layer's GLB is fetched only when that layer is first shown; once loaded it stays cached and can be toggled instantly.
 - **Turntable**: the group rotates slowly (`0.15 rad/s`) until an organ is selected or layers are exploded.
 - **Body skin** uses a custom Fresnel `ShaderMaterial` (rim-lit glass, opacity = body layer opacity, default `0.15`).
 - **Per-frame / effect material pass**: updates colour, opacity, transparency, depth-write, and clipping per mesh depending on selection, hover, highlight, or disabled subsystem.
@@ -340,7 +343,7 @@ npm run lint       # ESLint
 | Preferred model | Settings | Gemini 2.5 Flash (default), 2.5 Pro, 1.5 Flash; GPT-4o, GPT-4o mini. |
 | Puter profile | Settings | Connect/Disconnect; used when no Gemini or OpenAI key is set. |
 | Production base path | `vite.config.js` | `VITE_BASE` env var or `/SOMA/` in production. |
-| Model preload | `Model.jsx` bottom | `useGLTF.preload(...)` lines. |
+| Layer loading | `Model.jsx` | `<GlbLayer>` (one per layer, mounted on demand). |
 
 ---
 
@@ -354,21 +357,20 @@ npm run lint       # ESLint
 
 ## 10. Extending SOMA
 
-1. **Add a 3D layer**: place the GLB in `public/`, load/preload it in `Model.jsx`, add its `*AnatomyData.js`, and wire visibility/opacity/selection into `App.jsx` and `modelUtils.js`.
+1. **Add a 3D layer**: place the GLB in `public/`, add a `<GlbLayer>` entry in `Model.jsx`, add its `*AnatomyData.js`, and wire visibility/opacity/selection into `App.jsx` and `modelUtils.js` (plus `LAYERS` in `tools/build-mesh-manifest.mjs`, then run `npm run manifest`).
 2. **Add RAG knowledge**: add `.txt` files under `public/extracted_texts/` and register them in `file_index.json`.
 3. **Add an AI command**: document it in `[COMMANDS_PROTOCOL]` (`GeminiService.js`), map it in `executeAICommands()`, and handle it in `dispatch()` (`App.jsx`).
-4. **Add a clinical case**: append to `simulatorCases` in `ClinicalSimulator.jsx`.
+4. **Add a clinical case**: append to `simulatorCases` in `src/clinicalCases.js`. `tests/architecture.test.mjs` checks that its `targetNode` exists in `mesh_manifest.json`.
 
 ---
 
 ## 11. Known issues & technical debt
 
-- **Asset payload**: the eight GLBs in `public/` total ~163 MiB uncompressed (no Draco/Meshopt) and seven are preloaded at startup. Compressing with `gltfpack`/`gltf-transform` and lazy-loading layers would significantly improve mobile load times.
+- **Asset payload**: the eight GLBs in `public/` total ~163 MiB uncompressed (no Draco/Meshopt). Layers now load on demand, but compressing them with `gltfpack`/`gltf-transform` would still substantially improve first-use time and mobile memory.
 - **Templated dataset text**: several `*AnatomyData.js` modules repeat generic `function` and `clinical` strings across many entries. Offline lookup (`isGenericTemplateText` in `src/modelUtils.js`) now hides those boilerplate strings instead of presenting them as unique clinical notes, but the underlying data files have not yet been regenerated per structure.
 - **Large components**: `App.jsx` (~4,200 lines) and `Model.jsx` (~3,350 lines) should be further split into feature components, hooks, and per-layer modules.
 - **Browser-side keys**: API keys live in `localStorage` for personal use; a small proxy server is recommended for any public deployment with shared keys.
-- **No automated tests**: unit tests (e.g., Vitest) and E2E smoke tests (Playwright) are not yet configured.
-- **Unused template/reference files**: `*_metadata.json` and `unique_skeleton_meshes.txt` in `src/` are unimported reference files, and `@heyputer/puter.js` / `ws` in `package.json` are unused dependencies.
+- **No browser E2E tests**: unit tests (`npm test`) cover Director timing/validation, mesh-name normalisation, `soma_locked_state` migration, and manifest/clinical-target contracts, but camera framing, clipping sliders, and TTS timing still need Playwright smoke tests.
 
 ---
 
@@ -379,10 +381,11 @@ npm run lint       # ESLint
 - [x] Single-pass raycasting with unified hover highlight (`#0ea5e9`)
 - [x] Per-message read-aloud and speech-to-text dictation
 - [x] Local RAG over anatomy documents + AI safety guard rails
-- [x] CI workflow (`lint` + `build` on PRs and pushes to `main`)
-- [ ] Compress GLBs (Meshopt/Draco) and lazy-load layers on demand
+- [x] CI workflow (`npm test` + `lint` + `build` on PRs and pushes to `main`)
+- [x] Lazy-load anatomical layers on demand
+- [ ] Compress GLBs (Meshopt/Draco)
 - [ ] Replace templated `*AnatomyData.js` entries with per-structure descriptions
-- [ ] Split `App.jsx` and `Model.jsx` into smaller modules and add Vitest/Playwright tests
+- [ ] Split `App.jsx` and `Model.jsx` into smaller modules and add Playwright tests
 - [ ] Backend proxy for API keys
 
 ---

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-export const canonicalMeshKey = (name = '') =>
-  (name || '').toLowerCase().replace(/[()._\s]+/g, '');
+// Re-exported from lib/meshName.js so every layer uses ONE implementation.
+export { canonicalMeshKey } from './lib/meshName.js';
 
 // Known generic template strings repeated across datasets (used to avoid presenting boilerplate as unique clinical data)
 const GENERIC_TEMPLATE_FRAGMENTS = [

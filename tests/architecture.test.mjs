@@ -1,0 +1,256 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  normalizeMeshName,
+  normalizeRegionName,
+  canonicalMeshKey,
+  displayMeshName,
+  meshNamesMatch,
+  systemPrefixOf,
+} from '../src/lib/meshName.js';
+import {
+  migrateLockedState,
+  createLockedStateSnapshot,
+  LOCKED_STATE_VERSION,
+  DEFAULT_LAYER_OPACITIES,
+} from '../src/lib/lockedState.js';
+import { normalizeScript, scriptFromText, LAYER_KEYS } from '../src/director/script.js';
+import { createMeshIndex } from '../src/director/meshIndex.js';
+import { simulatorCases } from '../src/clinicalCases.js';
+import { findOrganRecord, organDisplayName } from '../src/lib/anatomyLookup.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const manifest = JSON.parse(fs.readFileSync(path.join(here, '..', 'public', 'mesh_manifest.json'), 'utf8'));
+
+// Minimal index: script.js only calls resolve() and findMentions().
+const stubIndex = {
+  resolve: () => ({ ids: [], how: 'none' }),
+  findMentions: () => [],
+  candidates: () => [],
+  noteFor: () => null,
+  outline: () => '',
+  layersOf: () => [],
+};
+
+// ---------------------------------------------------------------- mesh names
+
+test('normalizeMeshName strips system prefixes, sides, helper + duplicate suffixes', () => {
+  assert.equal(normalizeMeshName('Heart.Mitral valve.r.001'), 'mitral valve');
+  assert.equal(normalizeMeshName('Skeleton.Jaw bone_l'), 'jaw bone');
+  assert.equal(normalizeMeshName('Left ventricle.001'), 'left ventricle');
+  assert.equal(normalizeMeshName(''), '');
+  assert.equal(normalizeMeshName(null), '');
+});
+
+test('meshNamesMatch is separator and duplicate-insensitive', () => {
+  assert.equal(meshNamesMatch('Left ventricle.001', 'Left Ventricle'), true);
+  assert.equal(meshNamesMatch('Heart.Aorta', 'aorta'), true);
+  assert.equal(meshNamesMatch('', ''), false);
+  assert.equal(meshNamesMatch('Femur', 'Tibia'), false);
+});
+
+test('canonicalMeshKey and displayMeshName behave for UI/3D comparison', () => {
+  assert.equal(canonicalMeshKey('Left ventricle.001'), 'leftventricle001');
+  assert.equal(canonicalMeshKey('Deltoid (acromial part)'), 'deltoidacromialpart');
+  assert.equal(displayMeshName('Heart.Aorta'), 'Aorta');
+  assert.equal(systemPrefixOf('Cardio.Aorta'), 'cardio');
+  assert.equal(systemPrefixOf('Aorta'), '');
+});
+
+test('normalizeRegionName is side-insensitive (camera), normalizeMeshName is not (selection)', () => {
+  assert.equal(normalizeRegionName('Left femur.l.001'), 'femur');
+  assert.equal(normalizeRegionName('right femur'), 'femur');
+  // Highlighting must keep the side, or clicking the left femur lights up both.
+  assert.equal(normalizeMeshName('Left femur.l.001'), 'left femur');
+});
+
+// ---------------------------------------------------------------- atlas contract
+
+test('every clinical simulator target is a real mesh', () => {
+  const ids = new Set(manifest.meshes.map((m) => m.id));
+  const lower = new Set(manifest.meshes.map((m) => m.id.toLowerCase()));
+  for (const c of simulatorCases) {
+    assert.ok(c.targetLabel, `${c.id} has a human-readable target label`);
+    assert.ok(
+      ids.has(c.targetNode) || lower.has(c.targetNode.toLowerCase()),
+      `${c.id} targetNode "${c.targetNode}" is not in mesh_manifest.json (re-run npm run manifest after a GLB re-export)`,
+    );
+  }
+});
+
+test('anatomy lookup covers all layers and tolerates duplicate suffixes', () => {
+  assert.equal(findOrganRecord('Kidney.r')?.name, 'Right Kidney');
+  assert.equal(findOrganRecord('Kidney.r.001')?.name, 'Right Kidney');
+  assert.ok(findOrganRecord('Long head of biceps femoris.r'), 'muscular record');
+  assert.ok(findOrganRecord('Head.Frontal region.l.001'), 'body record');
+  assert.equal(findOrganRecord('definitely not a structure'), null);
+  assert.equal(organDisplayName('Unmapped structure.001'), 'Unmapped structure');
+});
+
+test('every anatomy dataset record maps to at least one real mesh', async () => {  const datasets = [
+    ['anatomyData', await import('../src/AnatomyData.js')],
+    ['skeletonAnatomyData', await import('../src/SkeletonAnatomyData.js')],
+    ['cardioAnatomyData', await import('../src/CardioAnatomyData.js')],
+    ['heartAnatomyData', await import('../src/HeartAnatomyData.js')],
+    ['nervousAnatomyData', await import('../src/NervousAnatomyData.js')],
+    ['visceralAnatomyData', await import('../src/VisceralAnatomyData.js')],
+    ['muscularAnatomyData', await import('../src/MuscularAnatomyData.js')],
+    ['muscularInsertionsData', await import('../src/MuscularInsertionsData.js')],
+  ];
+
+  // Records the atlas does not model as selectable meshes: non-anatomical
+  // cutting-plane helpers and whitespace variants of a real mesh. Keep this
+  // list exact so a genuinely broken export fails the test instead of hiding.
+  const NON_MESH_RECORDS = new Set([
+    'Cross Section X',
+    'Cross Section X.001',
+    'Cross Section X.002',
+    'Cross Section Y',
+    'Cross Section Y.001',
+    'Cross Section Y.002',
+    'Cross Section Z',
+    'Cross Section Z.001',
+    'Cross Section Z.002',
+    'Oesophagus-profile',
+    ' Posterior transverse collateral sulcus.l',
+    ' Posterior transverse collateral sulcus.r',
+  ]);
+
+  const index = createMeshIndex(manifest);
+  const misses = [];
+  for (const [exportName, mod] of datasets) {
+    const data = mod[exportName];
+    assert.ok(data, `${exportName} is exported`);
+    for (const key of Object.keys(data)) {
+      if (NON_MESH_RECORDS.has(key)) continue;
+      if (!index.resolve(key).ids.length) misses.push(`${exportName}: ${key}`);
+    }
+  }
+  assert.deepEqual(misses, [], `records with no matching mesh:\n${misses.slice(0, 20).join('\n')}`);
+});
+
+// ---------------------------------------------------------------- Director layers
+
+test('normalizeScript keeps EVERY atlas layer, including muscular + insertions', () => {
+  for (const layer of LAYER_KEYS) {
+    const { script, warnings } = normalizeScript(
+      { beats: [{ say: 'Show the structure.', isolate: layer, layers: { [layer]: 1 } }] },
+      stubIndex,
+    );
+    assert.equal(script.beats.length, 1, `beat for ${layer}`);
+    assert.equal(script.beats[0].isolate, layer, `isolate ${layer}`);
+    assert.equal(script.beats[0].layers?.[layer], 1, `layers.${layer}`);
+    assert.deepEqual(warnings, [], `no warnings for ${layer}`);
+  }
+});
+
+test('normalizeScript accepts everyday layer synonyms', () => {
+  const synonyms = {
+    skin: 'body',
+    muscles: 'muscular',
+    muscle: 'muscular',
+    'muscular insertions': 'muscularInsertions',
+    vessels: 'cardio',
+    bones: 'skeleton',
+    organs: 'visceral',
+    nerves: 'nervous',
+    cardiac: 'heart',
+  };
+  for (const [spoken, canonical] of Object.entries(synonyms)) {
+    const { script } = normalizeScript(
+      { beats: [{ say: 'Show it.', isolate: spoken, layers: { [spoken]: 1 } }] },
+      stubIndex,
+    );
+    assert.equal(script.beats[0].isolate, canonical, `isolate "${spoken}"`);
+    assert.equal(script.beats[0].layers?.[canonical], 1, `layers "${spoken}"`);
+  }
+});
+
+test('normalizeScript drops unknown layers without throwing', () => {
+  const { script } = normalizeScript(
+    { beats: [{ say: 'Show it.', isolate: 'bogus', layers: { bogus: 1 } }] },
+    stubIndex,
+  );
+  assert.equal(script.beats[0].isolate, null);
+  assert.deepEqual(script.beats[0].layers, {});
+});
+
+test('scriptFromText works before the mesh manifest has loaded', () => {
+  const script = scriptFromText('The heart pumps blood through the body.', null);
+  assert.equal(script.beats.length, 1);
+  assert.deepEqual(script.beats[0].focusIds, []);
+  assert.equal(script.source, 'auto');
+});
+
+// ---------------------------------------------------------------- persistence
+
+test('migrateLockedState upgrades a legacy v1 payload and fills defaults', () => {
+  const old = {
+    isLocked: true,
+    layers: { showHeart: true, selectedSystem: 'Heart' },
+    organ: { activeOrgan: 'Left ventricle', highlightedOrgans: ['Aorta'] },
+    materials: { layerOpacities: { body: 0.3 } },
+    clipping: { clipY: 0.4, clipEnabledY: true },
+    heart: { heartbeatActive: true, heartbeatBpm: 96 },
+    nervousSubsystems: { brain: false },
+    visceralSubsystems: { digestive: false },
+    showLayerExplosion: true,
+    camera: { position: [1, 2, 3], target: [0, 0, 0], zoom: 1.5 },
+  };
+
+  const next = migrateLockedState(old);
+  assert.equal(next.schemaVersion, LOCKED_STATE_VERSION);
+  assert.equal(next.isLocked, true);
+
+  // Preserved values
+  assert.equal(next.layers.showHeart, true);
+  assert.equal(next.layers.selectedSystem, 'Heart');
+  assert.equal(next.organ.activeOrgan, 'Left ventricle');
+  assert.deepEqual(next.organ.highlightedOrgans, ['Aorta']);
+  assert.equal(next.materials.layerOpacities.body, 0.3);
+  assert.equal(next.clipping.clipY, 0.4);
+  assert.equal(next.clipping.clipEnabledY, true);
+  assert.equal(next.heart.heartbeatBpm, 96);
+  assert.equal(next.nervousSubsystems.brain, false);
+  assert.equal(next.visceralSubsystems.digestive, false);
+  assert.equal(next.showLayerExplosion, true);
+  assert.deepEqual(next.camera.position, [1, 2, 3]);
+  assert.equal(next.camera.zoom, 1.5);
+
+  // Filled defaults
+  assert.equal(next.layers.showSkeleton, true);
+  assert.equal(next.materials.layerOpacities.skeleton, DEFAULT_LAYER_OPACITIES.skeleton);
+  assert.equal(next.clipping.clipX, 0);
+  assert.equal(next.heart.enableArrhythmia, 'none');
+});
+
+test('migrateLockedState rejects garbage and future schemas', () => {
+  assert.equal(migrateLockedState(null), null);
+  assert.equal(migrateLockedState('nope'), null);
+  assert.equal(migrateLockedState([]), null);
+  assert.equal(migrateLockedState({ schemaVersion: LOCKED_STATE_VERSION + 1 }), null);
+});
+
+test('createLockedStateSnapshot stamps the current schema version', () => {
+  const snapshot = createLockedStateSnapshot({ layers: { showBody: true } });
+  assert.equal(snapshot.schemaVersion, LOCKED_STATE_VERSION);
+  assert.equal(snapshot.isLocked, true);
+  assert.equal(typeof snapshot.timestamp, 'number');
+  assert.equal(snapshot.layers.showBody, true);
+});
+
+test('migrated state is safe to read like App.jsx reads it', () => {
+  const next = migrateLockedState({ schemaVersion: 2 });
+  // These are the exact access paths App.jsx uses on boot.
+  assert.equal(next?.organ?.activeOrgan, null);
+  assert.deepEqual(next?.organ?.highlightedOrgans, []);
+  assert.equal(next?.layers?.showSkeleton, true);
+  assert.equal(next?.materials?.layerOpacities?.body, DEFAULT_LAYER_OPACITIES.body);
+  assert.equal(next?.clipping?.clipX, 0);
+  assert.equal(next?.heart?.enableArrhythmia, 'none');
+  assert.equal(next?.camera, null);
+});

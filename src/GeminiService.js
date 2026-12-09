@@ -49,7 +49,7 @@ export function parseAiResponse(text) {
 
 let fileIndexCache = null;
 let oramaDb = null;
-let isOramaInitializing = false;
+let oramaInitPromise = null;
 let anatomicalKeywords = null;
 
 function compileKeywords(index) {
@@ -103,38 +103,41 @@ async function loadFileIndex() {
 
 async function initOrama(index) {
   if (oramaDb) return oramaDb;
-  if (isOramaInitializing) {
-    while (!oramaDb) {
-      await new Promise(resolve => setTimeout(resolve, 50));
+  // Share one initialisation between concurrent callers. The old loop waited
+  // for `oramaDb` forever, so a single failure (offline, bad file index)
+  // wedged every later RAG request instead of degrading to no context.
+  if (oramaInitPromise) return oramaInitPromise;
+
+  oramaInitPromise = (async () => {
+    try {
+      const db = await create({
+        schema: {
+          key: 'string',
+          path: 'string',
+          displayName: 'string'
+        }
+      });
+
+      const entries = Object.entries(index).map(([key, path]) => ({
+        key,
+        path,
+        displayName: key.replace(/_/g, ' ')
+      }));
+
+      await insertMultiple(db, entries);
+
+      oramaDb = db;
+      console.log(`SOMA: Orama search engine initialized with ${entries.length} terms.`);
+      return oramaDb;
+    } catch (err) {
+      console.error("SOMA: Failed to initialize Orama database:", err);
+      return null;
+    } finally {
+      oramaInitPromise = null;
     }
-    return oramaDb;
-  }
-  isOramaInitializing = true;
-  try {
-    const db = await create({
-      schema: {
-        key: 'string',
-        path: 'string',
-        displayName: 'string'
-      }
-    });
+  })();
 
-    const entries = Object.entries(index).map(([key, path]) => ({
-      key,
-      path,
-      displayName: key.replace(/_/g, ' ')
-    }));
-
-    await insertMultiple(db, entries);
-
-    oramaDb = db;
-    console.log(`SOMA: Orama search engine initialized with ${entries.length} terms.`);
-    return oramaDb;
-  } catch (err) {
-    console.error("SOMA: Failed to initialize Orama database:", err);
-    isOramaInitializing = false;
-    return null;
-  }
+  return oramaInitPromise;
 }
 
 // Simple TF-IDF / keyword density score for context paragraph sharding
@@ -161,7 +164,7 @@ function scoreParagraph(pText, query) {
   return score;
 }
 
-async function retrieveAnatomicalContext(userText, selectedNodeName) {
+export async function retrieveAnatomicalContext(userText, selectedNodeName) {
   console.log(`[GeminiService] retrieveAnatomicalContext entry. userText: "${userText}", selectedNodeName: "${selectedNodeName}"`);
   // Skip RAG retrieval for simple conversational greetings or very short chat phrases
   const lowerQuery = (userText || '').toLowerCase().trim();

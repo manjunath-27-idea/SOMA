@@ -1,0 +1,25 @@
+# Normalise text files to LF so CI (Linux) and contributors (Windows) stop
+# producing whole-file diffs and CRLF warnings.
+* text=auto eol=lf
+
+*.js      text eol=lf
+*.jsx     text eol=lf
+*.mjs     text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+*.css     text eol=lf
+*.html    text eol=lf
+*.svg     text eol=lf
+
+# Binary assets must never be normalised.
+*.glb     binary
+*.gltf    binary
+*.png     binary
+*.jpg     binary
+*.jpeg    binary
+*.webp    binary
+*.ico     binary
+*.woff    binary
+*.woff2   binary

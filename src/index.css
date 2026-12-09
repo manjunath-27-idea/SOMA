@@ -54,3 +54,13 @@ canvas {
     transform: rotate(360deg);
   }
 }
+
+.soma-spin {
+  animation: spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .soma-spin {
+    animation: none;
+  }
+}
