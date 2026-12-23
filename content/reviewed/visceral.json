@@ -1,0 +1,117 @@
+{
+  "Liver": {
+    "description": "Largest internal organ, occupying the right upper quadrant of the abdomen and extending across the midline; it has right and left lobes and receives a dual blood supply from the hepatic artery and portal vein.",
+    "function": "Metabolises nutrients, synthesises plasma proteins and bile, stores glycogen and vitamins, and detoxifies compounds delivered from the gut.",
+    "clinical": "Chronic liver disease may progress to cirrhosis and portal hypertension, and the liver is a common site of metastatic spread from gastrointestinal cancers."
+  },
+  "Gallbladder": {
+    "description": "Pear-shaped sac lying in a fossa on the visceral surface of the liver.",
+    "function": "Stores and concentrates bile produced by the liver and releases it into the duodenum through the cystic and bile ducts when fatty chyme enters the small intestine.",
+    "clinical": "Gallstones may obstruct the cystic duct (cholecystitis) or common bile duct (jaundice, cholangitis)."
+  },
+  "Pancreas": {
+    "description": "Retroperitoneal gland lying transversely behind the stomach, with a head in the duodenal curve and a tail extending toward the spleen.",
+    "function": "Exocrine acini secrete digestive enzymes and bicarbonate into the duodenum; endocrine islets release insulin, glucagon, and somatostatin into the blood.",
+    "clinical": "Carcinoma of the pancreatic head often presents with painless jaundice from bile duct obstruction, while acute pancreatitis can follow gallstones or alcohol use."
+  },
+  "Stomach": {
+    "description": "Dilated segment of the foregut between the oesophagus and the duodenum, located in the left upper quadrant and bounded by the cardia, fundus, body, and pylorus.",
+    "function": "Stores food, begins protein digestion with acid and pepsin, and churns chyme toward the duodenum.",
+    "clinical": "Helicobacter pylori infection and non-steroidal anti-inflammatory drugs are major causes of peptic ulcer disease; gastric adenocarcinoma is a common malignancy in parts of the world."
+  },
+  "Duodenum": {
+    "description": "First and shortest part of the small intestine; it forms a C-shaped loop around the head of the pancreas and is largely retroperitoneal.",
+    "function": "Receives acidic chyme from the stomach along with bile and pancreatic enzymes, and neutralises acid while beginning chemical digestion.",
+    "clinical": "Peptic ulceration frequently affects the first part (duodenal bulb), and the ampulla of Vater is an important site for gallstone impaction and endoscopy."
+  },
+  "Jejunum": {
+    "description": "Middle segment of the small intestine, mainly in the left upper abdomen, characterised by circular folds and a thick, vascular wall.",
+    "function": "Absorbs most nutrients, including carbohydrates, amino acids, and fatty acids, through its large surface area of villi and microvilli.",
+    "clinical": "The jejunum is the site evaluated for malabsorption and is often used for enteral feeding access."
+  },
+  "Ascending colon": {
+    "description": "Second part of the large intestine, retroperitoneal on the right side of the abdomen, extending upward from the caecum to the right colic flexure.",
+    "function": "Reabsorbs water and electrolytes and stores and propels faecal contents toward the transverse colon.",
+    "clinical": "Right-sided colon cancers often present with iron-deficiency anaemia rather than obstruction."
+  },
+  "Transverse colon": {
+    "description": "Mobile, intraperitoneal segment of the large intestine that runs across the upper abdomen from the right to the left colic flexure.",
+    "function": "Continues water absorption and fermentation while mixing luminal contents.",
+    "clinical": "It is a common site of colonic volvulus and is resected or used for stoma formation in surgery."
+  },
+  "Descending colon": {
+    "description": "Retroperitoneal segment of the large intestine descending on the left side from the left colic flexure to the sigmoid colon.",
+    "function": "Stores and transports increasingly solid faeces toward the sigmoid colon.",
+    "clinical": "Diverticular disease affects the sigmoid and descending colon most often in Western populations."
+  },
+  "Sigmoid colon": {
+    "description": "S-shaped intraperitoneal segment of the large intestine in the left iliac fossa that continues as the rectum.",
+    "function": "Fragments and stores faeces until defecation.",
+    "clinical": "Its mobility and narrow mesentery make it the commonest site of colonic volvulus and a frequent site of diverticulosis and diverticulitis."
+  },
+  "Kidney.l": {
+    "description": "Left kidney — retroperitoneal bean-shaped organ lying against the posterior abdominal wall, medial to the spleen and behind the pancreas.",
+    "function": "Filters plasma to form urine, regulates fluid and electrolyte balance and acid-base status, and produces renin and erythropoietin.",
+    "clinical": "Renal artery stenosis, diabetes, and hypertension can lead to chronic kidney disease; the left kidney is favoured for living donor nephrectomy because its longer renal vein facilitates transplantation."
+  },
+  "Kidney.r": {
+    "description": "Right kidney — retroperitoneal bean-shaped organ lying slightly lower than the left kidney because of the liver above it.",
+    "function": "Filters plasma to form urine, regulates fluid and electrolyte balance and acid-base status, and produces renin and erythropoietin.",
+    "clinical": "Simple renal cysts and renal cell carcinoma are common lesions evaluated with ultrasound and CT."
+  },
+  "Ureter.l": {
+    "description": "Left ureter — retroperitoneal muscular tube that descends from the renal pelvis along the posterior abdominal wall and crosses the pelvic brim to reach the urinary bladder.",
+    "function": "Propels urine from the kidney to the bladder by peristaltic contraction.",
+    "clinical": "Renal calculi may lodge at the pelvi-ureteric junction, pelvic brim, or vesico-ureteric junction, causing renal colic."
+  },
+  "Ureter.r": {
+    "description": "Right ureter — retroperitoneal muscular tube that descends from the renal pelvis along the posterior abdominal wall and enters the pelvis to reach the urinary bladder.",
+    "function": "Propels urine from the kidney to the bladder by peristaltic contraction.",
+    "clinical": "Ureteric obstruction causes hydronephrosis and may be treated with stenting or extracorporeal shock wave lithotripsy."
+  },
+  "Urinary bladder": {
+    "description": "Muscular reservoir lying in the anterior pelvis that stores urine; its wall is formed by the detrusor muscle.",
+    "function": "Accommodates urine at low pressure and expels it through the urethra during micturition.",
+    "clinical": "Bladder outlet obstruction from prostatic enlargement can lead to urinary retention, infection, and detrusor hypertrophy."
+  },
+  "Trachea": {
+    "description": "Fibromuscular tube reinforced by C-shaped cartilaginous rings, descending from the larynx through the neck into the superior mediastinum.",
+    "function": "Provides an open airway for airflow between the larynx and bronchi and warms, humidifies, and filters inspired air.",
+    "clinical": "The trachea bifurcates at the carina; compression or deviation may result from thyroid enlargement or mediastinal masses."
+  },
+  "Oesophagus": {
+    "description": "Muscular tube conducting food from the laryngopharynx through the neck and posterior mediastinum to the cardia of the stomach.",
+    "function": "Transports food boluses by coordinated peristalsis and prevents gastro-oesophageal reflux through the lower oesophageal sphincter.",
+    "clinical": "Gastro-oesophageal reflux disease affects the lower oesophagus, and adenocarcinoma arising from Barrett oesophagus is increasingly common."
+  },
+  "Thyroid gland": {
+    "description": "Endocrine gland in the anterior neck, consisting of right and left lobes joined across the trachea by an isthmus.",
+    "function": "Produces thyroxine (T4) and triiodothyronine (T3) to regulate metabolic rate, and calcitonin from parafollicular C cells.",
+    "clinical": "Goitre, hypothyroidism, and hyperthyroidism (such as Graves disease) are common conditions, and thyroid nodules require evaluation with ultrasound and biopsy."
+  },
+  "Superior lobe of right lung": {
+    "description": "Upper lobe of the right lung containing apical, posterior, and anterior bronchopulmonary segments; separated from the middle lobe by the horizontal fissure.",
+    "function": "Participates in gas exchange and receives the upper lobar and segmental bronchi.",
+    "clinical": "Upper lobe cavitary lesions are a classic presentation of reactivation pulmonary tuberculosis."
+  },
+  "Middle lobe of right lung": {
+    "description": "Lobe of the right lung located between the horizontal and oblique fissures, containing lateral and medial segments.",
+    "function": "Participates in gas exchange and ventilation of the middle zone of the right lung.",
+    "clinical": "Right middle lobe syndrome results from chronic atelectasis or bronchial obstruction."
+  },
+  "Inferior lobe of right lung": {
+    "description": "Lower lobe of the right lung containing superior and basal bronchopulmonary segments; sits above the right hemidiaphragm.",
+    "function": "Performs gas exchange for the lower zone of the right lung.",
+    "clinical": "Aspiration pneumonia commonly affects the superior segment of the lower lobe, especially in recumbent patients."
+  },
+  "Superior lobe of left lung": {
+    "description": "Upper lobe of the left lung containing apicoposterior, anterior, and lingular bronchopulmonary segments; separated from the lower lobe by the oblique fissure.",
+    "function": "Participates in gas exchange and ventilation of the upper left hemithorax.",
+    "clinical": "Lingular consolidation resembles right middle lobe disease on chest imaging."
+  },
+  "Inferior lobe of left lung": {
+    "description": "Lower lobe of the left lung containing superior and basal bronchopulmonary segments and resting on the left hemidiaphragm.",
+    "function": "Performs gas exchange for the lower zone of the left lung.",
+    "clinical": "Pleural effusions and lower lobe pneumonia are common findings at the lung base on imaging."
+  }
+}
