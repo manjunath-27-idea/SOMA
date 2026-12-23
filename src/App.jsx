@@ -14,6 +14,9 @@ import { StructureList } from './components/StructureList';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { TopHeader } from './components/TopHeader';
 import { MobileCanvasControls, LockToast, PathwayHud, TourControls } from './components/CanvasOverlays';
+import { LayerControls } from './components/LayerControls';
+import { ClippingControls } from './components/ClippingControls';
+import { PhysiologyControls } from './components/PhysiologyControls';
 
 const allSystems = [...systems, "Skeleton", "Cardiovascular", "Heart", "Nervous", "Visceral", "Muscular", "Muscular Insertions"];
 
@@ -78,7 +81,7 @@ import { playS1, playS2, playClickIndicator, setAudioVolume } from './AudioServi
 const SkeletonTraining = lazy(() => import('./SkeletonTraining').then((m) => ({ default: m.SkeletonTraining })));
 const ClinicalSimulator = lazy(() => import('./ClinicalSimulator').then((m) => ({ default: m.ClinicalSimulator })));
 import WebGLBoundary from './components/WebGLBoundary';
-import { Send, Settings, RefreshCw, Layers, PanelRight, X, Play, Pause, Mic, Volume2, Scissors, User, Clapperboard } from 'lucide-react';
+import { Send, Settings, RefreshCw, Layers, PanelRight, X, Play, Pause, Mic, Volume2, Clapperboard } from 'lucide-react';
 
 // Read remembered 3D models state & camera view from localStorage
 const getSavedLockedState = () => {
@@ -2304,506 +2307,54 @@ ${clinText}
           </div>
         ) : (
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            {/* Layer Visibility & Opacity Controls */}
-            <div style={{ padding: '12px 20px', borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', background: isMobile ? 'transparent' : '#f8fafc', display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: 0 }}>
-              <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#6e7176ff', letterSpacing: '0.05em' }}>
-                Model Layers & Opacity
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {/* Body Mesh */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                      <input
-                        type="checkbox"
-                        checked={showBody}
-                        onChange={(e) => setShowBody(e.target.checked)}
-                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                      />
-                      <span>Body Skin</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.body * 100)}%</span>
-                  </div>
-                  {showBody && (
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities.body}
-                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, body: parseFloat(e.target.value) }))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                    />
-                  )}
-                </div>
+            <LayerControls
+              isMobile={isMobile}
+              showBody={showBody}
+              setShowBody={setShowBody}
+              showSkeleton={showSkeleton}
+              setShowSkeleton={setShowSkeleton}
+              showCardio={showCardio}
+              setShowCardio={setShowCardio}
+              showHeart={showHeart}
+              setShowHeart={setShowHeart}
+              showNervous={showNervous}
+              handleToggleNervous={handleToggleNervous}
+              showVisceral={showVisceral}
+              handleToggleVisceral={handleToggleVisceral}
+              showMuscular={showMuscular}
+              setShowMuscular={setShowMuscular}
+              showMuscularInsertions={showMuscularInsertions}
+              setShowMuscularInsertions={setShowMuscularInsertions}
+              layerOpacities={layerOpacities}
+              setLayerOpacities={setLayerOpacities}
+              nervousSubsystems={nervousSubsystems}
+              handleToggleNervousSubsystem={handleToggleNervousSubsystem}
+              handleSelectAllNervous={handleSelectAllNervous}
+              visceralSubsystems={visceralSubsystems}
+              handleToggleVisceralSubsystem={handleToggleVisceralSubsystem}
+              handleSelectAllVisceral={handleSelectAllVisceral}
+            />
 
-                {/* Skeleton */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                      <input
-                        type="checkbox"
-                        checked={showSkeleton}
-                        onChange={(e) => setShowSkeleton(e.target.checked)}
-                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                      />
-                      <span>Skeleton</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.skeleton * 100)}%</span>
-                  </div>
-                  {showSkeleton && (
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities.skeleton}
-                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, skeleton: parseFloat(e.target.value) }))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                    />
-                  )}
-                </div>
+            <ClippingControls
+              clipX={clipX}
+              setClipX={setClipX}
+              clipEnabledX={clipEnabledX}
+              setClipEnabledX={setClipEnabledX}
+              clipY={clipY}
+              setClipY={setClipY}
+              clipEnabledY={clipEnabledY}
+              setClipEnabledY={setClipEnabledY}
+              clipZ={clipZ}
+              setClipZ={setClipZ}
+              clipEnabledZ={clipEnabledZ}
+              setClipEnabledZ={setClipEnabledZ}
+            />
 
-                {/* Cardiovascular */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                      <input
-                        type="checkbox"
-                        checked={showCardio}
-                        onChange={(e) => {
-                          setShowCardio(e.target.checked);
-                          if (!e.target.checked) setShowHeart(false);
-                        }}
-                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                      />
-                      <span>Cardiovascular</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.cardio * 100)}%</span>
-                  </div>
-                  {showCardio && (
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities.cardio}
-                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, cardio: parseFloat(e.target.value) }))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                    />
-                  )}
-                </div>
-
-                {/* Heart */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '14px', opacity: showCardio ? 1.0 : 0.4 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: showCardio ? 'pointer' : 'default', userSelect: 'none' }}>
-                      <input
-                        type="checkbox"
-                        checked={showHeart}
-                        disabled={!showCardio}
-                        onChange={(e) => setShowHeart(e.target.checked)}
-                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: showCardio ? 'pointer' : 'default' }}
-                      />
-                      <span>Detailed Heart</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.heart * 100)}%</span>
-                  </div>
-                  {showHeart && showCardio && (
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities.heart}
-                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, heart: parseFloat(e.target.value) }))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                    />
-                  )}
-                </div>
-
-                {/* Nervous System & Sub-systems */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                      <input
-                        type="checkbox"
-                        checked={showNervous}
-                        onChange={(e) => handleToggleNervous(e.target.checked)}
-                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                      />
-                      <span>Nervous System</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.nervous * 100)}%</span>
-                  </div>
-
-                  {showNervous && (
-                    <>
-                      <input
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.05"
-                        value={layerOpacities.nervous}
-                        onChange={(e) => setLayerOpacities(prev => ({ ...prev, nervous: parseFloat(e.target.value) }))}
-                        style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer', margin: '2px 0 6px 0' }}
-                      />
-
-                      {/* Nervous Sub-systems Division Checklist */}
-                      <div style={{
-                        marginLeft: '8px',
-                        paddingLeft: '10px',
-                        borderLeft: '2px solid #e2e8f0',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '5px',
-                        marginTop: '2px',
-                        marginBottom: '6px'
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
-                          <span style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                            Sub-Systems
-                          </span>
-                          <div style={{ display: 'flex', gap: '6px' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectAllNervous(true)}
-                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '10px', color: '#2563eb', cursor: 'pointer', fontWeight: '700' }}
-                            >
-                              All
-                            </button>
-                            <span style={{ color: '#cbd5e1', fontSize: '10px' }}>|</span>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectAllNervous(false)}
-                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '10px', color: '#64748b', cursor: 'pointer', fontWeight: '600' }}
-                            >
-                              None
-                            </button>
-                          </div>
-                        </div>
-
-                        {[
-                          { id: 'brain', label: 'Brain & Encephalon', count: 215 },
-                          { id: 'cranialNerves', label: 'Cranial Nerves (I–XII)', count: 75 },
-                          { id: 'spinalCord', label: 'Spinal Cord & CSF', count: 44 },
-                          { id: 'peripheralNerves', label: 'Peripheral Nerves (PNS)', count: 188 },
-                          { id: 'autonomic', label: 'Autonomic System (ANS)', count: 6 },
-                          { id: 'specialSenses', label: 'Sensory Organs (Eyes/Ear)', count: 54 }
-                        ].map(sub => (
-                          <label
-                            key={sub.id}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              fontSize: '11px',
-                              color: nervousSubsystems[sub.id] ? '#1e293b' : '#94a3b8',
-                              fontWeight: nervousSubsystems[sub.id] ? '600' : '400',
-                              cursor: 'pointer',
-                              userSelect: 'none',
-                              padding: '2px 4px',
-                              borderRadius: '4px',
-                              transition: 'background 0.15s'
-                            }}
-                            onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                            onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input
-                                type="checkbox"
-                                checked={!!nervousSubsystems[sub.id]}
-                                onChange={() => handleToggleNervousSubsystem(sub.id)}
-                                style={{ width: '12px', height: '12px', accentColor: '#2563eb', cursor: 'pointer' }}
-                              />
-                              <span>{sub.label}</span>
-                            </div>
-                            <span style={{ fontSize: '9px', color: '#64748b', background: '#f1f5f9', padding: '1px 5px', borderRadius: '10px', fontWeight: '600' }}>
-                              {sub.count}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* Muscular System Layer */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#1e293b', cursor: 'pointer', userSelect: 'none' }}>
-                      <input
-                        type="checkbox"
-                        checked={showMuscular}
-                        onChange={(e) => setShowMuscular(e.target.checked)}
-                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                      />
-                      <span>Muscular System</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.muscular * 100)}%</span>
-                  </div>
-                  {showMuscular && (
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities.muscular}
-                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, muscular: parseFloat(e.target.value) }))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                    />
-                  )}
-                </div>
-
-                {/* Muscular Insertions & Origins Footprints */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '14px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                      <input
-                        type="checkbox"
-                        checked={showMuscularInsertions}
-                        onChange={(e) => setShowMuscularInsertions(e.target.checked)}
-                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                      />
-                      <span>Tendon Attachments (Insertions)</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.muscularInsertions * 100)}%</span>
-                  </div>
-                  {showMuscularInsertions && (
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={layerOpacities.muscularInsertions}
-                      onChange={(e) => setLayerOpacities(prev => ({ ...prev, muscularInsertions: parseFloat(e.target.value) }))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                    />
-                  )}
-                </div>
-
-                {/* Visceral */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '600', color: '#475569', cursor: 'pointer', userSelect: 'none' }}>
-                      <input
-                        type="checkbox"
-                        checked={showVisceral}
-                        onChange={(e) => handleToggleVisceral(e.target.checked)}
-                        style={{ width: '14px', height: '14px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                      />
-                      <span>Visceral System</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#94a3b8', fontWeight: '600' }}>{Math.round(layerOpacities.visceral * 100)}%</span>
-                  </div>
-                  {showVisceral && (
-                    <>
-                      <input
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.05"
-                        value={layerOpacities.visceral}
-                        onChange={(e) => setLayerOpacities(prev => ({ ...prev, visceral: parseFloat(e.target.value) }))}
-                        style={{ width: '100%', height: '3px', accentColor: '#3b82f6', background: '#cbd5e1', cursor: 'pointer' }}
-                      />
-
-                      {/* Visceral Subsystems Selector Panel */}
-                      <div style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '4px',
-                        background: '#f8fafc',
-                        padding: '8px 10px',
-                        borderRadius: '6px',
-                        border: '1px solid #e2e8f0',
-                        marginTop: '4px'
-                      }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
-                          <span style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                            Visceral Organs
-                          </span>
-                          <div style={{ display: 'flex', gap: '6px' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectAllVisceral(true)}
-                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '10px', color: '#2563eb', cursor: 'pointer', fontWeight: '700' }}
-                            >
-                              All
-                            </button>
-                            <span style={{ color: '#cbd5e1', fontSize: '10px' }}>|</span>
-                            <button
-                              type="button"
-                              onClick={() => handleSelectAllVisceral(false)}
-                              style={{ background: 'none', border: 'none', padding: 0, fontSize: '10px', color: '#64748b', cursor: 'pointer', fontWeight: '600' }}
-                            >
-                              None
-                            </button>
-                          </div>
-                        </div>
-
-                        {[
-                          { id: 'digestive', label: 'Digestive (G.I. & Liver)', count: 50 },
-                          { id: 'respiratory', label: 'Respiratory (Lungs & Airway)', count: 38 },
-                          { id: 'urinary', label: 'Urinary (Kidneys & Bladder)', count: 8 },
-                          { id: 'endocrine', label: 'Endocrine (Glands & Hypophysis)', count: 10 },
-                          { id: 'reproductive', label: 'Reproductive (Genital Organs)', count: 14 }
-                        ].map(sub => (
-                          <label
-                            key={sub.id}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              fontSize: '11px',
-                              color: visceralSubsystems[sub.id] ? '#1e293b' : '#94a3b8',
-                              fontWeight: visceralSubsystems[sub.id] ? '600' : '400',
-                              cursor: 'pointer',
-                              userSelect: 'none',
-                              padding: '2px 4px',
-                              borderRadius: '4px',
-                              transition: 'background 0.15s'
-                            }}
-                            onMouseOver={(e) => e.currentTarget.style.background = '#f1f5f9'}
-                            onMouseOut={(e) => e.currentTarget.style.background = 'transparent'}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <input
-                                type="checkbox"
-                                checked={!!visceralSubsystems[sub.id]}
-                                onChange={() => handleToggleVisceralSubsystem(sub.id)}
-                                style={{ width: '12px', height: '12px', accentColor: '#2563eb', cursor: 'pointer' }}
-                              />
-                              <span>{sub.label}</span>
-                            </div>
-                            <span style={{ fontSize: '9px', color: '#64748b', background: '#f1f5f9', padding: '1px 5px', borderRadius: '10px', fontWeight: '600' }}>
-                              {sub.count}
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Multi-Planar Clipping Planes Section */}
-            <div style={{ padding: '12px 20px', borderBottom: '1px solid #e2e8f0', background: '#ffffff', display: 'flex', flexDirection: 'column', gap: '8px', flexShrink: 0 }}>
-              <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#6e7176ff', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Scissors size={12} /> Multi-Planar Slicing
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {/* X Plane */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: '#475569', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={clipEnabledX}
-                        onChange={(e) => setClipEnabledX(e.target.checked)}
-                        style={{ width: '13px', height: '13px', accentColor: '#ef4444' }}
-                      />
-                      <span>Sagittal (X-Cut)</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#ef4444', fontWeight: '600' }}>{clipX.toFixed(2)}</span>
-                  </div>
-                  {clipEnabledX && (
-                    <input
-                      type="range"
-                      min="-1.0"
-                      max="1.0"
-                      step="0.02"
-                      value={clipX}
-                      onChange={(e) => setClipX(parseFloat(e.target.value))}
-                      style={{ width: '100%', height: '3px', accentColor: '#ef4444' }}
-                    />
-                  )}
-                </div>
-
-                {/* Y Plane */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: '#475569', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={clipEnabledY}
-                        onChange={(e) => setClipEnabledY(e.target.checked)}
-                        style={{ width: '13px', height: '13px', accentColor: '#22c55e' }}
-                      />
-                      <span>Transverse (Y-Cut)</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#22c55e', fontWeight: '600' }}>{clipY.toFixed(2)}</span>
-                  </div>
-                  {clipEnabledY && (
-                    <input
-                      type="range"
-                      min="-1.5"
-                      max="1.5"
-                      step="0.02"
-                      value={clipY}
-                      onChange={(e) => setClipY(parseFloat(e.target.value))}
-                      style={{ width: '100%', height: '3px', accentColor: '#22c55e' }}
-                    />
-                  )}
-                </div>
-
-                {/* Z Plane */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '600', color: '#475569', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={clipEnabledZ}
-                        onChange={(e) => setClipEnabledZ(e.target.checked)}
-                        style={{ width: '13px', height: '13px', accentColor: '#3b82f6' }}
-                      />
-                      <span>Coronal (Z-Cut)</span>
-                    </label>
-                    <span style={{ fontSize: '10px', color: '#3b82f6', fontWeight: '600' }}>{clipZ.toFixed(2)}</span>
-                  </div>
-                  {clipEnabledZ && (
-                    <input
-                      type="range"
-                      min="-1.0"
-                      max="1.0"
-                      step="0.02"
-                      value={clipZ}
-                      onChange={(e) => setClipZ(parseFloat(e.target.value))}
-                      style={{ width: '100%', height: '3px', accentColor: '#3b82f6' }}
-                    />
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Model Physiology Controls */}
-            <div style={{ padding: '12px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', flexDirection: 'column', gap: '8px', flexShrink: 0 }}>
-              <div style={{ fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', color: '#6e7176ff', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <User size={12} /> Model Physiology
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {/* Arrhythmia Switch */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Heart rhythm</span>
-                  <select
-                    value={enableArrhythmia}
-                    onChange={(e) => {
-                      setEnableArrhythmia(e.target.value);
-                      if (e.target.value !== 'none') {
-                        setHeartbeatActive(true);
-                      }
-                    }}
-                    style={{ padding: '4px 6px', fontSize: '11px', border: '1px solid #cbd5e1', borderRadius: '4px', background: '#ffffff', outline: 'none', color: '#475569', fontWeight: '600' }}
-                  >
-                    <option value="none">Sinus (Normal)</option>
-                    <option value="tachycardia">Tachycardia (Fast)</option>
-                    <option value="bradycardia">Bradycardia (Slow)</option>
-                    <option value="v-fib">V-Fib (Chaotic)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
+            <PhysiologyControls
+              enableArrhythmia={enableArrhythmia}
+              setEnableArrhythmia={setEnableArrhythmia}
+              setHeartbeatActive={setHeartbeatActive}
+            />
 
         {/* Systems and Regions Explorer */}
         <div style={{ display: 'flex', flexDirection: 'column', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
