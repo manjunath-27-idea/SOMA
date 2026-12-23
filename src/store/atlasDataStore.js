@@ -11,6 +11,7 @@
  */
 import { create } from 'zustand';
 import { canonicalMeshKey, canonicalMeshId } from '../lib/meshName.js';
+import { hydrateAtlasRecords } from '../lib/atlasRecords.js';
 
 export const ATLAS_LAYERS = [
   'body',
@@ -81,7 +82,8 @@ export const useAtlasDataStore = create((set, get) => ({
 
   installLayer: (layer, records) => {
     if (!ATLAS_LAYERS.includes(layer) || !records) return;
-    const layers = { ...get().layers, [layer]: records };
+    const hydrated = hydrateAtlasRecords(records);
+    const layers = { ...get().layers, [layer]: hydrated };
     set((state) => ({
       layers,
       indexes: buildIndexes(layers),

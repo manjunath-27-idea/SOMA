@@ -139,11 +139,6 @@
     "function": "Collects deoxygenated blood from the inferior left ventricular myocardium.",
     "clinical": "A potential route for left ventricular lead placement during cardiac resynchronization therapy."
   },
-  "Inferior vein of left ventricle (//Posterior '')": {
-    "description": "Tributary of the coronary sinus that drains the inferior (diaphragmatic) wall of the left ventricle.",
-    "function": "Collects deoxygenated blood from the inferior left ventricular myocardium.",
-    "clinical": "A potential route for left ventricular lead placement during cardiac resynchronization therapy."
-  },
   "Coronary sinus": {
     "description": "Wide venous channel running in the posterior part of the atrioventricular groove that opens into the right atrium between the inferior vena cava and the tricuspid orifice.",
     "function": "Collects most of the venous blood draining the myocardium via the great, middle, and small cardiac veins and empties into the right atrium.",

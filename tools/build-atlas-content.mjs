@@ -23,6 +23,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import {
+  TEXT_FIELDS,
+  hydrateAtlasRecords,
+  dedupeAtlasTextFields,
+} from '../src/lib/atlasRecords.js';
+
+export { TEXT_FIELDS };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const ATLAS_LAYERS = [
@@ -35,7 +42,6 @@ export const ATLAS_LAYERS = [
   'muscular',
   'muscularInsertions',
 ];
-export const TEXT_FIELDS = ['description', 'function', 'clinical'];
 export const TEMPLATE_THRESHOLD = 5;
 
 /** Known boilerplate frames that repeat too rarely to trip the frequency check. */
@@ -87,49 +93,112 @@ export function cleanDisplayName(name) {
     .trim();
 }
 
+/**
+ * Strip repeated template prose from raw records and drop sentences inside a
+ * record that duplicate one another. Returns a new record map; the input is
+ * never mutated.
+ */
+export function stripTemplateProse(rawRecords) {
+  const counts = new Map();
+  for (const record of Object.values(rawRecords)) {
+    for (const field of TEXT_FIELDS) {
+      for (const sentence of splitSentences(record[field])) {
+        const key = field + '|' + templateKey(sentence, record.name);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+    }
+  }
+  const out = {};
+  let strippedSentences = 0;
+  for (const [id, source] of Object.entries(rawRecords)) {
+    const record = { ...source };
+    for (const field of TEXT_FIELDS) {
+      if (typeof source[field] !== 'string') continue;
+      const kept = [];
+      for (const sentence of splitSentences(source[field])) {
+        const isTemplate =
+          KNOWN_TEMPLATE_PATTERNS.some((re) => re.test(sentence)) ||
+          (counts.get(field + '|' + templateKey(sentence, source.name)) || 0) >= TEMPLATE_THRESHOLD;
+        if (isTemplate || kept.includes(sentence)) {
+          strippedSentences++;
+          continue;
+        }
+        kept.push(sentence);
+      }
+      if (kept.length) record[field] = kept.join(' ');
+      else delete record[field];
+    }
+    out[id] = record;
+  }
+  return { records: out, strippedSentences };
+}
+
+/**
+ * Build the clean, deduplicated source form of one raw layer:
+ *  - refs from an earlier clean pass are hydrated before analysis;
+ *  - records that do not belong to this manifest layer are dropped;
+ *  - raw prose already overridden by content/reviewed is removed;
+ *  - template sentences are stripped;
+ *  - repeated prose fields become `*Ref` pointers within the layer.
+ */
+export function prepareRawLayer(layer, rawInput, reviewed, manifestLayerById) {
+  const hydrated = hydrateAtlasRecords(rawInput);
+  const scoped = {};
+  const skipped = [];
+  for (const [id, record] of Object.entries(hydrated)) {
+    if (manifestLayerById.get(id) !== layer) {
+      skipped.push(id);
+      continue;
+    }
+    scoped[id] = { ...record };
+  }
+  // Count templates across the whole raw layer (including rows the reviewed
+  // overlay replaces) so shared boilerplate is detected consistently.
+  const { records: stripped, strippedSentences } = stripTemplateProse(scoped);
+  const out = {};
+  for (const [id, record] of Object.entries(stripped)) {
+    if (reviewed && reviewed[id]) {
+      for (const field of TEXT_FIELDS) {
+        if (typeof reviewed[id][field] === 'string') delete record[field];
+      }
+    }
+    out[id] = record;
+  }
+  return { records: dedupeAtlasTextFields(out), skipped, strippedSentences };
+}
+
 function main() {
   const rawDir = path.join(ROOT, 'content', 'atlas');
   const reviewedDir = path.join(ROOT, 'content', 'reviewed');
   const outDir = path.join(ROOT, 'public', 'atlas');
+  const cleanRaw = process.argv.includes('--clean-raw');
   fs.mkdirSync(outDir, { recursive: true });
 
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'mesh_manifest.json'), 'utf8'));
   const canonicalById = new Map(manifest.meshes.map((m) => [m.id, m.canonical]));
-  const manifestIds = new Set(canonicalById.keys());
+  const manifestLayerById = new Map(manifest.meshes.map((m) => [m.id, m.layer]));
 
-  const index = { version: 1, layers: {}, total: 0, coverage: { curated: 0, partial: 0, pending: 0 } };
+  const index = { version: 2, layers: {}, total: 0, coverage: { curated: 0, partial: 0, pending: 0 } };
   const report = [];
 
   for (const layer of ATLAS_LAYERS) {
-    const raw = JSON.parse(fs.readFileSync(path.join(rawDir, layer + '.json'), 'utf8'));
-    const skipped = [];
-    for (const id of Object.keys(raw)) {
-      if (!manifestIds.has(id)) {
-        skipped.push(id);
-        delete raw[id];
-      }
-    }
+    const rawInput = JSON.parse(fs.readFileSync(path.join(rawDir, layer + '.json'), 'utf8'));
     const reviewedPath = path.join(reviewedDir, layer + '.json');
     const reviewed = fs.existsSync(reviewedPath) ? JSON.parse(fs.readFileSync(reviewedPath, 'utf8')) : {};
 
-    // 1. Count normalised template sentences across the layer.
-    const counts = new Map();
-    for (const record of Object.values(raw)) {
-      for (const field of TEXT_FIELDS) {
-        for (const sentence of splitSentences(record[field])) {
-          const key = field + '|' + templateKey(sentence, record.name);
-          counts.set(key, (counts.get(key) || 0) + 1);
-        }
-      }
-    }
+    const prepared = prepareRawLayer(layer, rawInput, reviewed, manifestLayerById);
+    const raw = hydrateAtlasRecords(prepared.records);
+    const { skipped, strippedSentences } = prepared;
 
-    // 2. Reviewed ids must exist in the raw layer (catches overlay drift).
+    // Reviewed ids must exist in the raw layer (catches overlay drift).
     for (const id of Object.keys(reviewed)) {
       if (!raw[id]) throw new Error(`content/reviewed/${layer}.json: unknown id "${id}"`);
     }
+    if (cleanRaw) {
+      fs.writeFileSync(path.join(rawDir, layer + '.json'), JSON.stringify(prepared.records) + '\n', 'utf8');
+    }
 
     const records = {};
-    let strippedSentences = 0;
     const unmatched = [];
 
     for (const [id, source] of Object.entries(raw)) {
@@ -146,21 +215,8 @@ function main() {
       let keptAny = false;
       for (const field of TEXT_FIELDS) {
         if (overlay && typeof overlay[field] === 'string') continue; // applied below
-        const sentences = splitSentences(source[field]);
-        const kept = sentences.filter((sentence) => {
-          if (KNOWN_TEMPLATE_PATTERNS.some((re) => re.test(sentence))) {
-            strippedSentences++;
-            return false;
-          }
-          const count = counts.get(field + '|' + templateKey(sentence, source.name)) || 0;
-          if (count >= TEMPLATE_THRESHOLD) {
-            strippedSentences++;
-            return false;
-          }
-          return true;
-        });
-        if (kept.length) {
-          record[field] = kept.join(' ');
+        if (typeof source[field] === 'string' && source[field].trim()) {
+          record[field] = source[field];
           keptAny = true;
         }
       }
@@ -178,27 +234,28 @@ function main() {
         index.coverage[record.contentStatus]++;
       }
 
-      if (!manifestIds.has(id)) unmatched.push(id);
+      if (manifestLayerById.get(id) !== layer) unmatched.push(id);
       records[id] = record;
     }
 
     if (unmatched.length) {
-      throw new Error(`atlas/${layer}: ${unmatched.length} records do not match a mesh id (e.g. ${unmatched[0]})`);
+      throw new Error(`atlas/${layer}: ${unmatched.length} records do not match a mesh in this layer (e.g. ${unmatched[0]})`);
     }
     if (skipped.length) {
-      console.log(`atlas/${layer}: dropped ${skipped.length} record(s) with no mesh: ${skipped.join(', ')}`);
+      console.log(`atlas/${layer}: dropped ${skipped.length} record(s) that do not belong to this layer: ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? ', ...' : ''}`);
     }
 
-    const payload = JSON.stringify({ layer, version: 1, records }) + '\n';
+    const dedupedRecords = dedupeAtlasTextFields(records);
+    const payload = JSON.stringify({ layer, version: 2, records: dedupedRecords }) + '\n';
     fs.writeFileSync(path.join(outDir, layer + '.json'), payload, 'utf8');
     const hash = crypto.createHash('sha256').update(payload).digest('hex').slice(0, 12);
     index.layers[layer] = {
-      count: Object.keys(records).length,
+      count: Object.keys(dedupedRecords).length,
       bytes: Buffer.byteLength(payload),
       hash,
     };
-    index.total += Object.keys(records).length;
-    report.push({ layer, records: Object.keys(records).length, strippedSentences, curated: Object.keys(reviewed).length, hash });
+    index.total += Object.keys(dedupedRecords).length;
+    report.push({ layer, records: Object.keys(dedupedRecords).length, strippedSentences, curated: Object.keys(reviewed).length, hash });
   }
 
   fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify(index, null, 2) + '\n', 'utf8');

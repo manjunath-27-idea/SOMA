@@ -51,22 +51,22 @@
   },
   "Kidney.l": {
     "description": "Left kidney — retroperitoneal bean-shaped organ lying against the posterior abdominal wall, medial to the spleen and behind the pancreas.",
-    "function": "Filters plasma to form urine, regulates fluid and electrolyte balance and acid-base status, and produces renin and erythropoietin.",
+    "function": "Filters plasma to form urine, regulates fluid and electrolyte balance and acid-base status, and produces renin and erythropoietin; the left kidney lies slightly higher and drains through the longer left renal vein.",
     "clinical": "Renal artery stenosis, diabetes, and hypertension can lead to chronic kidney disease; the left kidney is favoured for living donor nephrectomy because its longer renal vein facilitates transplantation."
   },
   "Kidney.r": {
     "description": "Right kidney — retroperitoneal bean-shaped organ lying slightly lower than the left kidney because of the liver above it.",
-    "function": "Filters plasma to form urine, regulates fluid and electrolyte balance and acid-base status, and produces renin and erythropoietin.",
+    "function": "Cleans the blood of nitrogenous wastes, balances water and electrolytes, and secretes renin and erythropoietin; the right kidney sits lower beneath the liver and drains through a shorter right renal vein.",
     "clinical": "Simple renal cysts and renal cell carcinoma are common lesions evaluated with ultrasound and CT."
   },
   "Ureter.l": {
     "description": "Left ureter — retroperitoneal muscular tube that descends from the renal pelvis along the posterior abdominal wall and crosses the pelvic brim to reach the urinary bladder.",
-    "function": "Propels urine from the kidney to the bladder by peristaltic contraction.",
+    "function": "Propels urine from the left renal pelvis to the bladder by peristaltic contraction; it crosses the pelvic brim anterior to the common iliac artery and passes lateral to the sigmoid mesocolon.",
     "clinical": "Renal calculi may lodge at the pelvi-ureteric junction, pelvic brim, or vesico-ureteric junction, causing renal colic."
   },
   "Ureter.r": {
     "description": "Right ureter — retroperitoneal muscular tube that descends from the renal pelvis along the posterior abdominal wall and enters the pelvis to reach the urinary bladder.",
-    "function": "Propels urine from the kidney to the bladder by peristaltic contraction.",
+    "function": "Moves urine from the right renal pelvis into the bladder by rhythmic peristalsis; it crosses the pelvic brim near the ileocolic vessels and lies close to the terminal ileum and caecum.",
     "clinical": "Ureteric obstruction causes hydronephrosis and may be treated with stenting or extracorporeal shock wave lithotripsy."
   },
   "Urinary bladder": {
