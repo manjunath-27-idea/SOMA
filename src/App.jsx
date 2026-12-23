@@ -7,6 +7,7 @@ import { CameraControls } from './CameraControls';
 import { systems } from './lib/systems';
 import { migrateLockedState, createLockedStateSnapshot, LOCKED_STATE_KEY, DEFAULT_LAYER_OPACITIES } from './lib/lockedState';
 import { cleanDisplayName, findOrganEntry, findOrganRecord, getAtlasDatasets } from './lib/anatomyLookup';
+import { isHeartMeshName } from './lib/anatomyRegions';
 import { useAtlasDataStore, loadAtlasLayers, loadAllAtlasLayers, SYSTEM_TO_LAYER } from './store/atlasDataStore';
 import { SettingsModal } from './components/SettingsModal';
 import { StructureList } from './components/StructureList';
@@ -995,34 +996,8 @@ function App() {
 
     // Auto-enable visibility for the corresponding system layer
     if (organId) {
-      const isHeartName = (name) => {
-        const lower = name.toLowerCase();
-        return (
-          lower.includes('heart') ||
-          lower.includes('atrium') ||
-          lower.includes('ventricle') ||
-          lower.includes('coronary') ||
-          lower.includes('valve') ||
-          lower.includes('leaflet') ||
-          lower.includes('cusp') ||
-          lower.includes('papillary') ||
-          lower.includes('septum') ||
-          lower.includes('circumflex') ||
-          lower.includes('interventricular') ||
-          lower.includes('myocardium') ||
-          lower.includes('cardiac') ||
-          lower.includes('auricle') ||
-          lower.includes('mitral') ||
-          lower.includes('tricuspid') ||
-          lower.includes('chordae') ||
-          lower.includes('atrioventricular') ||
-          lower.includes('trabeculae') ||
-          lower.includes('marginal')
-        );
-      };
-
       const entry = findOrganEntry(organId);
-      const layer = entry?.layer || (isHeartName(organId) ? 'heart' : null);
+      const layer = entry?.layer || (isHeartMeshName(organId) ? 'heart' : null);
       const LAYER_SHOW_SETTERS = {
         heart: setShowHeart,
         cardio: setShowCardio,

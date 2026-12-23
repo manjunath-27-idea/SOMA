@@ -8,7 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "node --test tests/director.test.mjs tests/architecture.test.mjs tests/content.test.mjs",
+    "test": "node --test tests/director.test.mjs tests/architecture.test.mjs tests/content.test.mjs tests/lib.test.mjs",
     "manifest": "node tools/build-mesh-manifest.mjs",
     "atlas:content": "node tools/build-atlas-content.mjs"
   },

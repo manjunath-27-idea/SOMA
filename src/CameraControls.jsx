@@ -4,6 +4,7 @@ import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
 import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getLayerExplosionOffset, canonicalMeshKey } from './modelUtils';
 import { normalizeRegionName as normalizeMeshName } from './lib/meshName';
+import { isHeartMeshName } from './lib/anatomyRegions';
 
 const getAnatomicalName = (object) => {
   if (!object) return '';
@@ -361,33 +362,6 @@ export function CameraControls({
       return true;
     }
 
-    const isHeartMesh = (name) => {
-      if (!name) return false;
-      const lower = name.toLowerCase();
-      return (
-        lower.includes('heart') ||
-        lower.includes('atrium') ||
-        lower.includes('ventricle') ||
-        lower.includes('coronary') ||
-        lower.includes('valve') ||
-        lower.includes('leaflet') ||
-        lower.includes('cusp') ||
-        lower.includes('papillary') ||
-        lower.includes('septum') ||
-        lower.includes('circumflex') ||
-        lower.includes('interventricular') ||
-        lower.includes('myocardium') ||
-        lower.includes('cardiac') ||
-        lower.includes('auricle') ||
-        lower.includes('mitral') ||
-        lower.includes('tricuspid') ||
-        lower.includes('chordae') ||
-        lower.includes('atrioventricular') ||
-        lower.includes('trabeculae') ||
-        lower.includes('marginal')
-      );
-    };
-
     // Traverse the scene to locate the target meshes
     let targetMeshes = [];
     const activeLower = (activeOrgan || '').toLowerCase().trim();
@@ -406,7 +380,7 @@ export function CameraControls({
         let isMatch = false;
         if (activeOrgan) {
           if (isWholeHeartSelected) {
-            isMatch = isHeartMesh(childName) || isHeartMesh(anatomicalName);
+            isMatch = isHeartMeshName(childName) || isHeartMeshName(anatomicalName);
           } else {
             isMatch = (cleanChild && cleanActive && cleanChild === cleanActive) || 
                       shareParent(anatomicalName, activeOrgan) ||
@@ -461,12 +435,12 @@ export function CameraControls({
         if (isExploded) {
           // In exploded view, keep camera centered horizontally to avoid shifting models on X-axis
           targetLookAt.current.set(0, center.y, 0);
-          const isHeart = isHeartMesh(activeOrgan);
+          const isHeart = isHeartMeshName(activeOrgan);
           const multiplier = isHeart ? 0.70 : 1.4;
           distance = Math.max(distance * multiplier, isHeart ? 0.30 : 0.6);
           targetPos.current.copy(targetLookAt.current).addScaledVector(horizontalDir, distance * 1.1);
         } else {
-          const isHeart = isHeartMesh(activeOrgan);
+          const isHeart = isHeartMeshName(activeOrgan);
 
           if (isHeart) {
             if (showHeart && !showCardio && !showNervous) {
@@ -500,7 +474,7 @@ export function CameraControls({
         }
       } else {
         // Multiple organs (system) zoom
-        const isHeartSystem = highlightedOrgans.length > 0 && highlightedOrgans.every(name => isHeartMesh(name));
+        const isHeartSystem = highlightedOrgans.length > 0 && highlightedOrgans.every(name => isHeartMeshName(name));
         
         if (isHeartSystem) {
           // Center controls directly on the heart for nice close-up orbital viewing
