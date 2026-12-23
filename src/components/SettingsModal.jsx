@@ -1,17 +1,11 @@
 /**
- * SettingsModal — BYOK API keys (Gemini, Claude, OpenAI), model selection,
- * Puter account link, audio volume, and educational/data attribution.
+ * SettingsModal — Puter account link, preferred Puter-hosted model, audio
+ * volume, and educational/data attribution.
  */
 export function SettingsModal({
   show,
   onClose,
   onSave,
-  settingsKeyInput,
-  setSettingsKeyInput,
-  settingsClaudeKeyInput,
-  setSettingsClaudeKeyInput,
-  settingsOpenaiKeyInput,
-  setSettingsOpenaiKeyInput,
   settingsModelInput,
   setSettingsModelInput,
   loadingPuterAuth,
@@ -27,49 +21,10 @@ export function SettingsModal({
   return (
     <div role="dialog" aria-modal="true" aria-label="AI Tutor Settings" style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', background: 'rgba(15, 23, 42, 0.3)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ background: '#ffffff', width: '90%', maxWidth: '420px', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)' }}>
-        <h3 style={{ margin: '0 0 10px 0', fontSize: '18px', fontWeight: '700', color: '#0f172a' }}>Gemini Tutor Settings</h3>
+        <h3 style={{ margin: '0 0 10px 0', fontSize: '18px', fontWeight: '700', color: '#0f172a' }}>AI Tutor Settings</h3>
         <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
-          Enter your Gemini API Key to enable general reasoning and anatomical queries. The key is stored locally in your browser.
+          Connect your Puter profile to enable keyless AI tutoring and 3D narration. SOMA does not store or send provider API keys from the browser.
         </p>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-          <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Gemini API Key</label>
-          <input
-            type="password"
-            value={settingsKeyInput}
-            onChange={(e) => setSettingsKeyInput(e.target.value)}
-            placeholder="AIzaSy..."
-            style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
-            onFocus={(e) => { e.target.style.borderColor = '#3b82f6'; }}
-            onBlur={(e) => { e.target.style.borderColor = '#cbd5e1'; }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-          <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Claude API Key (Optional, best for 3D narration)</label>
-          <input
-            type="password"
-            value={settingsClaudeKeyInput}
-            onChange={(e) => setSettingsClaudeKeyInput(e.target.value)}
-            placeholder="sk-ant-..."
-            style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
-            onFocus={(e) => { e.target.style.borderColor = '#3b82f6'; }}
-            onBlur={(e) => { e.target.style.borderColor = '#cbd5e1'; }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-          <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>OpenAI API Key (Optional)</label>
-          <input
-            type="password"
-            value={settingsOpenaiKeyInput}
-            onChange={(e) => setSettingsOpenaiKeyInput(e.target.value)}
-            placeholder="sk-proj-..."
-            style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
-            onFocus={(e) => { e.target.style.borderColor = '#3b82f6'; }}
-            onBlur={(e) => { e.target.style.borderColor = '#cbd5e1'; }}
-          />
-        </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '16px' }}>
           <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Preferred AI Tutor Model</label>
@@ -78,14 +33,10 @@ export function SettingsModal({
             onChange={(e) => setSettingsModelInput(e.target.value)}
             style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', outline: 'none', background: '#ffffff', color: '#475569' }}
           >
-            <optgroup label="Google Gemini (Key or Puter Profile)">
+            <optgroup label="Google Gemini (via Puter Profile)">
               <option value="google/gemini-2.5-flash">Gemini 2.5 Flash (Default)</option>
               <option value="google/gemini-2.5-pro">Gemini 2.5 Pro (Clinical Analysis)</option>
               <option value="google/gemini-1.5-flash">Gemini 1.5 Flash</option>
-            </optgroup>
-            <optgroup label="OpenAI GPT (OpenAI Key Required)">
-              <option value="gpt-4o">GPT-4o (Clinical)</option>
-              <option value="gpt-4o-mini">GPT-4o mini (Fast)</option>
             </optgroup>
           </select>
         </div>
@@ -148,7 +99,7 @@ export function SettingsModal({
             <strong>Educational Use Only:</strong> SOMA is an educational anatomy tool, not a medical device or diagnostic service. AI responses may contain inaccuracies.
           </p>
           <p style={{ margin: 0 }}>
-            <strong>3D Models &amp; Data Attribution:</strong> Derived from <a href="https://www.z-anatomy.com/" target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>Z-Anatomy</a> and <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>BodyParts3D</a> (© DBCLS, CC Attribution-Share Alike 2.1 Japan). API keys are stored only in your browser&apos;s localStorage.
+            <strong>3D Models &amp; Data Attribution:</strong> Derived from <a href="https://www.z-anatomy.com/" target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>Z-Anatomy</a> and <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>BodyParts3D</a> (© DBCLS, CC Attribution-Share Alike 2.1 Japan).
           </p>
         </div>
 

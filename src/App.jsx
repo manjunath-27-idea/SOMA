@@ -63,7 +63,7 @@ function StudioLighting() {
     </>
   );
 }
-import { askGeminiTutor } from './GeminiService';
+import { askTutor } from './aiService';
 import { loadMeshIndex } from './director/meshIndex';
 import { scriptFromText } from './director/script';
 import { askSceneDirector } from './director/directorService';
@@ -139,10 +139,6 @@ function App() {
   const speechRecognitionRef = useRef(null);
   const [activeOrgan, setActiveOrgan] = useState(() => initialLockedState?.organ?.activeOrgan || null);
   const [highlightedOrgans, setHighlightedOrgans] = useState(() => initialLockedState?.organ?.highlightedOrgans || []);
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
-  const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
-  const [claudeApiKey, setClaudeApiKey] = useState(() => localStorage.getItem('soma_claude_api_key') || '');
-  const [settingsClaudeKeyInput, setSettingsClaudeKeyInput] = useState(() => localStorage.getItem('soma_claude_api_key') || '');
   const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('soma_selected_model') || 'google/gemini-2.5-flash');
   
   // Dual-State Spatial States
@@ -181,8 +177,6 @@ function App() {
   const [pathwaySteps, setPathwaySteps] = useState([]);
 
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsKeyInput, setSettingsKeyInput] = useState('');
-  const [settingsOpenaiKeyInput, setSettingsOpenaiKeyInput] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
   const [settingsModelInput, setSettingsModelInput] = useState(() => localStorage.getItem('soma_selected_model') || 'google/gemini-2.5-flash');
 
   const [isStateLocked, setIsStateLocked] = useState(() => !!initialLockedState);
@@ -948,12 +942,6 @@ function App() {
     setInput(`/${sys}`);
   };
 
-  useEffect(() => {
-    if (showSettings) {
-      queueMicrotask(() => setSettingsKeyInput(apiKey));
-    }
-  }, [showSettings, apiKey]);
-
   const wasMobile = useRef(isMobile);
 
   useEffect(() => {
@@ -978,7 +966,7 @@ function App() {
   const [messages, setMessages] = useState([
     {
       role: 'ai',
-      text: "### Welcome to SOMA\nI am your educational 3D anatomy tutor.\n\n* **Select a region** directly on the 3D model in the center to examine it.\n* **Browse systems** using the explorer on the right (toggle with the sidebar arrow icon in the top header).\n* **Ask a question** about any anatomical area in the input below.\n\n*AI Tutor: Connect a Puter profile (keyless) or add a Gemini / OpenAI API key via the gear icon in SOMA Explorer.*\n\n> *Educational use only — not medical advice. AI responses may contain inaccuracies.*"
+      text: "### Welcome to SOMA\nI am your educational 3D anatomy tutor.\n\n* **Select a region** directly on the 3D model in the center to examine it.\n* **Browse systems** using the explorer on the right (toggle with the sidebar arrow icon in the top header).\n* **Ask a question** about any anatomical area in the input below.\n\n*AI Tutor: Connect a Puter profile (keyless) via the gear icon in SOMA Explorer.*\n\n> *Educational use only — not medical advice. AI responses may contain inaccuracies.*"
     }
   ]);
 
@@ -989,20 +977,10 @@ function App() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isPending]);
 
-  // Save API Keys and Model selection to localStorage
-  const handleSaveApiKey = (key, openaiKey, model) => {
-    setApiKey(key);
-    localStorage.setItem('soma_gemini_api_key', key);
-    
-    setOpenaiApiKey(openaiKey);
-    localStorage.setItem('soma_openai_api_key', openaiKey || '');
-
-    setClaudeApiKey(settingsClaudeKeyInput);
-    localStorage.setItem('soma_claude_api_key', settingsClaudeKeyInput || '');
-    
+  // Save the preferred Puter-hosted model selection to localStorage
+  const handleSaveSettings = (model) => {
     setSelectedModel(model);
     localStorage.setItem('soma_selected_model', model || 'google/gemini-2.5-flash');
-    
     setShowSettings(false);
   };
 
@@ -1185,15 +1163,15 @@ function App() {
     const newMessages = [...currentMessages, { role: 'user', text: userText }];
     setMessages(newMessages);
 
-    if (apiKey || openaiApiKey || claudeApiKey || (typeof window !== 'undefined' && window.puter)) {
-      // ONLINE MODE: Call Gemini
+    if (typeof window !== 'undefined' && window.puter) {
+      // ONLINE MODE: Puter.js (only AI provider)
       try {
         // 3D narration: the AI returns a directed script (what to say + what to show),
         // and the Director performs it on the 3D body.
         if (narrationMode && meshIndex) {
           try {
             const directed = await askSceneDirector({
-              messages: newMessages, index: meshIndex, apiKey, openaiApiKey, claudeApiKey,
+              messages: newMessages, index: meshIndex,
               selectedModel, selectedOrganId: activeOrgan,
             });
             if (directed.warnings.length) console.warn('[Director] script warnings:', directed.warnings);
@@ -1204,7 +1182,7 @@ function App() {
             console.warn('[Director] falling back to the normal tutor:', directorError.message);
           }
         }
-        const response = await askGeminiTutor(newMessages, apiKey, openaiApiKey, selectedModel, activeOrgan);
+        const response = await askTutor(newMessages, selectedModel, activeOrgan);
 
         // Parse and execute commands
         executeAICommands(response.text);
@@ -1257,10 +1235,9 @@ function App() {
           }
         }
       } catch (error) {
-        const providerName = openaiApiKey ? 'OpenAI API' : apiKey ? 'Gemini API' : 'Puter AI';
         setMessages([
           ...newMessages,
-          { role: 'ai', text: `**Error calling ${providerName}:** ${error.message}\n\n*Falling back to offline dictionary search.*` }
+          { role: 'ai', text: `**Error calling Puter AI:** ${error.message}\n\n*Falling back to offline dictionary search.*` }
         ]);
         await triggerOfflineSearch(userText, newMessages);
       } finally {
@@ -1416,7 +1393,7 @@ ${clinText}
 * Click /Frontal bone to inspect the skull forehead.`;
       }
 
-      responseText += `\n\n💡 **Tip:** Set your **Gemini API Key** in settings (gear icon) to enable full conversational tutoring and get answers to any medical question!`;
+      responseText += `\n\n💡 **Tip:** Connect your **Puter profile** in settings (gear icon) to enable full conversational tutoring and get answers to any medical question!`;
 
       setMessages([
         ...currentMessages,
@@ -3791,13 +3768,7 @@ ${clinText}
       <SettingsModal
         show={showSettings}
         onClose={() => setShowSettings(false)}
-        onSave={() => handleSaveApiKey(settingsKeyInput, settingsOpenaiKeyInput, settingsModelInput)}
-        settingsKeyInput={settingsKeyInput}
-        setSettingsKeyInput={setSettingsKeyInput}
-        settingsClaudeKeyInput={settingsClaudeKeyInput}
-        setSettingsClaudeKeyInput={setSettingsClaudeKeyInput}
-        settingsOpenaiKeyInput={settingsOpenaiKeyInput}
-        setSettingsOpenaiKeyInput={setSettingsOpenaiKeyInput}
+        onSave={() => handleSaveSettings(settingsModelInput)}
         settingsModelInput={settingsModelInput}
         setSettingsModelInput={setSettingsModelInput}
         loadingPuterAuth={loadingPuterAuth}

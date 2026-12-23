@@ -1,5 +1,6 @@
 /**
- * Service to interact with the Google Gemini API directly from the client side.
+ * AI tutor service. All model calls go through the Puter.js SDK (keyless);
+ * SOMA no longer talks to Gemini/OpenAI/Anthropic APIs directly.
  */
 import { create, insertMultiple, search } from '@orama/orama';
 
@@ -165,24 +166,24 @@ function scoreParagraph(pText, query) {
 }
 
 export async function retrieveAnatomicalContext(userText, selectedNodeName) {
-  console.log(`[GeminiService] retrieveAnatomicalContext entry. userText: "${userText}", selectedNodeName: "${selectedNodeName}"`);
+  console.log(`[aiService] retrieveAnatomicalContext entry. userText: "${userText}", selectedNodeName: "${selectedNodeName}"`);
   // Skip RAG retrieval for simple conversational greetings or very short chat phrases
   const lowerQuery = (userText || '').toLowerCase().trim();
   const greetings = ['hi', 'hello', 'hey', 'greetings', 'good morning', 'good afternoon', 'good evening', 'yo', 'sup', 'help', 'who are you', 'how are you', 'how is it going'];
   if (greetings.includes(lowerQuery) || lowerQuery.length <= 2) {
-    console.log(`[GeminiService] Query is greeting or too short. Skipping context retrieval.`);
+    console.log(`[aiService] Query is greeting or too short. Skipping context retrieval.`);
     return '';
   }
 
   const index = await loadFileIndex();
   if (!index) {
-    console.error(`[GeminiService] Failed to load file index. Skipping context retrieval.`);
+    console.error(`[aiService] Failed to load file index. Skipping context retrieval.`);
     return '';
   }
 
   if (!anatomicalKeywords) {
     anatomicalKeywords = compileKeywords(index);
-    console.log(`[GeminiService] Anatomical keywords compiled. Total unique words: ${anatomicalKeywords.size}`);
+    console.log(`[aiService] Anatomical keywords compiled. Total unique words: ${anatomicalKeywords.size}`);
   }
 
   // Tokenize query into words and check if it contains at least one anatomical term
@@ -195,11 +196,11 @@ export async function retrieveAnatomicalContext(userText, selectedNodeName) {
   const hasAnatomyKeyword = isSlashCommand || userWords.some(w => anatomicalKeywords.has(w));
 
   if (!hasAnatomyKeyword) {
-    console.log(`[GeminiService] Query classified as general conversation (no anatomical keywords matched). Skipping context retrieval.`);
+    console.log(`[aiService] Query classified as general conversation (no anatomical keywords matched). Skipping context retrieval.`);
     return '';
   }
 
-  console.log(`[GeminiService] Anatomical keyword match found or slash command active. Initializing Orama db...`);
+  console.log(`[aiService] Anatomical keyword match found or slash command active. Initializing Orama db...`);
   const db = await initOrama(index);
   const matchedPaths = new Set();
   const matchedNames = [];
@@ -215,7 +216,7 @@ export async function retrieveAnatomicalContext(userText, selectedNodeName) {
       if (index[key]) {
         matchedPaths.add(index[key]);
         matchedNames.push(regionName);
-        console.log(`[GeminiService] Match on selected node: "${regionName}" -> "${index[key]}"`);
+        console.log(`[aiService] Match on selected node: "${regionName}" -> "${index[key]}"`);
       }
     }
   }
@@ -223,7 +224,7 @@ export async function retrieveAnatomicalContext(userText, selectedNodeName) {
   // 2. Scan and match user query terms using Orama Search
   if (db && userText && userText.trim().length > 0) {
     try {
-      console.log(`[GeminiService] Executing Orama search for query: "${userText}"`);
+      console.log(`[aiService] Executing Orama search for query: "${userText}"`);
       const searchResults = await search(db, {
         term: userText,
         properties: ['key', 'displayName'],
@@ -232,18 +233,18 @@ export async function retrieveAnatomicalContext(userText, selectedNodeName) {
       });
 
       if (searchResults && searchResults.hits) {
-        console.log(`[GeminiService] Orama search returned ${searchResults.hits.length} hits.`);
+        console.log(`[aiService] Orama search returned ${searchResults.hits.length} hits.`);
         for (const hit of searchResults.hits) {
           const doc = hit.document;
           if (doc && doc.path && !matchedPaths.has(doc.path)) {
             matchedPaths.add(doc.path);
             matchedNames.push(doc.displayName);
-            console.log(`[GeminiService] Orama matched doc: "${doc.displayName}" -> "${doc.path}"`);
+            console.log(`[aiService] Orama matched doc: "${doc.displayName}" -> "${doc.path}"`);
           }
         }
       }
     } catch (err) {
-      console.warn("[GeminiService] Orama search failed, falling back to basic matching:", err);
+      console.warn("[aiService] Orama search failed, falling back to basic matching:", err);
       // Fallback to basic string containment
       const keysSorted = Object.keys(index).sort((a, b) => b.length - a.length);
       let docsCount = matchedPaths.size;
@@ -258,7 +259,7 @@ export async function retrieveAnatomicalContext(userText, selectedNodeName) {
             matchedPaths.add(path);
             matchedNames.push(cleanedKey);
             docsCount++;
-            console.log(`[GeminiService] Basic regex fallback matched key: "${cleanedKey}" -> "${path}"`);
+            console.log(`[aiService] Basic regex fallback matched key: "${cleanedKey}" -> "${path}"`);
           }
         }
       }
@@ -267,7 +268,7 @@ export async function retrieveAnatomicalContext(userText, selectedNodeName) {
 
   // 3. Fetch matched files contents and perform Paragraph Sharding
   const allParagraphs = [];
-  console.log(`[GeminiService] Fetching content for matched paths:`, Array.from(matchedPaths));
+  console.log(`[aiService] Fetching content for matched paths:`, Array.from(matchedPaths));
   for (const path of matchedPaths) {
     try {
       const res = await fetch(`${BASE_URL}extracted_texts/${path}`);
@@ -288,10 +289,10 @@ export async function retrieveAnatomicalContext(userText, selectedNodeName) {
           });
         }
       } else {
-        console.error(`[GeminiService] Failed to fetch context document ${path}. Status: ${res.status}`);
+        console.error(`[aiService] Failed to fetch context document ${path}. Status: ${res.status}`);
       }
     } catch (err) {
-      console.warn(`[GeminiService] Failed to fetch context document ${path}:`, err);
+      console.warn(`[aiService] Failed to fetch context document ${path}:`, err);
     }
   }
 
@@ -312,7 +313,7 @@ export async function retrieveAnatomicalContext(userText, selectedNodeName) {
   return '';
 }
 
-export async function askGeminiTutor(messageHistory, apiKey, openaiApiKey, selectedModel, selectedNodeName = null) {
+export async function askTutor(messageHistory, selectedModel, selectedNodeName = null) {
   // System instruction to guide the model
   const baseSystemInstruction = `You are a formal, professional, and highly educational 3D Human Anatomy Tutor. 
 Your goal is to explain anatomical structures, functions, and clinical significance clearly, concisely, and formally.
@@ -394,15 +395,9 @@ Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matc
   const retrievedContext = await retrieveAnatomicalContext(lastUserMessage, selectedNodeName);
   const systemInstruction = baseSystemInstruction + retrievedContext;
 
-  // Decide if we should flatten system instructions into the user prompt.
-  // We enable flattening for Puter Keyless (!apiKey) or OpenAI (openaiApiKey) routes to bypass system role issues.
-  const isFlattened = !apiKey || openaiApiKey;
-
-  // Format messages for OpenAI/Puter APIs
+  // Puter takes chat messages; instructions are flattened into the final
+  // user turn so every Puter-hosted model receives them.
   const apiMessages = [];
-  if (!isFlattened) {
-    apiMessages.push({ role: 'system', content: systemInstruction });
-  }
   let foundFirstUser = false;
   
   for (const msg of recentHistory) {
@@ -429,166 +424,27 @@ Ensure the JSON inside the [COMMANDS] block is valid, without comments, and matc
   if (apiMessages.length > 0) {
     const lastMsg = apiMessages[apiMessages.length - 1];
     if (lastMsg.role === 'user') {
-      lastMsg.content += contextPrompt;
-      // Prepend system instructions & context if flattening is enabled
-      if (isFlattened) {
-        lastMsg.content = `[SYSTEM INSTRUCTION & CONTEXT]\n${systemInstruction}\n\n[USER QUERY]\n${lastMsg.content}`;
-      }
+      lastMsg.content = `[SYSTEM INSTRUCTION & CONTEXT]\n${systemInstruction}\n\n[USER QUERY]\n${lastMsg.content}${contextPrompt}`;
     }
   }
 
-  // 1. Direct OpenAI API Route (if OpenAI key is configured)
-  if (openaiApiKey) {
-    try {
-      const url = 'https://api.openai.com/v1/chat/completions';
-      const openAiFormatMessages = apiMessages.map(msg => ({
-        role: msg.role === 'assistant' ? 'assistant' : msg.role,
-        content: msg.content
-      }));
-      
-      const openAiModel = selectedModel?.startsWith('gpt-')
-        ? selectedModel
-        : selectedModel?.startsWith('openai/')
-          ? selectedModel.replace('openai/', '')
-          : 'gpt-4o-mini';
-      console.log(`[GeminiService] Direct OpenAI route matched. Model: "${openAiModel}". Messages count: ${openAiFormatMessages.length}`);
-
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${openaiApiKey}`
-        },
-        body: JSON.stringify({
-          model: openAiModel,
-          messages: openAiFormatMessages,
-          temperature: 0.3,
-          max_tokens: 1500
-        })
-      });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        const errMsg = errData.error?.message || `HTTP error! status: ${response.status}`;
-        console.error(`[GeminiService] OpenAI API response error. Status: ${response.status}. Msg: ${errMsg}`);
-        throw new Error(errMsg);
+  if (typeof window === 'undefined' || !window.puter) {
+    throw new Error('Puter.js is not available. Reload the page or connect a Puter account in Settings.');
+  }
+  try {
+    const signedIn = await window.puter.auth.isSignedIn();
+    if (!signedIn) {
+      await window.puter.auth.signIn();
+      if (!(await window.puter.auth.isSignedIn())) {
+        throw new Error('You must connect your Puter account to use AI tutoring.');
       }
-
-      const data = await response.json();
-      const rawText = data.choices?.[0]?.message?.content;
-      if (!rawText) {
-        console.error(`[GeminiService] OpenAI API returned empty choices.`);
-        throw new Error('Received empty response from the OpenAI API.');
-      }
-      console.log(`[GeminiService] OpenAI API response received successfully. Response length: ${rawText.length} chars.`);
-      return parseAiResponse(rawText);
-    } catch (err) {
-      console.error(`[GeminiService] OpenAI API call failed:`, err);
-      throw new Error(err.message || err, { cause: err });
     }
+
+    const response = await window.puter.ai.chat(apiMessages, { model: selectedModel });
+    const rawText = response?.message?.content || response?.toString() || '';
+    if (!rawText) throw new Error('Received empty response from Puter AI.');
+    return parseAiResponse(rawText);
+  } catch (err) {
+    throw new Error(err.message || err, { cause: err });
   }
-
-  // 2. Puter Keyless Route (if both Gemini and OpenAI keys are missing)
-  if (!apiKey) {
-    if (typeof window !== 'undefined' && window.puter) {
-      try {
-        console.log(`[GeminiService] Puter Keyless route matched. Checking auth state...`);
-        const signedIn = await window.puter.auth.isSignedIn();
-        console.log(`[GeminiService] Puter auth state: signedIn = ${signedIn}`);
-        if (!signedIn) {
-          console.log(`[GeminiService] Puter user not signed in. Triggering signIn popup...`);
-          // Trigger the Puter login popup
-          await window.puter.auth.signIn();
-          const nowSignedIn = await window.puter.auth.isSignedIn();
-          console.log(`[GeminiService] Puter auth state post-popup: signedIn = ${nowSignedIn}`);
-          if (!nowSignedIn) {
-            throw new Error('You must connect your Puter account to use keyless AI tutoring.');
-          }
-        }
-        
-        console.log(`[GeminiService] Dispatching Puter AI chat query. Model: "${selectedModel}". Messages count: ${apiMessages.length}`);
-        // Call the AI chat function using the user's selected model via Puter API
-        const response = await window.puter.ai.chat(apiMessages, { model: selectedModel });
-        const rawText = response?.message?.content || response?.toString() || '';
-        
-        if (!rawText) {
-          console.error(`[GeminiService] Puter AI returned empty response.`);
-          throw new Error('Received empty response from Puter AI API.');
-        }
-        console.log(`[GeminiService] Puter AI response received successfully. Response length: ${rawText.length} chars.`);
-        return parseAiResponse(rawText);
-      } catch (err) {
-        console.error(`[GeminiService] Puter keyless call failed:`, err);
-        throw new Error(err.message || err, { cause: err });
-      }
-    } else {
-      console.error(`[GeminiService] API key missing and Puter.js environment is not available.`);
-      throw new Error('API Key is missing. Please configure it in the settings.');
-    }
-  }
-
-  // 3. Direct Gemini API Route (if Gemini key is configured)
-  const contents = [];
-  foundFirstUser = false;
-  
-  for (const msg of recentHistory) {
-    if (msg.role === 'user') {
-      foundFirstUser = true;
-      contents.push({
-        role: 'user',
-        parts: [{ text: msg.text }]
-      });
-    } else if (msg.role === 'ai' && foundFirstUser) {
-      contents.push({
-        role: 'model',
-        parts: [{ text: msg.text }]
-      });
-    }
-  }
-
-  // Add the current user prompt to contents
-  const lastUserMsg = contents[contents.length - 1];
-  if (lastUserMsg && lastUserMsg.role === 'user') {
-    lastUserMsg.parts[0].text += contextPrompt;
-  }
-
-  const geminiModel = selectedModel?.startsWith('google/') ? selectedModel.replace('google/', '') : 'gemini-2.5-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`;
-  console.log(`[GeminiService] Direct Gemini route matched. Model: "${geminiModel}".`);
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey
-    },
-    body: JSON.stringify({
-      contents: contents,
-      systemInstruction: {
-        parts: [{ text: systemInstruction }]
-      },
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 1500
-      }
-    })
-  });
-
-  if (!response.ok) {
-    const errData = await response.json().catch(() => ({}));
-    const errMsg = errData.error?.message || `HTTP error! status: ${response.status}`;
-    console.error(`[GeminiService] Gemini API response error. Status: ${response.status}. Msg: ${errMsg}`);
-    throw new Error(errMsg);
-  }
-
-  const data = await response.json();
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  
-  if (!rawText) {
-    console.error(`[GeminiService] Gemini API returned empty content Candidates.`);
-    throw new Error('Received empty response from the Gemini API.');
-  }
-
-  console.log(`[GeminiService] Gemini API response received successfully. Response length: ${rawText.length} chars.`);
-  return parseAiResponse(rawText);
 }
