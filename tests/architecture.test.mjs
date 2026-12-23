@@ -21,10 +21,19 @@ import {
 import { normalizeScript, scriptFromText, LAYER_KEYS } from '../src/director/script.js';
 import { createMeshIndex } from '../src/director/meshIndex.js';
 import { simulatorCases } from '../src/clinicalCases.js';
-import { findOrganEntry, findOrganRecord, organDisplayName, ANATOMY_DATASETS, ANATOMY_BY_LAYER } from '../src/lib/anatomyLookup.js';
+import { findOrganEntry, findOrganRecord, organDisplayName } from '../src/lib/anatomyLookup.js';
+import { useAtlasDataStore, ATLAS_LAYERS } from '../src/store/atlasDataStore.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(path.join(here, '..', 'public', 'mesh_manifest.json'), 'utf8'));
+
+// Populate the lazily-loaded atlas registry from the compiled layer files so
+// lookup tests exercise the same records the browser fetches.
+const atlasDir = path.join(here, '..', 'public', 'atlas');
+for (const layer of ATLAS_LAYERS) {
+  const payload = JSON.parse(fs.readFileSync(path.join(atlasDir, layer + '.json'), 'utf8'));
+  useAtlasDataStore.getState().installLayer(layer, payload.records);
+}
 
 // Minimal index: script.js only calls resolve() and findMentions().
 const stubIndex = {
@@ -91,16 +100,11 @@ test('anatomy lookup covers all layers and tolerates duplicate suffixes', () => 
   assert.equal(organDisplayName('Unmapped structure.001'), 'Unmapped structure');
 });
 
-test('every anatomy dataset record maps to at least one real mesh', async () => {  const datasets = [
-    ['anatomyData', await import('../src/AnatomyData.js')],
-    ['skeletonAnatomyData', await import('../src/SkeletonAnatomyData.js')],
-    ['cardioAnatomyData', await import('../src/CardioAnatomyData.js')],
-    ['heartAnatomyData', await import('../src/HeartAnatomyData.js')],
-    ['nervousAnatomyData', await import('../src/NervousAnatomyData.js')],
-    ['visceralAnatomyData', await import('../src/VisceralAnatomyData.js')],
-    ['muscularAnatomyData', await import('../src/MuscularAnatomyData.js')],
-    ['muscularInsertionsData', await import('../src/MuscularInsertionsData.js')],
-  ];
+test('every anatomy dataset record maps to at least one real mesh', () => {
+  const datasets = ATLAS_LAYERS.map((layer) => [
+    layer,
+    useAtlasDataStore.getState().layers[layer],
+  ]);
 
   // Records the atlas does not model as selectable meshes: non-anatomical
   // cutting-plane helpers and whitespace variants of a real mesh. Keep this
@@ -122,12 +126,11 @@ test('every anatomy dataset record maps to at least one real mesh', async () => 
 
   const index = createMeshIndex(manifest);
   const misses = [];
-  for (const [exportName, mod] of datasets) {
-    const data = mod[exportName];
-    assert.ok(data, `${exportName} is exported`);
+  for (const [layer, data] of datasets) {
+    assert.ok(data && Object.keys(data).length > 0, `${layer} is populated`);
     for (const key of Object.keys(data)) {
       if (NON_MESH_RECORDS.has(key)) continue;
-      if (!index.resolve(key).ids.length) misses.push(`${exportName}: ${key}`);
+      if (!index.resolve(key).ids.length) misses.push(`${layer}: ${key}`);
     }
   }
   assert.deepEqual(misses, [], `records with no matching mesh:\n${misses.slice(0, 20).join('\n')}`);
@@ -255,14 +258,41 @@ test('migrated state is safe to read like App.jsx reads it', () => {
   assert.equal(next?.camera, null);
 });
 
-test('ANATOMY_DATASETS and findOrganEntry cover all 8 atlas layers', () => {
+test('atlas store resolves findOrganEntry across all 8 lazily-loaded layers', () => {
   const expectedLayers = ['body', 'skeleton', 'cardio', 'heart', 'nervous', 'visceral', 'muscular', 'muscularInsertions'];
-  assert.deepEqual(ANATOMY_DATASETS.map(([layer]) => layer), expectedLayers);
+  assert.deepEqual(ATLAS_LAYERS, expectedLayers);
   for (const layer of expectedLayers) {
-    const keys = Object.keys(ANATOMY_BY_LAYER[layer]);
+    const keys = Object.keys(useAtlasDataStore.getState().layers[layer]);
     assert.ok(keys.length > 0, `${layer} dataset is non-empty`);
     const entry = findOrganEntry(keys[0]);
     assert.ok(entry?.record, `findOrganEntry resolves ${layer}:${keys[0]}`);
+  }
+});
+
+test('atlas store dedupes loadLayer fetches per layer', async () => {
+  const { useAtlasDataStore: store, resetAtlasDataForTests, setAtlasBaseUrl } = await import('../src/store/atlasDataStore.js');
+  resetAtlasDataForTests();
+  let fetches = 0;
+  const originalFetch = globalThis.fetch;
+  setAtlasBaseUrl('/');
+  globalThis.fetch = async (url) => {
+    fetches++;
+    const payload = { layer: 'heart', version: 1, records: { 'Left atrium': { id: 'Left atrium', name: 'Left atrium' } } };
+    return { ok: true, status: 200, json: async () => payload, url };
+  };
+  try {
+    const [a, b] = await Promise.all([store.getState().loadLayer('heart'), store.getState().loadLayer('heart')]);
+    assert.equal(fetches, 1);
+    assert.equal(a?.['Left atrium']?.name, 'Left atrium');
+    assert.equal(b?.['Left atrium']?.name, 'Left atrium');
+    assert.equal(findOrganRecord('Left atrium')?.name, 'Left atrium');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetAtlasDataForTests();
+    for (const layer of ATLAS_LAYERS) {
+      const payload = JSON.parse(fs.readFileSync(path.join(atlasDir, layer + '.json'), 'utf8'));
+      useAtlasDataStore.getState().installLayer(layer, payload.records);
+    }
   }
 });
 

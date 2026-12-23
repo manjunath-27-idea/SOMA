@@ -1,4 +1,5 @@
 import { useAtlasStore } from '../store/atlasStore';
+import { useAtlasDataStore } from '../store/atlasDataStore';
 import { organDisplayName } from '../lib/anatomyLookup';
 import './RegionReadout.css';
 
@@ -8,6 +9,8 @@ import './RegionReadout.css';
  */
 export function RegionReadout({ activeOrgan, variant = 'desktop' }) {
   const hoveredOrgan = useAtlasStore((s) => s.hoveredOrgan);
+  // Re-render when a lazily-fetched content layer arrives so names resolve.
+  useAtlasDataStore((s) => s.revision);
   const target = hoveredOrgan || activeOrgan;
 
   if (variant === 'desktop') {

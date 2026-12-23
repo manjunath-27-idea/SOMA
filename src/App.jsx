@@ -4,10 +4,10 @@ import { OrbitControls, useProgress } from '@react-three/drei';
 import { Model } from './Model';
 import { getNervousMeshSubsystem, getVisceralMeshSubsystem, PHONICS_A_TO_Z, isGenericTemplateText } from './modelUtils';
 import { CameraControls } from './CameraControls';
-import { systems } from './AnatomyData';
-import { getOrganNode } from './AnatomicalOntology';
+import { systems } from './lib/systems';
 import { migrateLockedState, createLockedStateSnapshot, LOCKED_STATE_KEY, DEFAULT_LAYER_OPACITIES } from './lib/lockedState';
-import { cleanDisplayName, findOrganEntry, findOrganRecord, ANATOMY_DATASETS, ANATOMY_BY_LAYER } from './lib/anatomyLookup';
+import { cleanDisplayName, findOrganEntry, findOrganRecord, getAtlasDatasets } from './lib/anatomyLookup';
+import { useAtlasDataStore, loadAtlasLayers, loadAllAtlasLayers, SYSTEM_TO_LAYER } from './store/atlasDataStore';
 import { SettingsModal } from './components/SettingsModal';
 import { StructureList } from './components/StructureList';
 import { RegionReadout } from './components/RegionReadout';
@@ -299,6 +299,25 @@ function App() {
   const [breathingRate, setBreathingRate] = useState(() => initialLockedState?.visceral?.breathingRate ?? 14);
   const [jawSpeechActive, setJawSpeechActive] = useState(false);
   const [jawSpeechPhoneme, setJawSpeechPhoneme] = useState('sentence');
+
+  // Content is compiled per layer and fetched on demand; subscribing to
+  // `layers` updates lists and names as each JSON arrives.
+  const atlasLayers = useAtlasDataStore((s) => s.layers);
+
+  useEffect(() => {
+    const needed = new Set();
+    if (showBody) needed.add('body');
+    if (showSkeleton) needed.add('skeleton');
+    if (showCardio) needed.add('cardio');
+    if (showHeart) needed.add('heart');
+    if (showNervous) needed.add('nervous');
+    if (showVisceral) needed.add('visceral');
+    if (showMuscular) needed.add('muscular');
+    if (showMuscularInsertions) needed.add('muscularInsertions');
+    const selectedLayer = SYSTEM_TO_LAYER[selectedSystem];
+    needed.add(selectedLayer || 'body');
+    loadAtlasLayers([...needed]);
+  }, [showBody, showSkeleton, showCardio, showHeart, showNervous, showVisceral, showMuscular, showMuscularInsertions, selectedSystem]);
 
   // ---- Scene Director: the AI narrates and the 3D body follows ----
   const [meshIndex, setMeshIndex] = useState(null);
@@ -836,20 +855,12 @@ function App() {
     setInput(`/${label}`);
   };
 
-  const handleSelectSystem = (sys) => {
+  const handleSelectSystem = async (sys) => {
     setSelectedSystem(sys);
 
-    const SYSTEM_TO_LAYER = {
-      Cardiovascular: 'cardio',
-      Heart: 'heart',
-      Nervous: 'nervous',
-      Visceral: 'visceral',
-      Skeleton: 'skeleton',
-      Muscular: 'muscular',
-      'Muscular Insertions': 'muscularInsertions',
-    };
     const layerKey = SYSTEM_TO_LAYER[sys] || 'body';
-    const layerData = ANATOMY_BY_LAYER[layerKey] || {};
+    await loadAtlasLayers([layerKey]);
+    const layerData = useAtlasDataStore.getState().layers[layerKey] || {};
     const organIds = (sys === "Muscular" || sys === "Muscular Insertions")
       ? Object.keys(layerData)
       : Object.keys(layerData).filter(key => layerData[key].system.toLowerCase() === sys.toLowerCase());
@@ -1063,7 +1074,9 @@ function App() {
   };
 
   // Perform search / AI query
-  const findMatchingRegions = (queryText) => {
+  const findMatchingRegions = async (queryText) => {
+    await loadAllAtlasLayers();
+    const datasets = getAtlasDatasets();
     const cleanQuery = queryText.startsWith('/') ? queryText.substring(1).trim().toLowerCase() : queryText.trim().toLowerCase();
     if (!cleanQuery) return [];
 
@@ -1092,7 +1105,7 @@ function App() {
       }
     };
 
-    for (const [, dataset] of ANATOMY_DATASETS) {
+    for (const [, dataset] of datasets) {
       for (const key of Object.keys(dataset)) {
         checkMatch(key, dataset[key]);
       }
@@ -1129,7 +1142,7 @@ function App() {
     if (isPending) return;
 
     // Check if query matches any regions/systems in SOMA
-    const matchedRegions = findMatchingRegions(userText);
+    const matchedRegions = await findMatchingRegions(userText);
 
     if (matchedRegions.length > 0) {
       const allKeys = matchedRegions.flatMap(r => r.keys);
@@ -1152,7 +1165,7 @@ function App() {
       let responseText = `### 🔍 Matches found for "${userText}":\n`;
       matchedRegions.forEach((r) => {
         const data = findOrganRecord(r.keys[0]);
-        if (data) responseText += `* **${r.name}** (${r.system} System): ${data.description}\n`;
+        if (data) responseText += `* **${r.name}** (${r.system} System): ${data.description || 'No reviewed description yet.'}\n`;
       });
 
       responseText += `\n*Note: Found ${matchedRegions.length} matching regions. Click the button below to take an interactive tour.*`;
@@ -1213,11 +1226,12 @@ function App() {
         }
 
         if (response.highlight) {
-          const ontologyNode = getOrganNode(response.highlight);
+          await loadAllAtlasLayers();
           const targetHighlight = response.highlight.toLowerCase();
-          let matchedNode = ontologyNode ? ontologyNode.id : null;
+          const exactEntry = findOrganEntry(response.highlight);
+          let matchedNode = exactEntry ? exactEntry.record.id : null;
           if (!matchedNode) {
-            for (const [, dataset] of ANATOMY_DATASETS) {
+            for (const [, dataset] of getAtlasDatasets()) {
               const found = Object.keys(dataset).find(
                 key => key.toLowerCase() === targetHighlight || key.toLowerCase().includes(targetHighlight)
               );
@@ -1248,14 +1262,14 @@ function App() {
           ...newMessages,
           { role: 'ai', text: `**Error calling ${providerName}:** ${error.message}\n\n*Falling back to offline dictionary search.*` }
         ]);
-        triggerOfflineSearch(userText, newMessages);
+        await triggerOfflineSearch(userText, newMessages);
       } finally {
         setIsPending(false);
       }
     } else {
       // OFFLINE MODE: Local dictionary lookup
-      setTimeout(() => {
-        triggerOfflineSearch(userText, newMessages);
+      setTimeout(async () => {
+        await triggerOfflineSearch(userText, newMessages);
         setIsPending(false);
       }, 500);
     }
@@ -1272,7 +1286,9 @@ function App() {
   };
 
   // Search local knowledge base for matches
-  const triggerOfflineSearch = (query, currentMessages) => {
+  const triggerOfflineSearch = async (query, currentMessages) => {
+    await loadAllAtlasLayers();
+    const datasets = getAtlasDatasets();
     const lowerQuery = query.toLowerCase();
 
     // 1. Detect query intent
@@ -1284,7 +1300,7 @@ function App() {
     let matchScore = 0;
 
     // Score every dataset the same way. Ties keep the first (body → … → insertions).
-    for (const [, dataset] of ANATOMY_DATASETS) {
+    for (const [, dataset] of datasets) {
       for (const key of Object.keys(dataset)) {
         const item = dataset[key];
         if (!item?.name) continue;
@@ -1310,11 +1326,12 @@ function App() {
       setActiveOrgan(bestMatchKey);
       setHighlightedOrgans([bestMatchKey]); // Highlight the organ
 
-      const fnText = isGenericTemplateText(data.function)
-        ? 'No detailed functional summary available yet for this structure.'
+      const descText = data.description || 'No reviewed description has been written for this structure yet.';
+      const fnText = (!data.function || isGenericTemplateText(data.function))
+        ? 'No reviewed functional summary is available yet for this structure.'
         : data.function;
-      const clinText = isGenericTemplateText(data.clinical)
-        ? 'No specific clinical notes available yet for this structure.'
+      const clinText = (!data.clinical || isGenericTemplateText(data.clinical))
+        ? 'No reviewed clinical notes are available yet for this structure.'
         : data.clinical;
 
       let responseText;
@@ -1325,7 +1342,7 @@ function App() {
 
 ---
 **Overview:**
-${data.description}
+${descText}
 
 **Functional Role:**
 ${fnText}
@@ -1337,7 +1354,7 @@ ${fnText}
 
 ---
 **Overview:**
-${data.description}
+${descText}
 
 **Clinical Significance:**
 ${clinText}
@@ -1345,7 +1362,7 @@ ${clinText}
       } else {
         responseText = `### 📘 ${data.name} (${data.system} System)
 **Description:**
-${data.description}
+${descText}
 
 **Function:**
 ${fnText}
@@ -1378,7 +1395,7 @@ ${clinText}
           }
         };
 
-        for (const [, dataset] of ANATOMY_DATASETS) {
+        for (const [, dataset] of datasets) {
           Object.keys(dataset).forEach(key => checkSuggest(key, dataset[key]));
         }
         suggestions.sort((a, b) => b.score - a.score);
@@ -1414,50 +1431,50 @@ ${clinText}
   // Helper to get meshes belonging to the selected system from active layers.
   // Memoised: Object.values over the full anatomy datasets is expensive and used
   // to run on every hover-driven render.
-  const bodyMeshes = useMemo(() => (showBody ? Object.values(ANATOMY_BY_LAYER.body).filter(
+  const bodyMeshes = useMemo(() => (showBody ? Object.values(atlasLayers.body || {}).filter(
     item => item.system === selectedSystem
-  ) : []), [showBody, selectedSystem]);
+  ) : []), [showBody, selectedSystem, atlasLayers]);
 
-  const skeletonMeshes = useMemo(() => (showSkeleton ? Object.values(ANATOMY_BY_LAYER.skeleton).filter(
+  const skeletonMeshes = useMemo(() => (showSkeleton ? Object.values(atlasLayers.skeleton || {}).filter(
     item => item.system === selectedSystem
-  ) : []), [showSkeleton, selectedSystem]);
+  ) : []), [showSkeleton, selectedSystem, atlasLayers]);
 
-  const cardioMeshes = useMemo(() => (showCardio ? Object.values(ANATOMY_BY_LAYER.cardio).filter(
+  const cardioMeshes = useMemo(() => (showCardio ? Object.values(atlasLayers.cardio || {}).filter(
     item => item.system === selectedSystem
-  ) : []), [showCardio, selectedSystem]);
+  ) : []), [showCardio, selectedSystem, atlasLayers]);
 
-  const heartMeshes = useMemo(() => (showHeart ? Object.values(ANATOMY_BY_LAYER.heart).filter(
+  const heartMeshes = useMemo(() => (showHeart ? Object.values(atlasLayers.heart || {}).filter(
     item => item.system === selectedSystem
-  ) : []), [showHeart, selectedSystem]);
+  ) : []), [showHeart, selectedSystem, atlasLayers]);
 
-  const nervousMeshes = useMemo(() => (showNervous ? Object.values(ANATOMY_BY_LAYER.nervous).filter(
+  const nervousMeshes = useMemo(() => (showNervous ? Object.values(atlasLayers.nervous || {}).filter(
     item => {
       if (item.system !== selectedSystem) return false;
       const sub = getNervousMeshSubsystem(item.id || item.name);
       return !nervousSubsystems || nervousSubsystems[sub] !== false;
     }
-  ) : []), [showNervous, selectedSystem, nervousSubsystems]);
+  ) : []), [showNervous, selectedSystem, nervousSubsystems, atlasLayers]);
 
-  const visceralMeshes = useMemo(() => (showVisceral ? Object.values(ANATOMY_BY_LAYER.visceral).filter(
+  const visceralMeshes = useMemo(() => (showVisceral ? Object.values(atlasLayers.visceral || {}).filter(
     item => {
       if (item.system !== selectedSystem) return false;
       const sub = getVisceralMeshSubsystem(item.id || item.name);
       return !visceralSubsystems || visceralSubsystems[sub] !== false;
     }
-  ) : []), [showVisceral, selectedSystem, visceralSubsystems]);
+  ) : []), [showVisceral, selectedSystem, visceralSubsystems, atlasLayers]);
 
-  const muscularMeshes = useMemo(() => (showMuscular ? Object.values(ANATOMY_BY_LAYER.muscular) : []), [showMuscular]);
-  const muscularInsertionsMeshes = useMemo(() => (showMuscularInsertions ? Object.values(ANATOMY_BY_LAYER.muscularInsertions) : []), [showMuscularInsertions]);
+  const muscularMeshes = useMemo(() => (showMuscular ? Object.values(atlasLayers.muscular || {}) : []), [showMuscular, atlasLayers]);
+  const muscularInsertionsMeshes = useMemo(() => (showMuscularInsertions ? Object.values(atlasLayers.muscularInsertions || {}) : []), [showMuscularInsertions, atlasLayers]);
 
   const systemMeshes = useMemo(() => (
     selectedSystem === "Cardiovascular" ? cardioMeshes :
       (selectedSystem === "Heart" ? heartMeshes :
         (selectedSystem === "Nervous" ? nervousMeshes :
           (selectedSystem === "Visceral" ? visceralMeshes :
-            (selectedSystem === "Muscular" ? (muscularMeshes.length > 0 ? muscularMeshes : Object.values(ANATOMY_BY_LAYER.muscular)) :
-              (selectedSystem === "Muscular Insertions" ? (muscularInsertionsMeshes.length > 0 ? muscularInsertionsMeshes : Object.values(ANATOMY_BY_LAYER.muscularInsertions)) :
-                (selectedSystem === "Skeleton" ? (skeletonMeshes.length > 0 ? skeletonMeshes : Object.values(ANATOMY_BY_LAYER.skeleton)) : bodyMeshes))))))
-  ), [selectedSystem, cardioMeshes, heartMeshes, nervousMeshes, visceralMeshes, muscularMeshes, muscularInsertionsMeshes, skeletonMeshes, bodyMeshes]);
+            (selectedSystem === "Muscular" ? (muscularMeshes.length > 0 ? muscularMeshes : Object.values(atlasLayers.muscular || {})) :
+              (selectedSystem === "Muscular Insertions" ? (muscularInsertionsMeshes.length > 0 ? muscularInsertionsMeshes : Object.values(atlasLayers.muscularInsertions || {})) :
+                (selectedSystem === "Skeleton" ? (skeletonMeshes.length > 0 ? skeletonMeshes : Object.values(atlasLayers.skeleton || {})) : bodyMeshes))))))
+  ), [selectedSystem, cardioMeshes, heartMeshes, nervousMeshes, visceralMeshes, muscularMeshes, muscularInsertionsMeshes, skeletonMeshes, bodyMeshes, atlasLayers]);
 
   // Locks and remembers the current state and 3D camera position of all activated GLB models
   const handleToggleLockState = () => {
