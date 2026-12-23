@@ -147,7 +147,7 @@ SOMA/
 │   ├── Visceral_systems.glb          # 14.2 MiB  digestive, respiratory, urinary, endocrine, reproductive
 │   ├── Muscular_system.glb           # 25.3 MiB  skeletal muscles, tendons, aponeuroses, bursae
 │   ├── Muscular_insertions.glb       # 15.9 MiB  muscle origins & insertions
-│   ├── favicon.svg, icons.svg
+│   ├── favicon.svg
 │   └── extracted_texts/              # RAG corpus (.txt) + file_index.json
 │       └── 1.Licence                 # upstream data licence text
 └── src/
@@ -171,7 +171,7 @@ SOMA/
     └── components/WebGLBoundary.jsx  # keeps GPU/WebGL failures inside the viewport
 ```
 
-Design docs kept in the repo root: `heart.md` (heartbeat math), `glb.md` (nervous-system asset), `walkthrough.md` (historical development log), `SOMA_Code_Guide.md` (older code guide, partly outdated). Large reference metadata (`SkeletonJoints_metadata.json`, etc.) now lives in `tools/reference/` and is not part of the app bundle.
+Design docs kept in the repo root: `heart.md` (heartbeat math), `glb.md` (nervous-system asset), `walkthrough.md` (historical development log), `SOMA_Code_Guide.md` (older code guide, partly outdated). Large export metadata (`SkeletonJoints_metadata.json`, etc.) and duplicate/unindexed text corpus files are not tracked in git; local copies live under the gitignored `_local/` folder.
 
 ---
 
@@ -358,7 +358,7 @@ npm run lint       # ESLint
 ## 10. Extending SOMA
 
 1. **Add a 3D layer**: place the GLB in `public/`, add a `<GlbLayer>` entry in `Model.jsx`, add its `*AnatomyData.js`, and wire visibility/opacity/selection into `App.jsx` and `modelUtils.js` (plus `LAYERS` in `tools/build-mesh-manifest.mjs`, then run `npm run manifest`).
-2. **Add RAG knowledge**: add `.txt` files under `public/extracted_texts/` and register them in `file_index.json`.
+2. **Add RAG knowledge**: add `.txt` files under `public/extracted_texts/` and register them in `file_index.json` (the corpus is flat at the folder root; only indexed files are served to the browser).
 3. **Add an AI command**: document it in `[COMMANDS_PROTOCOL]` (`GeminiService.js`), map it in `executeAICommands()`, and handle it in `dispatch()` (`App.jsx`).
 4. **Add a clinical case**: append to `simulatorCases` in `src/clinicalCases.js`. `tests/architecture.test.mjs` checks that its `targetNode` exists in `mesh_manifest.json`.
 

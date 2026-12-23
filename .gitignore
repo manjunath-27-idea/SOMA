@@ -29,6 +29,9 @@ process.md
 # Local scripts
 start_server.bat
 
+# Local-only files and archived unused assets (never committed)
+_local/
+
 # Uncompressed models and backups
 *.uncompressed.glb
 *.bak
