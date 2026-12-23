@@ -1624,6 +1624,9 @@ ${clinText}
           showLayerExplosion={showLayerExplosion}
           onToggleLayerExplosion={handleToggleLayerExplosion}
           onResetCamera={handleResetCamera}
+          isStateLocked={isStateLocked}
+          onToggleLockState={handleToggleLockState}
+          onClearLockState={handleClearLockState}
         />
 
         {/* 3D Canvas */}

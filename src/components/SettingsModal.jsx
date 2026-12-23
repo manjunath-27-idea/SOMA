@@ -20,7 +20,7 @@ export function SettingsModal({
 
   return (
     <div role="dialog" aria-modal="true" aria-label="AI Tutor Settings" style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', background: 'rgba(15, 23, 42, 0.3)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <div style={{ background: '#ffffff', width: '90%', maxWidth: '420px', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)' }}>
+      <div style={{ background: '#ffffff', width: '90%', maxWidth: '420px', maxHeight: '90vh', overflowY: 'auto', boxSizing: 'border-box', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)' }}>
         <h3 style={{ margin: '0 0 10px 0', fontSize: '18px', fontWeight: '700', color: '#0f172a' }}>AI Tutor Settings</h3>
         <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
           Connect your Puter profile to enable keyless AI tutoring and 3D narration. SOMA does not store or send provider API keys from the browser.

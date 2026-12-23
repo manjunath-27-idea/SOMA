@@ -1,4 +1,4 @@
-import { Layers, Lock, Unlock, Play, Pause, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Layers, Lock, Unlock, X, Play, Pause, ChevronLeft, ChevronRight } from 'lucide-react';
 import { RegionReadout } from './RegionReadout';
 
 export function MobileCanvasControls({
@@ -7,15 +7,34 @@ export function MobileCanvasControls({
   showLayerExplosion,
   onToggleLayerExplosion,
   onResetCamera,
+  isStateLocked,
+  onToggleLockState,
+  onClearLockState,
 }) {
   if (!isMobile) return null;
+
+  const controlButtonStyle = (active) => ({
+    padding: '8px 12px',
+    background: active ? '#eff6ff' : '#ffffff',
+    border: active ? '1px solid #3b82f6' : '1px solid #cbd5e1',
+    color: active ? '#1d4ed8' : '#475569',
+    borderRadius: '6px',
+    fontSize: '12px',
+    fontWeight: '600',
+    cursor: 'pointer',
+    boxShadow: active ? '0 0 0 1px #3b82f6' : '0 1px 3px rgba(0, 0, 0, 0.05)',
+    whiteSpace: 'nowrap',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '4px'
+  });
 
   return (
     <>
       {/* Floating Tooltip/Hover Banner - Only on Mobile view */}
       <RegionReadout activeOrgan={activeOrgan} variant="mobile" />
 
-      {/* Reset View Button - Only on Mobile view */}
+      {/* Canvas Controls - Only on Mobile view */}
       <div style={{
         position: 'absolute',
         top: '16px',
@@ -23,47 +42,46 @@ export function MobileCanvasControls({
         right: '16px',
         zIndex: 10,
         display: 'flex',
-        gap: '8px',
-        alignItems: 'center'
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        gap: '6px'
       }}>
-        <button
-          onClick={onToggleLayerExplosion}
-          style={{
-            padding: '8px 12px',
-            background: showLayerExplosion ? '#eff6ff' : '#ffffff',
-            border: showLayerExplosion ? '1px solid #3b82f6' : '1px solid #cbd5e1',
-            color: showLayerExplosion ? '#1d4ed8' : '#475569',
-            borderRadius: '6px',
-            fontSize: '12px',
-            fontWeight: '600',
-            cursor: 'pointer',
-            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
-            whiteSpace: 'nowrap',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px'
-          }}
-        >
-          <Layers size={14} color={showLayerExplosion ? '#2563eb' : '#475569'} />
-          <span>Layers</span>
-        </button>
-        <button
-          onClick={onResetCamera}
-          style={{
-            padding: '8px 12px',
-            background: '#ffffff',
-            border: '1px solid #cbd5e1',
-            color: '#475569',
-            borderRadius: '6px',
-            fontSize: '12px',
-            fontWeight: '600',
-            cursor: 'pointer',
-            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.05)',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          Reset View
-        </button>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <button
+            onClick={onToggleLayerExplosion}
+            style={controlButtonStyle(showLayerExplosion)}
+          >
+            <Layers size={14} color={showLayerExplosion ? '#2563eb' : '#475569'} />
+            <span>Layers</span>
+          </button>
+          <button
+            onClick={onResetCamera}
+            style={controlButtonStyle(false)}
+          >
+            Reset View
+          </button>
+        </div>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <button
+            onClick={onToggleLockState}
+            title={isStateLocked ? "3D Model State & Camera Position Locked! Click to update lock." : "Lock current 3D models state & camera view (remembers on refresh)"}
+            aria-label={isStateLocked ? "State locked — update lock" : "Lock state"}
+            style={controlButtonStyle(isStateLocked)}
+          >
+            {isStateLocked ? <Lock size={14} color="#2563eb" /> : <Unlock size={14} />}
+            <span>{isStateLocked ? 'Locked' : 'Lock'}</span>
+          </button>
+          {isStateLocked && (
+            <button
+              onClick={onClearLockState}
+              title="Unlock and clear saved position"
+              aria-label="Unlock and clear saved position"
+              style={{ ...controlButtonStyle(false), padding: '8px', color: '#64748b' }}
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
       </div>
     </>
   );
