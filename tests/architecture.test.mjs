@@ -21,7 +21,7 @@ import {
 import { normalizeScript, scriptFromText, LAYER_KEYS } from '../src/director/script.js';
 import { createMeshIndex } from '../src/director/meshIndex.js';
 import { simulatorCases } from '../src/clinicalCases.js';
-import { findOrganRecord, organDisplayName } from '../src/lib/anatomyLookup.js';
+import { findOrganEntry, findOrganRecord, organDisplayName, ANATOMY_DATASETS, ANATOMY_BY_LAYER } from '../src/lib/anatomyLookup.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(fs.readFileSync(path.join(here, '..', 'public', 'mesh_manifest.json'), 'utf8'));
@@ -253,4 +253,27 @@ test('migrated state is safe to read like App.jsx reads it', () => {
   assert.equal(next?.clipping?.clipX, 0);
   assert.equal(next?.heart?.enableArrhythmia, 'none');
   assert.equal(next?.camera, null);
+});
+
+test('ANATOMY_DATASETS and findOrganEntry cover all 8 atlas layers', () => {
+  const expectedLayers = ['body', 'skeleton', 'cardio', 'heart', 'nervous', 'visceral', 'muscular', 'muscularInsertions'];
+  assert.deepEqual(ANATOMY_DATASETS.map(([layer]) => layer), expectedLayers);
+  for (const layer of expectedLayers) {
+    const keys = Object.keys(ANATOMY_BY_LAYER[layer]);
+    assert.ok(keys.length > 0, `${layer} dataset is non-empty`);
+    const entry = findOrganEntry(keys[0]);
+    assert.ok(entry?.record, `findOrganEntry resolves ${layer}:${keys[0]}`);
+  }
+});
+
+test('atlas store dedupes hover updates so pointer moves do not spam subscribers', async () => {
+  const { useAtlasStore } = await import('../src/store/atlasStore.js');
+  const seen = [];
+  const unsubscribe = useAtlasStore.subscribe((state) => seen.push(state.hoveredOrgan));
+  useAtlasStore.getState().setHoveredOrgan('Heart');
+  useAtlasStore.getState().setHoveredOrgan('Heart');
+  useAtlasStore.getState().clearHoveredOrgan();
+  useAtlasStore.getState().clearHoveredOrgan();
+  unsubscribe();
+  assert.deepEqual(seen, ['Heart', null]);
 });

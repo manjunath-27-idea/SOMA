@@ -1,0 +1,50 @@
+.region-readout {
+  display: flex;
+  flex-direction: column;
+}
+
+.region-readout__eyebrow {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #94a3b8;
+  letter-spacing: 0.05em;
+  line-height: 1.2;
+}
+
+.region-readout__name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.region-readout--desktop {
+  justify-content: center;
+  padding-bottom: 8px;
+  flex: 1;
+  padding-left: 24px;
+  padding-right: 20px;
+  overflow: hidden;
+}
+
+.region-readout--mobile {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #e2e8f0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  gap: 2px;
+  pointer-events: none;
+}
+
+.region-readout--mobile .region-readout__eyebrow {
+  font-size: 10px;
+}

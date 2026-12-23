@@ -30,6 +30,9 @@ const DATASETS = [
   ['muscularInsertions', muscularInsertionsData],
 ];
 
+export const ANATOMY_DATASETS = DATASETS;
+export const ANATOMY_BY_LAYER = Object.fromEntries(DATASETS);
+
 /** id -> { record, layer } */
 const byKey = new Map();
 /** canonicalMeshKey(id) -> { record, layer } */

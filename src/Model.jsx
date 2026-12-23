@@ -10,6 +10,7 @@ import {
   getLayerExplosionOffset
 } from './modelUtils';
 import { normalizeMeshName } from './lib/meshName';
+import { useAtlasStore } from './store/atlasStore';
 
 // Custom Fresnel / Rim-lit Glowing Silhouette Skin Shader
 const FresnelShader = {
@@ -1162,9 +1163,7 @@ function HeartModel({ showHeart, ...props }) {
 
 export function Model({
   activeOrgan,
-  hoveredOrgan,
   onSelectOrgan,
-  onHoverOrgan,
   highlightedOrgans = [],
   cursorOrgans = [],
   showBody = true,
@@ -1267,6 +1266,11 @@ export function Model({
   // Body is the default view and small enough to load eagerly. Every other
   // layer is fetched by a <GlbLayer> only after its switch is turned on.
   const { scene } = useGLTF(getGlbUrl('human_model.glb'));
+  // Hover is transient interaction state: read it from the store so pointer
+  // moves re-render the scene, not App.jsx.
+  const hoveredOrgan = useAtlasStore((s) => s.hoveredOrgan);
+  const onHoverOrgan = useAtlasStore((s) => s.setHoveredOrgan);
+
   const [layerScenes, setLayerScenes] = useState({});
   const registerLayer = useCallback((layer, loadedScene) => {
     setLayerScenes((prev) => (prev[layer] === loadedScene ? prev : { ...prev, [layer]: loadedScene }));

@@ -2,35 +2,17 @@ import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, useProgress } from '@react-three/drei';
 import { Model } from './Model';
-import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getMuscularGroup, PHONICS_A_TO_Z, isGenericTemplateText } from './modelUtils';
+import { getNervousMeshSubsystem, getVisceralMeshSubsystem, PHONICS_A_TO_Z, isGenericTemplateText } from './modelUtils';
 import { CameraControls } from './CameraControls';
-import { anatomyData, systems } from './AnatomyData';
-import { skeletonAnatomyData } from './SkeletonAnatomyData';
-import { cardioAnatomyData } from './CardioAnatomyData';
-import { heartAnatomyData } from './HeartAnatomyData';
-import { nervousAnatomyData } from './NervousAnatomyData';
-import { visceralAnatomyData } from './VisceralAnatomyData';
-import { muscularAnatomyData } from './MuscularAnatomyData';
-import { muscularInsertionsData } from './MuscularInsertionsData';
+import { systems } from './AnatomyData';
 import { getOrganNode } from './AnatomicalOntology';
 import { migrateLockedState, createLockedStateSnapshot, LOCKED_STATE_KEY, DEFAULT_LAYER_OPACITIES } from './lib/lockedState';
-import { cleanDisplayName, findOrganRecord } from './lib/anatomyLookup';
+import { cleanDisplayName, findOrganEntry, findOrganRecord, ANATOMY_DATASETS, ANATOMY_BY_LAYER } from './lib/anatomyLookup';
+import { SettingsModal } from './components/SettingsModal';
+import { StructureList } from './components/StructureList';
+import { RegionReadout } from './components/RegionReadout';
 
 const allSystems = [...systems, "Skeleton", "Cardiovascular", "Heart", "Nervous", "Visceral", "Muscular", "Muscular Insertions"];
-
-// Every atlas dataset, in the order the offline search should prefer them.
-// Keeping this list in one place is why muscular + insertions are searchable
-// (they used to be missing from the offline dictionary entirely).
-const ANATOMY_SOURCES = [
-  ['body', anatomyData],
-  ['skeleton', skeletonAnatomyData],
-  ['cardio', cardioAnatomyData],
-  ['heart', heartAnatomyData],
-  ['nervous', nervousAnatomyData],
-  ['visceral', visceralAnatomyData],
-  ['muscular', muscularAnatomyData],
-  ['muscularInsertions', muscularInsertionsData],
-];
 
 // Dynamic directional light that follows the camera position to keep the focused side illuminated
 function CameraLight() {
@@ -156,7 +138,6 @@ function App() {
   const [isListening, setIsListening] = useState(false);
   const speechRecognitionRef = useRef(null);
   const [activeOrgan, setActiveOrgan] = useState(() => initialLockedState?.organ?.activeOrgan || null);
-  const [hoveredOrgan, setHoveredOrgan] = useState(null);
   const [highlightedOrgans, setHighlightedOrgans] = useState(() => initialLockedState?.organ?.highlightedOrgans || []);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('soma_gemini_api_key') || '');
   const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('soma_openai_api_key') || '');
@@ -858,35 +839,20 @@ function App() {
   const handleSelectSystem = (sys) => {
     setSelectedSystem(sys);
 
-    // Highlight all organs in this system (body, skeleton, cardio, or heart)
-    const bodyOrganIds = Object.keys(anatomyData).filter(
-      key => anatomyData[key].system.toLowerCase() === sys.toLowerCase()
-    );
-    const skeletonOrganIds = Object.keys(skeletonAnatomyData).filter(
-      key => skeletonAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
-    );
-    const cardioOrganIds = Object.keys(cardioAnatomyData).filter(
-      key => cardioAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
-    );
-    const heartOrganIds = Object.keys(heartAnatomyData).filter(
-      key => heartAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
-    );
-    const nervousOrganIds = Object.keys(nervousAnatomyData).filter(
-      key => nervousAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
-    );
-    const visceralOrganIds = Object.keys(visceralAnatomyData).filter(
-      key => visceralAnatomyData[key].system.toLowerCase() === sys.toLowerCase()
-    );
-    const muscularOrganIds = Object.keys(muscularAnatomyData);
-    const muscularInsOrganIds = Object.keys(muscularInsertionsData);
-
-    const organIds = sys === "Cardiovascular" ? cardioOrganIds :
-      (sys === "Heart" ? heartOrganIds :
-        (sys === "Nervous" ? nervousOrganIds :
-          (sys === "Visceral" ? visceralOrganIds :
-            (sys === "Skeleton" ? skeletonOrganIds :
-              (sys === "Muscular" ? muscularOrganIds :
-                (sys === "Muscular Insertions" ? muscularInsOrganIds : bodyOrganIds))))));
+    const SYSTEM_TO_LAYER = {
+      Cardiovascular: 'cardio',
+      Heart: 'heart',
+      Nervous: 'nervous',
+      Visceral: 'visceral',
+      Skeleton: 'skeleton',
+      Muscular: 'muscular',
+      'Muscular Insertions': 'muscularInsertions',
+    };
+    const layerKey = SYSTEM_TO_LAYER[sys] || 'body';
+    const layerData = ANATOMY_BY_LAYER[layerKey] || {};
+    const organIds = (sys === "Muscular" || sys === "Muscular Insertions")
+      ? Object.keys(layerData)
+      : Object.keys(layerData).filter(key => layerData[key].system.toLowerCase() === sys.toLowerCase());
 
     if (sys === "Cardiovascular") {
       setShowCardio(true);
@@ -1066,25 +1032,24 @@ function App() {
         );
       };
 
-      if (heartAnatomyData[organId] || isHeartName(organId)) {
-        setShowHeart(true);
-      } else if (cardioAnatomyData[organId]) {
-        setShowCardio(true);
-      } else if (nervousAnatomyData[organId]) {
-        setShowNervous(true);
-      } else if (visceralAnatomyData[organId]) {
-        setShowVisceral(true);
-      } else if (skeletonAnatomyData[organId]) {
-        setShowSkeleton(true);
-      } else if (muscularAnatomyData[organId]) {
-        setShowMuscular(true);
-      } else if (muscularInsertionsData[organId]) {
-        setShowMuscularInsertions(true);
+      const entry = findOrganEntry(organId);
+      const layer = entry?.layer || (isHeartName(organId) ? 'heart' : null);
+      const LAYER_SHOW_SETTERS = {
+        heart: setShowHeart,
+        cardio: setShowCardio,
+        nervous: setShowNervous,
+        visceral: setShowVisceral,
+        skeleton: setShowSkeleton,
+        muscular: setShowMuscular,
+        muscularInsertions: setShowMuscularInsertions,
+      };
+      if (layer && LAYER_SHOW_SETTERS[layer]) {
+        LAYER_SHOW_SETTERS[layer](true);
       }
     }
 
     // If the organ exists in our database, add a clean informational note in the chat
-    const data = anatomyData[organId] || skeletonAnatomyData[organId] || cardioAnatomyData[organId] || heartAnatomyData[organId] || nervousAnatomyData[organId] || visceralAnatomyData[organId];
+    const data = findOrganRecord(organId);
     if (data) {
       setInput(`/${data.name}`);
       setMessages((prev) => [
@@ -1127,12 +1092,11 @@ function App() {
       }
     };
 
-    Object.keys(anatomyData).forEach(key => checkMatch(key, anatomyData[key]));
-    Object.keys(skeletonAnatomyData).forEach(key => checkMatch(key, skeletonAnatomyData[key]));
-    Object.keys(cardioAnatomyData).forEach(key => checkMatch(key, cardioAnatomyData[key]));
-    Object.keys(heartAnatomyData).forEach(key => checkMatch(key, heartAnatomyData[key]));
-    Object.keys(nervousAnatomyData).forEach(key => checkMatch(key, nervousAnatomyData[key]));
-    Object.keys(visceralAnatomyData).forEach(key => checkMatch(key, visceralAnatomyData[key]));
+    for (const [, dataset] of ANATOMY_DATASETS) {
+      for (const key of Object.keys(dataset)) {
+        checkMatch(key, dataset[key]);
+      }
+    }
 
     // Group the keys by their base region (System.RegionName)
     // e.g. group "Head.Frontal region.l.001" and "Head.Frontal region.r.001" together
@@ -1141,7 +1105,8 @@ function App() {
       const parts = key.split('.');
       const baseName = parts.slice(0, 2).join('.'); // "Head.Frontal region"
       if (!grouped[baseName]) {
-        const data = anatomyData[key] || skeletonAnatomyData[key] || cardioAnatomyData[key] || heartAnatomyData[key] || nervousAnatomyData[key] || visceralAnatomyData[key];
+        const data = findOrganRecord(key);
+        if (!data) return;
         const cleanLabel = data.name.replace(/(Left|Right|Central)\s*/i, '');
         grouped[baseName] = {
           name: cleanLabel,
@@ -1186,8 +1151,8 @@ function App() {
       // Build chat response with list of regions and descriptions
       let responseText = `### 🔍 Matches found for "${userText}":\n`;
       matchedRegions.forEach((r) => {
-        const data = anatomyData[r.keys[0]] || skeletonAnatomyData[r.keys[0]] || cardioAnatomyData[r.keys[0]] || heartAnatomyData[r.keys[0]] || nervousAnatomyData[r.keys[0]] || visceralAnatomyData[r.keys[0]];
-        responseText += `* **${r.name}** (${r.system} System): ${data.description}\n`;
+        const data = findOrganRecord(r.keys[0]);
+        if (data) responseText += `* **${r.name}** (${r.system} System): ${data.description}\n`;
       });
 
       responseText += `\n*Note: Found ${matchedRegions.length} matching regions. Click the button below to take an interactive tour.*`;
@@ -1250,27 +1215,18 @@ function App() {
         if (response.highlight) {
           const ontologyNode = getOrganNode(response.highlight);
           const targetHighlight = response.highlight.toLowerCase();
-          const matchedNode = ontologyNode ? ontologyNode.id : (
-            Object.keys(anatomyData).find(
-              key => key.toLowerCase() === targetHighlight ||
-                key.toLowerCase().includes(targetHighlight)
-            ) || Object.keys(skeletonAnatomyData).find(
-              key => key.toLowerCase() === targetHighlight ||
-                key.toLowerCase().includes(targetHighlight)
-            ) || Object.keys(cardioAnatomyData).find(
-              key => key.toLowerCase() === targetHighlight ||
-                key.toLowerCase().includes(targetHighlight)
-            ) || Object.keys(heartAnatomyData).find(
-              key => key.toLowerCase() === targetHighlight ||
-                key.toLowerCase().includes(targetHighlight)
-            ) || Object.keys(nervousAnatomyData).find(
-              key => key.toLowerCase() === targetHighlight ||
-                key.toLowerCase().includes(targetHighlight)
-            ) || Object.keys(visceralAnatomyData).find(
-              key => key.toLowerCase() === targetHighlight ||
-                key.toLowerCase().includes(targetHighlight)
-            )
-          );
+          let matchedNode = ontologyNode ? ontologyNode.id : null;
+          if (!matchedNode) {
+            for (const [, dataset] of ANATOMY_DATASETS) {
+              const found = Object.keys(dataset).find(
+                key => key.toLowerCase() === targetHighlight || key.toLowerCase().includes(targetHighlight)
+              );
+              if (found) {
+                matchedNode = found;
+                break;
+              }
+            }
+          }
           if (matchedNode) {
             if (targetHighlight.includes('heart') || matchedNode.toLowerCase().includes('heart')) {
               setShowHeart(true);
@@ -1328,7 +1284,7 @@ function App() {
     let matchScore = 0;
 
     // Score every dataset the same way. Ties keep the first (body → … → insertions).
-    for (const [, dataset] of ANATOMY_SOURCES) {
+    for (const [, dataset] of ANATOMY_DATASETS) {
       for (const key of Object.keys(dataset)) {
         const item = dataset[key];
         if (!item?.name) continue;
@@ -1422,7 +1378,7 @@ ${clinText}
           }
         };
 
-        for (const [, dataset] of ANATOMY_SOURCES) {
+        for (const [, dataset] of ANATOMY_DATASETS) {
           Object.keys(dataset).forEach(key => checkSuggest(key, dataset[key]));
         }
         suggestions.sort((a, b) => b.score - a.score);
@@ -1458,23 +1414,23 @@ ${clinText}
   // Helper to get meshes belonging to the selected system from active layers.
   // Memoised: Object.values over the full anatomy datasets is expensive and used
   // to run on every hover-driven render.
-  const bodyMeshes = useMemo(() => (showBody ? Object.values(anatomyData).filter(
+  const bodyMeshes = useMemo(() => (showBody ? Object.values(ANATOMY_BY_LAYER.body).filter(
     item => item.system === selectedSystem
   ) : []), [showBody, selectedSystem]);
 
-  const skeletonMeshes = useMemo(() => (showSkeleton ? Object.values(skeletonAnatomyData).filter(
+  const skeletonMeshes = useMemo(() => (showSkeleton ? Object.values(ANATOMY_BY_LAYER.skeleton).filter(
     item => item.system === selectedSystem
   ) : []), [showSkeleton, selectedSystem]);
 
-  const cardioMeshes = useMemo(() => (showCardio ? Object.values(cardioAnatomyData).filter(
+  const cardioMeshes = useMemo(() => (showCardio ? Object.values(ANATOMY_BY_LAYER.cardio).filter(
     item => item.system === selectedSystem
   ) : []), [showCardio, selectedSystem]);
 
-  const heartMeshes = useMemo(() => (showHeart ? Object.values(heartAnatomyData).filter(
+  const heartMeshes = useMemo(() => (showHeart ? Object.values(ANATOMY_BY_LAYER.heart).filter(
     item => item.system === selectedSystem
   ) : []), [showHeart, selectedSystem]);
 
-  const nervousMeshes = useMemo(() => (showNervous ? Object.values(nervousAnatomyData).filter(
+  const nervousMeshes = useMemo(() => (showNervous ? Object.values(ANATOMY_BY_LAYER.nervous).filter(
     item => {
       if (item.system !== selectedSystem) return false;
       const sub = getNervousMeshSubsystem(item.id || item.name);
@@ -1482,7 +1438,7 @@ ${clinText}
     }
   ) : []), [showNervous, selectedSystem, nervousSubsystems]);
 
-  const visceralMeshes = useMemo(() => (showVisceral ? Object.values(visceralAnatomyData).filter(
+  const visceralMeshes = useMemo(() => (showVisceral ? Object.values(ANATOMY_BY_LAYER.visceral).filter(
     item => {
       if (item.system !== selectedSystem) return false;
       const sub = getVisceralMeshSubsystem(item.id || item.name);
@@ -1490,17 +1446,17 @@ ${clinText}
     }
   ) : []), [showVisceral, selectedSystem, visceralSubsystems]);
 
-  const muscularMeshes = useMemo(() => (showMuscular ? Object.values(muscularAnatomyData) : []), [showMuscular]);
-  const muscularInsertionsMeshes = useMemo(() => (showMuscularInsertions ? Object.values(muscularInsertionsData) : []), [showMuscularInsertions]);
+  const muscularMeshes = useMemo(() => (showMuscular ? Object.values(ANATOMY_BY_LAYER.muscular) : []), [showMuscular]);
+  const muscularInsertionsMeshes = useMemo(() => (showMuscularInsertions ? Object.values(ANATOMY_BY_LAYER.muscularInsertions) : []), [showMuscularInsertions]);
 
   const systemMeshes = useMemo(() => (
     selectedSystem === "Cardiovascular" ? cardioMeshes :
       (selectedSystem === "Heart" ? heartMeshes :
         (selectedSystem === "Nervous" ? nervousMeshes :
           (selectedSystem === "Visceral" ? visceralMeshes :
-            (selectedSystem === "Muscular" ? (muscularMeshes.length > 0 ? muscularMeshes : Object.values(muscularAnatomyData)) :
-              (selectedSystem === "Muscular Insertions" ? (muscularInsertionsMeshes.length > 0 ? muscularInsertionsMeshes : Object.values(muscularInsertionsData)) :
-                (selectedSystem === "Skeleton" ? (skeletonMeshes.length > 0 ? skeletonMeshes : Object.values(skeletonAnatomyData)) : bodyMeshes))))))
+            (selectedSystem === "Muscular" ? (muscularMeshes.length > 0 ? muscularMeshes : Object.values(ANATOMY_BY_LAYER.muscular)) :
+              (selectedSystem === "Muscular Insertions" ? (muscularInsertionsMeshes.length > 0 ? muscularInsertionsMeshes : Object.values(ANATOMY_BY_LAYER.muscularInsertions)) :
+                (selectedSystem === "Skeleton" ? (skeletonMeshes.length > 0 ? skeletonMeshes : Object.values(ANATOMY_BY_LAYER.skeleton)) : bodyMeshes))))))
   ), [selectedSystem, cardioMeshes, heartMeshes, nervousMeshes, visceralMeshes, muscularMeshes, muscularInsertionsMeshes, skeletonMeshes, bodyMeshes]);
 
   // Locks and remembers the current state and 3D camera position of all activated GLB models
@@ -1754,27 +1710,7 @@ ${clinText}
           </div>
 
           {/* Desktop: Inline Region Info - rendered outside SOMA logo column! */}
-          {(hoveredOrgan || activeOrgan) && (
-            <div style={{
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              paddingBottom: '8px',
-              flex: 1,
-              paddingLeft: '24px',
-              paddingRight: '20px',
-              overflow: 'hidden'
-            }}>
-              <span style={{ fontSize: '9px', fontWeight: '700', textTransform: 'uppercase', color: '#94a3b8', letterSpacing: '0.05em', lineHeight: '1.2' }}>
-                Anatomical Region
-              </span>
-              <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a', lineHeight: '1.2', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {hoveredOrgan ?
-                  (findOrganRecord(hoveredOrgan)?.name || cleanDisplayName(hoveredOrgan)) :
-                  (activeOrgan ? (findOrganRecord(activeOrgan)?.name || cleanDisplayName(activeOrgan)) : '')}
-              </span>
-            </div>
-          )}
+          <RegionReadout activeOrgan={activeOrgan} variant="desktop" />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', height: '100%' }}>
             <button
@@ -2003,18 +1939,7 @@ ${clinText}
       }}>
 
         {/* Floating Tooltip/Hover Banner - Only on Mobile view */}
-        {isMobile && (
-          <div style={{ position: 'absolute', top: '16px', left: '16px', zIndex: 10, background: 'rgba(255, 255, 255, 0.95)', border: '1px solid #e2e8f0', padding: '8px 14px', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.05)', display: 'flex', flexDirection: 'column', gap: '2px', pointerEvents: 'none' }}>
-            <span style={{ fontSize: '10px', textTransform: 'uppercase', fontWeight: '700', color: '#94a3b8' }}>
-              {hoveredOrgan ? 'Hovered Region' : (activeOrgan ? 'Selected Region' : 'Region Info')}
-            </span>
-            <span style={{ fontSize: '14px', fontWeight: '700', color: '#0f172a' }}>
-              {hoveredOrgan ?
-                (findOrganRecord(hoveredOrgan)?.name || cleanDisplayName(hoveredOrgan)) :
-                (activeOrgan ? (findOrganRecord(activeOrgan)?.name || cleanDisplayName(activeOrgan)) : 'None')}
-            </span>
-          </div>
-        )}
+        {isMobile && <RegionReadout activeOrgan={activeOrgan} variant="mobile" />}
 
         {/* Reset View Button - Only on Mobile view */}
         {isMobile && (
@@ -2085,10 +2010,8 @@ ${clinText}
 
             <Model
               activeOrgan={activeOrgan}
-              hoveredOrgan={hoveredOrgan}
-              onSelectOrgan={handleSelectOrgan}
-              onHoverOrgan={setHoveredOrgan}
-              highlightedOrgans={highlightedOrgans}
+                    onSelectOrgan={handleSelectOrgan}
+                    highlightedOrgans={highlightedOrgans}
               cursorOrgans={cursorOrgans}
               showBody={showBody}
               showSkeleton={showSkeleton}
@@ -3458,243 +3381,15 @@ ${clinText}
           </div>
 
           {/* Scrollable list of regions in the selected system */}
-          <div style={{ maxHeight: '340px', overflowY: 'auto', padding: '12px' }}>
-            <div style={{ fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', color: '#94a3b8', marginBottom: '8px', paddingLeft: '8px' }}>
-              {selectedSystem} Regions ({systemMeshes.length})
-            </div>
-            {selectedSystem === "Cardiovascular" ? (
-              // Grouped cardiovascular list
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {['Heart', 'Head & Brain', 'Lungs', 'Kidneys', 'Upper Limbs (Arms/Hands)', 'Lower Limbs (Legs/Feet)', 'Body (Abdomen & Pelvis)', 'Other Vessels'].map((group) => {
-                  const groupMeshes = systemMeshes.filter(mesh => mesh.group === group);
-                  if (groupMeshes.length === 0) return null;
-                  return (
-                    <div key={group} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <div style={{
-                        fontSize: '11px',
-                        fontWeight: '700',
-                        textTransform: 'uppercase',
-                        color: '#475569',
-                        marginTop: '8px',
-                        marginBottom: '4px',
-                        paddingLeft: '8px',
-                        borderLeft: '2px solid #3b82f6',
-                        background: '#f1f5f9',
-                        padding: '4px 8px',
-                        borderRadius: '4px'
-                      }}>
-                        {group} ({groupMeshes.length})
-                      </div>
-                      {groupMeshes.map((mesh) => {
-                        const isSelected = activeOrgan === mesh.id;
-                        const isHovered = hoveredOrgan === mesh.id;
-                        return (
-                          <button
-                            key={mesh.id}
-                            onClick={() => {
-                              handleSelectOrgan(mesh.id);
-                              if (isMobile) setSidebarOpen(false); // Auto-close drawer on select
-                            }}
-                            onMouseEnter={() => setHoveredOrgan(mesh.id)}
-                            onMouseLeave={() => setHoveredOrgan(null)}
-                            style={{
-                              textAlign: 'left',
-                              padding: '6px 12px',
-                              fontSize: '12px',
-                              borderRadius: '6px',
-                              border: 'none',
-                              background: isSelected ? '#3b82f6' : (isHovered ? '#e2e8f0' : 'transparent'),
-                              color: isSelected ? '#ffffff' : '#334155',
-                              cursor: 'pointer',
-                              transition: 'all 0.1s',
-                              fontWeight: isSelected ? '600' : 'normal',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap'
-                            }}
-                          >
-                            {mesh.name.replace(/(Left|Right|Central)\s*/, '')}
-                            <span style={{ fontSize: '10px', float: 'right', opacity: 0.6 }}>
-                              {mesh.side !== 'Central' ? mesh.side[0] : ''}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : selectedSystem === "Muscular" ? (
-              // Grouped muscular system list by region
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {['Head & Neck', 'Chest, Abdomen & Spine', 'Upper Extremity (Shoulder, Arm, Hand)', 'Lower Extremity (Hip, Thigh, Leg, Foot)'].map((group) => {
-                  const groupMeshes = systemMeshes.filter(mesh => getMuscularGroup(mesh.id || mesh.name) === group);
-                  if (groupMeshes.length === 0) return null;
-                  return (
-                    <div key={group} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <div style={{
-                        fontSize: '11px',
-                        fontWeight: '700',
-                        textTransform: 'uppercase',
-                        color: '#475569',
-                        marginTop: '8px',
-                        marginBottom: '4px',
-                        paddingLeft: '8px',
-                        borderLeft: '2px solid #ef4444',
-                        background: '#fef2f2',
-                        padding: '4px 8px',
-                        borderRadius: '4px'
-                      }}>
-                        {group} ({groupMeshes.length})
-                      </div>
-                      {groupMeshes.map((mesh) => {
-                        const isSelected = activeOrgan === mesh.id;
-                        const isHovered = hoveredOrgan === mesh.id;
-                        return (
-                          <button
-                            key={mesh.id}
-                            onClick={() => {
-                              handleSelectOrgan(mesh.id);
-                              if (isMobile) setSidebarOpen(false);
-                            }}
-                            onMouseEnter={() => setHoveredOrgan(mesh.id)}
-                            onMouseLeave={() => setHoveredOrgan(null)}
-                            style={{
-                              textAlign: 'left',
-                              padding: '6px 12px',
-                              fontSize: '12px',
-                              borderRadius: '6px',
-                              border: 'none',
-                              background: isSelected ? '#ef4444' : (isHovered ? '#fee2e2' : 'transparent'),
-                              color: isSelected ? '#ffffff' : '#334155',
-                              cursor: 'pointer',
-                              transition: 'all 0.1s',
-                              fontWeight: isSelected ? '600' : 'normal',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap'
-                            }}
-                          >
-                            {mesh.name.replace(/(Left|Right|Central)\s*/, '')}
-                            <span style={{ fontSize: '10px', float: 'right', opacity: 0.6 }}>
-                              {mesh.side !== 'Central' ? mesh.side[0] : ''}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : selectedSystem === "Muscular Insertions" ? (
-              // Grouped muscular attachments into Origins and Insertions
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {[
-                  { key: 'origin', title: 'Muscle Origins (Bony Anchors)', border: '#dc2626', bg: '#fef2f2', btnHover: '#fee2e2', btnActive: '#dc2626' },
-                  { key: 'insertion', title: 'Muscle Insertions (Distal Tendons)', border: '#2563eb', bg: '#eff6ff', btnHover: '#dbeafe', btnActive: '#2563eb' }
-                ].map((category) => {
-                  const groupMeshes = systemMeshes.filter(mesh => {
-                    const isOrigin = (mesh.id && /\.o(\d*[lr]|$)/i.test(mesh.id)) || (mesh.name && mesh.name.includes('(Origin)'));
-                    return category.key === 'origin' ? isOrigin : !isOrigin;
-                  });
-                  if (groupMeshes.length === 0) return null;
-                  return (
-                    <div key={category.key} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                      <div style={{
-                        fontSize: '11px',
-                        fontWeight: '700',
-                        textTransform: 'uppercase',
-                        color: '#475569',
-                        marginTop: '8px',
-                        marginBottom: '4px',
-                        paddingLeft: '8px',
-                        borderLeft: `2px solid ${category.border}`,
-                        background: category.bg,
-                        padding: '4px 8px',
-                        borderRadius: '4px'
-                      }}>
-                        {category.title} ({groupMeshes.length})
-                      </div>
-                      {groupMeshes.map((mesh) => {
-                        const isSelected = activeOrgan === mesh.id;
-                        const isHovered = hoveredOrgan === mesh.id;
-                        return (
-                          <button
-                            key={mesh.id}
-                            onClick={() => {
-                              handleSelectOrgan(mesh.id);
-                              if (isMobile) setSidebarOpen(false);
-                            }}
-                            onMouseEnter={() => setHoveredOrgan(mesh.id)}
-                            onMouseLeave={() => setHoveredOrgan(null)}
-                            style={{
-                              textAlign: 'left',
-                              padding: '6px 12px',
-                              fontSize: '12px',
-                              borderRadius: '6px',
-                              border: 'none',
-                              background: isSelected ? category.btnActive : (isHovered ? category.btnHover : 'transparent'),
-                              color: isSelected ? '#ffffff' : '#334155',
-                              cursor: 'pointer',
-                              transition: 'all 0.1s',
-                              fontWeight: isSelected ? '600' : 'normal',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap'
-                            }}
-                          >
-                            {mesh.name.replace(/(Left|Right|Central)\s*/, '')}
-                            <span style={{ fontSize: '10px', float: 'right', opacity: 0.6 }}>
-                              {mesh.side !== 'Central' ? mesh.side[0] : ''}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              // Standard flat list
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                {systemMeshes.map((mesh) => {
-                  const isSelected = activeOrgan === mesh.id;
-                  const isHovered = hoveredOrgan === mesh.id;
-                  return (
-                    <button
-                      key={mesh.id}
-                      onClick={() => {
-                        handleSelectOrgan(mesh.id);
-                        if (isMobile) setSidebarOpen(false); // Auto-close drawer on select
-                      }}
-                      onMouseEnter={() => setHoveredOrgan(mesh.id)}
-                      onMouseLeave={() => setHoveredOrgan(null)}
-                      style={{
-                        textAlign: 'left',
-                        padding: '8px 12px',
-                        fontSize: '13px',
-                        borderRadius: '6px',
-                        border: 'none',
-                        background: isSelected ? '#3b82f6' : (isHovered ? '#e2e8f0' : 'transparent'),
-                        color: isSelected ? '#ffffff' : '#334155',
-                        cursor: 'pointer',
-                        transition: 'all 0.1s',
-                        fontWeight: isSelected ? '600' : 'normal',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
-                      {mesh.name.replace(/(Left|Right|Central)\s*/, '')}
-                      <span style={{ fontSize: '10px', float: 'right', opacity: 0.6 }}>
-                        {mesh.side !== 'Central' ? mesh.side[0] : ''}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <StructureList
+            selectedSystem={selectedSystem}
+            meshes={systemMeshes}
+            activeOrgan={activeOrgan}
+            onSelect={(id) => {
+              handleSelectOrgan(id);
+              if (isMobile) setSidebarOpen(false);
+            }}
+          />
         </div>
 
         {/* System Animations Controls */}
@@ -4075,162 +3770,29 @@ ${clinText}
   </div>
 
       {/* SETTINGS DRAWER MODAL */}
-      {showSettings && (
-        <div role="dialog" aria-modal="true" aria-label="AI Tutor Settings" style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', background: 'rgba(15, 23, 42, 0.3)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ background: '#ffffff', width: '90%', maxWidth: '420px', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)' }}>
-            <h3 style={{ margin: '0 0 10px 0', fontSize: '18px', fontWeight: '700', color: '#0f172a' }}>Gemini Tutor Settings</h3>
-            <p style={{ margin: '0 0 16px 0', fontSize: '13px', color: '#64748b', lineHeight: '1.4' }}>
-              Enter your Gemini API Key to enable general reasoning and anatomical queries. The key is stored locally in your browser.
-            </p>
-
-             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Gemini API Key</label>
-              <input
-                type="password"
-                value={settingsKeyInput}
-                onChange={(e) => setSettingsKeyInput(e.target.value)}
-                placeholder="AIzaSy..."
-                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
-                onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-                onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Claude API Key (Optional, best for 3D narration)</label>
-              <input
-                type="password"
-                value={settingsClaudeKeyInput}
-                onChange={(e) => setSettingsClaudeKeyInput(e.target.value)}
-                placeholder="sk-ant-..."
-                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
-                onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-                onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
-              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>OpenAI API Key (Optional)</label>
-              <input
-                type="password"
-                value={settingsOpenaiKeyInput}
-                onChange={(e) => setSettingsOpenaiKeyInput(e.target.value)}
-                placeholder="sk-proj-..."
-                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', boxSizing: 'border-box', outline: 'none' }}
-                onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-                onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '16px' }}>
-              <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569' }}>Preferred AI Tutor Model</label>
-              <select
-                value={settingsModelInput}
-                onChange={(e) => setSettingsModelInput(e.target.value)}
-                style={{ padding: '10px', fontSize: '13px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', outline: 'none', background: '#ffffff', color: '#475569' }}
-              >
-                <optgroup label="Google Gemini (Key or Puter Profile)">
-                  <option value="google/gemini-2.5-flash">Gemini 2.5 Flash (Default)</option>
-                  <option value="google/gemini-2.5-pro">Gemini 2.5 Pro (Clinical Analysis)</option>
-                  <option value="google/gemini-1.5-flash">Gemini 1.5 Flash</option>
-                </optgroup>
-                <optgroup label="OpenAI GPT (OpenAI Key Required)">
-                  <option value="gpt-4o">GPT-4o (Clinical)</option>
-                  <option value="gpt-4o-mini">GPT-4o mini (Fast)</option>
-                </optgroup>
-              </select>
-            </div>
-
-            {/* Puter Account Integration */}
-            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '12px', paddingTop: '12px', marginBottom: '16px' }}>
-              <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>Puter Account Profile</h4>
-              {loadingPuterAuth ? (
-                <p style={{ fontSize: '12px', color: '#64748b' }}>Checking authentication...</p>
-              ) : puterSignedIn ? (
-                <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: '#3b82f6', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: '700', fontSize: '12px' }}>
-                      {puterUser?.username?.charAt(0).toUpperCase() || 'U'}
-                    </div>
-                    <div>
-                      <p style={{ margin: 0, fontSize: '12px', fontWeight: '600', color: '#1e293b' }}>@{puterUser?.username || 'User'}</p>
-                      <p style={{ margin: 0, fontSize: '10px', color: '#64748b' }}>Connected via Puter.js</p>
-                    </div>
-                  </div>
-                  <button
-                    onClick={handlePuterSignOut}
-                    style={{ marginTop: '8px', padding: '5px 10px', fontSize: '11px', fontWeight: '600', color: '#dc2626', background: '#fef2f2', border: '1px solid #fee2e2', borderRadius: '6px', cursor: 'pointer', width: '100%' }}
-                  >
-                    Disconnect Profile
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <p style={{ margin: '0 0 8px 0', fontSize: '11px', color: '#64748b', lineHeight: '1.4' }}>
-                    Authenticate with your Puter profile to get keyless, serverless AI tutoring instantly.
-                  </p>
-                  <button
-                    onClick={handlePuterSignIn}
-                    style={{ padding: '8px 12px', border: 'none', background: '#3b82f6', color: '#ffffff', borderRadius: '6px', fontSize: '12px', fontWeight: '600', cursor: 'pointer', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-                  >
-                    <span>🔑</span> Connect Puter Profile
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Heartbeat volume controls */}
-            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '12px', paddingTop: '12px', marginBottom: '16px' }}>
-              <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>Audio Synthesizer Controls</h4>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: '12px', color: '#475569', fontWeight: '600' }}>Heartbeat Vol ({Math.round(volume * 100)}%)</span>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={volume}
-                  onChange={(e) => {
-                    const v = parseFloat(e.target.value);
-                    setVolume(v);
-                    setAudioVolume(v);
-                  }}
-                  style={{ width: '150px', height: '4px', accentColor: '#3b82f6', cursor: 'pointer' }}
-                />
-              </div>
-            </div>
-
-
-
-            {/* Educational Disclaimer & Data Attribution */}
-            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '12px', paddingTop: '12px', marginBottom: '16px', fontSize: '11px', color: '#64748b', lineHeight: '1.45' }}>
-              <p style={{ margin: '0 0 6px 0', color: '#475569' }}>
-                <strong>Educational Use Only:</strong> SOMA is an educational anatomy tool, not a medical device or diagnostic service. AI responses may contain inaccuracies.
-              </p>
-              <p style={{ margin: 0 }}>
-                <strong>3D Models &amp; Data Attribution:</strong> Derived from <a href="https://www.z-anatomy.com/" target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>Z-Anatomy</a> and <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html" target="_blank" rel="noreferrer" style={{ color: '#2563eb' }}>BodyParts3D</a> (© DBCLS, CC Attribution-Share Alike 2.1 Japan). API keys are stored only in your browser&apos;s localStorage.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', borderTop: '1px solid #e2e8f0', paddingTop: '12px' }}>
-              <button
-                onClick={() => setShowSettings(false)}
-                style={{ padding: '8px 14px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#475569', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  handleSaveApiKey(settingsKeyInput, settingsOpenaiKeyInput, settingsModelInput);
-                }}
-                style={{ padding: '8px 14px', border: 'none', background: '#3b82f6', color: '#ffffff', borderRadius: '6px', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
-              >
-                Save Settings
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SettingsModal
+        show={showSettings}
+        onClose={() => setShowSettings(false)}
+        onSave={() => handleSaveApiKey(settingsKeyInput, settingsOpenaiKeyInput, settingsModelInput)}
+        settingsKeyInput={settingsKeyInput}
+        setSettingsKeyInput={setSettingsKeyInput}
+        settingsClaudeKeyInput={settingsClaudeKeyInput}
+        setSettingsClaudeKeyInput={setSettingsClaudeKeyInput}
+        settingsOpenaiKeyInput={settingsOpenaiKeyInput}
+        setSettingsOpenaiKeyInput={setSettingsOpenaiKeyInput}
+        settingsModelInput={settingsModelInput}
+        setSettingsModelInput={setSettingsModelInput}
+        loadingPuterAuth={loadingPuterAuth}
+        puterSignedIn={puterSignedIn}
+        puterUser={puterUser}
+        onPuterSignIn={handlePuterSignIn}
+        onPuterSignOut={handlePuterSignOut}
+        volume={volume}
+        onVolumeChange={(v) => {
+          setVolume(v);
+          setAudioVolume(v);
+        }}
+      />
 
       {/* Desktop Sidebar Toggle Button removed - Integrated into SOMA Left Header */}
     </div>
