@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "node --test tests/director.test.mjs tests/architecture.test.mjs tests/content.test.mjs tests/lib.test.mjs",
+    "dupes": "node tools/find-duplication.mjs",
     "manifest": "node tools/build-mesh-manifest.mjs",
     "atlas:content": "node tools/build-atlas-content.mjs"
   },
