@@ -2030,6 +2030,7 @@ ${clinText}
                     onSelectOrgan={handleSelectOrgan}
                     highlightedOrgans={highlightedOrgans}
               cursorOrgans={cursorOrgans}
+              mirrorXIds={meshIndex?.mirrorXIds || null}
               showBody={showBody}
               showSkeleton={showSkeleton}
               showCardio={showCardio}

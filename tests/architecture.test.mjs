@@ -8,6 +8,8 @@ import {
   normalizeMeshName,
   normalizeRegionName,
   canonicalMeshKey,
+  canonicalMeshId,
+  parseMeshIdentifier,
   displayMeshName,
   meshNamesMatch,
   systemPrefixOf,
@@ -77,6 +79,51 @@ test('normalizeRegionName is side-insensitive (camera), normalizeMeshName is not
   assert.equal(normalizeMeshName('Left femur.l.001'), 'left femur');
 });
 
+test('parseMeshIdentifier decodes Blender artifacts into side, part and canonical key', () => {
+  const frontal = parseMeshIdentifier('Head.Frontal region.l.001', 'body');
+  assert.equal(frontal.label, 'Head.Frontal region');
+  assert.equal(frontal.side, 'left');
+  assert.equal(frontal.duplicate, '001');
+  assert.equal(frontal.canonical, 'body:frontal-region:left');
+
+  const insert = parseMeshIdentifier('Rectus abdominis muscle.er', 'muscularInsertions');
+  assert.equal(insert.side, 'right');
+  assert.equal(insert.part, 'insertion');
+  assert.equal(insert.canonical, 'muscularInsertions:rectus-abdominis-muscle:right:insertion');
+
+  const origin = parseMeshIdentifier('Sternocostal head of pectoralis major muscle.e1r', 'muscularInsertions');
+  assert.equal(origin.part, 'insertion');
+  assert.equal(origin.partIndex, '1');
+  assert.equal(origin.side, 'right');
+
+  const labelled = parseMeshIdentifier('Left atrium', 'heart');
+  assert.equal(labelled.label, 'Left atrium');
+  assert.equal(labelled.side, 'left');
+  assert.equal(labelled.canonical, 'heart:atrium:left');
+
+  const messy = parseMeshIdentifier(' Posterior transverse collateral sulcus.l', 'nervous');
+  assert.equal(messy.label, 'Posterior transverse collateral sulcus');
+  assert.equal(messy.canonical, 'nervous:posterior-transverse-collateral-sulcus:left');
+});
+
+test('canonicalMeshId is unique across the manifest and uses build-compiled keys', () => {
+  const canonical = manifest.meshes.map((m) => m.canonical);
+  assert.ok(canonical.every(Boolean), 'every manifest mesh has a canonical key');
+  assert.equal(new Set(canonical).size, manifest.total);
+  for (const m of manifest.meshes) {
+    if (m.layer === 'muscularInsertions') {
+      assert.equal(m.part === 'origin' || m.part === 'insertion', true, m.id);
+      assert.notEqual(m.side, 'midline', `${m.id} side decoded from .or/.er/.ol/.el`);
+    }
+    const base = canonicalMeshId(m.id, m.layer);
+    assert.ok(
+      m.canonical === base || m.canonical === `${base}-2`,
+      `${m.id}: ${m.canonical} vs ${base}`,
+    );
+  }
+  assert.equal(manifest.meshes.filter((m) => m.mirrorX).length, 263);
+});
+
 // ---------------------------------------------------------------- atlas contract
 
 test('every clinical simulator target is a real mesh', () => {
@@ -91,37 +138,25 @@ test('every clinical simulator target is a real mesh', () => {
   }
 });
 
-test('anatomy lookup covers all layers and tolerates duplicate suffixes', () => {
+test('anatomy lookup covers all layers and resolves canonical keys', () => {
   assert.equal(findOrganRecord('Kidney.r')?.name, 'Right Kidney');
   assert.equal(findOrganRecord('Kidney.r.001')?.name, 'Right Kidney');
   assert.ok(findOrganRecord('Long head of biceps femoris.r'), 'muscular record');
   assert.ok(findOrganRecord('Head.Frontal region.l.001'), 'body record');
+  assert.equal(
+    findOrganRecord('Head.Frontal region.l.001')?.name,
+    findOrganRecord('Head.Frontal region.l')?.name,
+    'canonical identity ignores the Blender duplicate suffix',
+  );
   assert.equal(findOrganRecord('definitely not a structure'), null);
   assert.equal(organDisplayName('Unmapped structure.001'), 'Unmapped structure');
 });
 
-test('every anatomy dataset record maps to at least one real mesh', () => {
+test('every compiled atlas record is a real mesh (non-mesh records dropped at build)', () => {
+  const manifestIds = new Set(manifest.meshes.map((m) => m.id));
   const datasets = ATLAS_LAYERS.map((layer) => [
     layer,
     useAtlasDataStore.getState().layers[layer],
-  ]);
-
-  // Records the atlas does not model as selectable meshes: non-anatomical
-  // cutting-plane helpers and whitespace variants of a real mesh. Keep this
-  // list exact so a genuinely broken export fails the test instead of hiding.
-  const NON_MESH_RECORDS = new Set([
-    'Cross Section X',
-    'Cross Section X.001',
-    'Cross Section X.002',
-    'Cross Section Y',
-    'Cross Section Y.001',
-    'Cross Section Y.002',
-    'Cross Section Z',
-    'Cross Section Z.001',
-    'Cross Section Z.002',
-    'Oesophagus-profile',
-    ' Posterior transverse collateral sulcus.l',
-    ' Posterior transverse collateral sulcus.r',
   ]);
 
   const index = createMeshIndex(manifest);
@@ -129,11 +164,20 @@ test('every anatomy dataset record maps to at least one real mesh', () => {
   for (const [layer, data] of datasets) {
     assert.ok(data && Object.keys(data).length > 0, `${layer} is populated`);
     for (const key of Object.keys(data)) {
-      if (NON_MESH_RECORDS.has(key)) continue;
-      if (!index.resolve(key).ids.length) misses.push(`${layer}: ${key}`);
+      assert.ok(manifestIds.has(key), `${layer}: ${key} is not a mesh in the manifest`);
+      assert.ok(data[key].canonical, `${layer}: ${key} has a canonical key`);
+      if (!index.resolve(data[key].canonical).ids.includes(key)) misses.push(`${layer}: ${key}`);
     }
   }
   assert.deepEqual(misses, [], `records with no matching mesh:\n${misses.slice(0, 20).join('\n')}`);
+});
+
+test('mesh index exposes build-flagged X-mirror meshes instead of runtime name regexes', () => {
+  const index = createMeshIndex(manifest);
+  assert.equal(index.mirrorXIds.size, 263);
+  assert.equal(index.mirrorXIds.has('Procerus muscle.ol'), true);
+  assert.equal(index.mirrorXIds.has('Rectus abdominis muscle.or'), false);
+  assert.equal(index.mirrorXIds.has('Rectus abdominis muscle.l'), false);
 });
 
 // ---------------------------------------------------------------- Director layers

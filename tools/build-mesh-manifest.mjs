@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseMeshIdentifier } from '../src/lib/meshName.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -67,17 +68,11 @@ function readGlbJson(file) {
 }
 
 // ---------- naming helpers ----------
-export function parseSide(name) {
-  if (/\.l(\.\d+)?$/i.test(name) || /\bleft\b/i.test(name)) return 'left';
-  if (/\.r(\.\d+)?$/i.test(name) || /\bright\b/i.test(name)) return 'right';
-  return 'midline';
-}
+// Canonical identity (side, origin/insertion part, cleaned label, canonical key)
+// comes from src/lib/meshName.js — the same module runtime code uses as a
+// fallback, so build output and runtime agree by construction.
 export function cleanName(name) {
-  return name
-    .replace(/\.(\d{3})$/, '')
-    .replace(/\.(l|r)$/i, '')
-    .replace(/\.(g|j|t)$/i, '')
-    .trim();
+  return parseMeshIdentifier(name).label;
 }
 function groupLabel(n) {
   return cleanName(n || '').replace(/^(Arm|Back|Chest|Head|Neck|Leg|Pelvis|Abdomen|Hair)\./, '');
@@ -133,11 +128,13 @@ function processGlb({ file, layer }) {
     }
     if (!hasBox) return;
     const groups = pathOf(i).filter((g) => g && !/^Regions of human body\.g$/i.test(g)).map(groupLabel).filter(Boolean);
+    const parsed = parseMeshIdentifier(n.name, layer);
     records.push({
       id: n.name,
       layer,
-      name: cleanName(n.name),
-      side: parseSide(n.name),
+      name: parsed.label,
+      side: parsed.side,
+      part: parsed.part,
       groups,
       min: min.map(r3),
       max: max.map(r3),
@@ -158,6 +155,20 @@ function main() {
     console.log(`${L.file.padEnd(28)} ${String(recs.length).padStart(4)} meshes`);
   }
 
+  // Canonical keys. The parser handles Blender artifacts; the only collisions
+  // left are genuinely distinct meshes whose names differ by punctuation
+  // ("Central canal" vs "Central canal'"), so disambiguate deterministically.
+  for (const layer of Object.keys(layerInfo)) {
+    const used = new Map();
+    const recs = all.filter((r) => r.layer === layer).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    for (const r of recs) {
+      const base = parseMeshIdentifier(r.id, layer).canonical;
+      const n = (used.get(base) || 0) + 1;
+      used.set(base, n);
+      r.canonical = n === 1 ? base : `${base}-${n}`;
+    }
+  }
+
   // Body-relative coordinates: use the skin as the reference frame.
   const body = all.filter((r) => r.layer === 'body');
   const ref = body.length ? body : all;
@@ -170,11 +181,13 @@ function main() {
   const meshes = all.map((r) => {
     const h = (r.c[1] - bmin[1]) / span[1];          // 0 feet .. 1 head
     const depth = (r.c[2] - bmin[2]) / span[2];      // 0 back .. 1 front (checked below)
-    return {
+    const mesh = {
       id: r.id,
+      canonical: r.canonical,
       layer: r.layer,
       name: r.name,
       side: r.side,
+      ...(r.part ? { part: r.part } : {}),
       groups: r.groups,
       c: r.c,
       size: [0, 1, 2].map((k) => r3(r.max[k] - r.min[k])),
@@ -183,6 +196,13 @@ function main() {
       depth: r3(depth),
       lateral: r3((r.c[0] - midX) / (span[0] / 2)),   // -1..1 across the body
     };
+    // Blender exported left-side muscle attachments at negative X, stacked on
+    // top of the right-side ones. Flag them here so the renderer can mirror
+    // them from data instead of regex-matching names at runtime.
+    if (r.layer === 'muscularInsertions' && r.side === 'left' && r.part && r.c[0] < -0.002) {
+      mesh.mirrorX = true;
+    }
+    return mesh;
   });
 
   const manifest = {

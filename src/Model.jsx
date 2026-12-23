@@ -1166,6 +1166,7 @@ export function Model({
   onSelectOrgan,
   highlightedOrgans = [],
   cursorOrgans = [],
+  mirrorXIds = null,
   showBody = true,
   showSkeleton = true,
   showCardio = true,
@@ -2620,14 +2621,21 @@ export function Model({
           child.castShadow = false;
           child.receiveShadow = false;
 
-          // Fix Blender export symmetry bug: 227+ left-side (.ol/.el) attachments were exported at -X stacked on top of .or/.er
-          if (/[oe]\d*l$/i.test(child.name || '') && child.parent?.name !== 'SomaMirrorXGroup') {
-            const box = new THREE.Box3().setFromObject(child);
-            const center = new THREE.Vector3();
-            box.getCenter(center);
-            if (center.x < -0.002) {
-              meshesToMirrorX.push(child);
+          // Blender exported left-side attachments at -X, stacked on top of the
+          // right-side ones. The manifest build flags those meshes (mirrorX);
+          // the geometric check below is only a fallback when the manifest
+          // has not loaded yet.
+          if (child.parent?.name !== 'SomaMirrorXGroup') {
+            let needsMirror = false;
+            if (mirrorXIds) {
+              needsMirror = mirrorXIds.has(child.name);
+            } else if (/[oe]\d*l$/i.test(child.name || '')) {
+              const box = new THREE.Box3().setFromObject(child);
+              const center = new THREE.Vector3();
+              box.getCenter(center);
+              needsMirror = center.x < -0.002;
             }
+            if (needsMirror) meshesToMirrorX.push(child);
           }
 
           const cacheKey = `muscular_ins_${child.name}`;
@@ -2674,7 +2682,7 @@ export function Model({
         }
       });
     }
-  }, [scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions]);
+  }, [scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions, mirrorXIds]);
 
   // Update materials based on hover and selection state
   useEffect(() => {

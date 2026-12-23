@@ -3,49 +3,49 @@
   "layers": {
     "body": {
       "count": 256,
-      "bytes": 68835,
-      "hash": "6b8a97a9cce6"
+      "bytes": 80158,
+      "hash": "2060c1118c57"
     },
     "skeleton": {
       "count": 690,
-      "bytes": 119149,
-      "hash": "c69206b1488e"
+      "bytes": 157671,
+      "hash": "6ebafe90b2b8"
     },
     "cardio": {
       "count": 676,
-      "bytes": 879185,
-      "hash": "51451e322d51"
+      "bytes": 915156,
+      "hash": "ffe0c87bf605"
     },
     "heart": {
       "count": 30,
-      "bytes": 18807,
-      "hash": "a5ad9e8f2803"
+      "bytes": 20516,
+      "hash": "79126fc8cbbc"
     },
     "nervous": {
       "count": 582,
-      "bytes": 96478,
-      "hash": "c69a0762286a"
+      "bytes": 127785,
+      "hash": "c6b4834be8bc"
     },
     "visceral": {
-      "count": 129,
-      "bytes": 33498,
-      "hash": "5b05093e8312"
+      "count": 119,
+      "bytes": 38136,
+      "hash": "39ba78302b33"
     },
     "muscular": {
       "count": 682,
-      "bytes": 119671,
-      "hash": "b8cd60ed51e4"
+      "bytes": 158487,
+      "hash": "4e63053f62ef"
     },
     "muscularInsertions": {
       "count": 705,
-      "bytes": 117161,
-      "hash": "c4073b08cd09"
+      "bytes": 168048,
+      "hash": "45756cc47650"
     }
   },
-  "total": 3750,
+  "total": 3740,
   "coverage": {
     "curated": 53,
     "partial": 592,
-    "pending": 3105
+    "pending": 3095
   }
 }

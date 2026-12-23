@@ -10,7 +10,10 @@
  *  - Reviewed entries (content/reviewed) override those fields and are tracked
  *    with a provenance marker (curated / editorial draft).
  *  - Blender mesh-name artifacts (.001, .r, .er, .o5r …) are cleaned for
- *    display here instead of in component code.
+ *    display here instead of in component code, and every record carries the
+ *    canonical mesh key compiled into mesh_manifest.json.
+ *  - Raw records with no mesh in the GLBs (cutting-plane helpers, a stray
+ *    export) are dropped here, so the runtime never needs a non-mesh allowlist.
  *  - Output is deterministic and split per layer, so the app can load one
  *    layer's content on demand instead of bundling ~3.4 MB of JS.
  *
@@ -40,9 +43,6 @@ export const KNOWN_TEMPLATE_PATTERNS = [
   /^skeletal muscle structure of the (muscular|skeletal) system\b/i,
   /^anatomical bony attachment landmark\b/i,
 ];
-
-/** Records that exist in the datasets but have no mesh in the GLBs. */
-export const NON_MESH_RECORD_PATTERN = /^(Cross Section [XYZ](\.\d+)?|Oesophagus-profile)$/;
 
 function splitSentences(text) {
   return String(text || '')
@@ -94,13 +94,21 @@ function main() {
   fs.mkdirSync(outDir, { recursive: true });
 
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'mesh_manifest.json'), 'utf8'));
-  const manifestIds = new Set(manifest.meshes.map((m) => m.id));
+  const canonicalById = new Map(manifest.meshes.map((m) => [m.id, m.canonical]));
+  const manifestIds = new Set(canonicalById.keys());
 
   const index = { version: 1, layers: {}, total: 0, coverage: { curated: 0, partial: 0, pending: 0 } };
   const report = [];
 
   for (const layer of ATLAS_LAYERS) {
     const raw = JSON.parse(fs.readFileSync(path.join(rawDir, layer + '.json'), 'utf8'));
+    const skipped = [];
+    for (const id of Object.keys(raw)) {
+      if (!manifestIds.has(id)) {
+        skipped.push(id);
+        delete raw[id];
+      }
+    }
     const reviewedPath = path.join(reviewedDir, layer + '.json');
     const reviewed = fs.existsSync(reviewedPath) ? JSON.parse(fs.readFileSync(reviewedPath, 'utf8')) : {};
 
@@ -128,6 +136,7 @@ function main() {
       const overlay = reviewed[id];
       const record = {
         id,
+        canonical: canonicalById.get(id),
         name: cleanDisplayName(source.name || id),
         system: source.system,
         side: source.side,
@@ -169,12 +178,15 @@ function main() {
         index.coverage[record.contentStatus]++;
       }
 
-      if (!manifestIds.has(id) && !NON_MESH_RECORD_PATTERN.test(id)) unmatched.push(id);
+      if (!manifestIds.has(id)) unmatched.push(id);
       records[id] = record;
     }
 
     if (unmatched.length) {
       throw new Error(`atlas/${layer}: ${unmatched.length} records do not match a mesh id (e.g. ${unmatched[0]})`);
+    }
+    if (skipped.length) {
+      console.log(`atlas/${layer}: dropped ${skipped.length} record(s) with no mesh: ${skipped.join(', ')}`);
     }
 
     const payload = JSON.stringify({ layer, version: 1, records }) + '\n';

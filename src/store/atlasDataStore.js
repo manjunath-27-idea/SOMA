@@ -10,7 +10,7 @@
  * Director adapter and offline search can read the same registry.
  */
 import { create } from 'zustand';
-import { canonicalMeshKey } from '../lib/meshName.js';
+import { canonicalMeshKey, canonicalMeshId } from '../lib/meshName.js';
 
 export const ATLAS_LAYERS = [
   'body',
@@ -44,6 +44,7 @@ function buildIndexes(layers) {
   const byKey = new Map();
   const byLower = new Map();
   const byCanonical = new Map();
+  const byCanonicalId = new Map();
   const datasets = [];
   for (const layer of ATLAS_LAYERS) {
     const data = layers[layer];
@@ -56,9 +57,16 @@ function buildIndexes(layers) {
       if (!byLower.has(id.toLowerCase())) byLower.set(id.toLowerCase(), entry);
       const canonical = canonicalMeshKey(id);
       if (canonical && !byCanonical.has(canonical)) byCanonical.set(canonical, entry);
+      // Build-compiled canonical key (layer-scoped, side/part aware), plus the
+      // layerless variant so a raw GLB name can be canonicalised without
+      // knowing which layer it came from.
+      const compiled = record.canonical || canonicalMeshId(id, layer);
+      if (!byCanonicalId.has(compiled)) byCanonicalId.set(compiled, entry);
+      const layerless = canonicalMeshId(id);
+      if (!byCanonicalId.has(layerless)) byCanonicalId.set(layerless, entry);
     }
   }
-  return { byKey, byLower, byCanonical, datasets };
+  return { byKey, byLower, byCanonical, byCanonicalId, datasets };
 }
 
 const EMPTY_INDEXES = buildIndexes({});

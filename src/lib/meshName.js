@@ -129,3 +129,137 @@ export function systemPrefixOf(name = '') {
   const m = String(name).match(SYSTEM_PREFIX_RE);
   return m ? m[1].toLowerCase() : '';
 }
+
+// ---------------------------------------------------------------------------
+// Build-time canonical identity
+//
+// Raw GLB node names are whatever Blender exported:
+//   "Head.Frontal region.l.001"          duplicate suffix + side
+//   "Rectus abdominis muscle.er"         muscle attachment marker (insertion, right)
+//   "Posterior transverse collateral sulcus.l"   leading whitespace
+//   "Central canal'"                     stray punctuation
+//
+// `parseMeshIdentifier` turns one of those into a structured identity, and
+// `canonicalMeshId` renders a stable, human-readable key. The build pipeline
+// writes these into mesh_manifest.json and public/atlas/*.json, so runtime code
+// compares canonical keys instead of re-deriving regex heuristics.
+// ---------------------------------------------------------------------------
+
+/** Muscle origin/insertion attachments: .or .er .ol .el .o5r .e1r */
+const ATTACHMENT_SUFFIX_RE = /[._]([oe])(\d*)([lr])$/i;
+
+/** Blender numeric duplicates: .001 .002 */
+const DUPLICATE_SUFFIX_RE = /^(.*?)\.(\d+)$/;
+
+/** System prefixes dropped from the canonical slug (kept in label). */
+const CANONICAL_PREFIX_RE =
+  /^(head|arm|leg|neck|back|chest|abdomen|pelvis|cardio|cardiovascular|nervous|visceral|skeleton|heart|muscular)[._\s]+(.+)$/i;
+
+function slugifyCanonical(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** Small deterministic hash used only when a raw name has no usable characters. */
+function stableSuffix(text) {
+  let h = 0x811c9dc5;
+  for (const ch of String(text)) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+/**
+ * Parse a raw GLB/dataset mesh id into its anatomical identity.
+ *
+ * @param {string} rawName
+ * @param {string} [layer]
+ * @returns {{
+ *   raw: string,
+ *   label: string,
+ *   slug: string,
+ *   side: 'left'|'right'|'midline',
+ *   part: 'origin'|'insertion'|null,
+ *   partIndex: string|null,
+ *   duplicate: string|null,
+ *   canonical: string,
+ * }}
+ */
+export function parseMeshIdentifier(rawName, layer = '') {
+  const raw = String(rawName ?? '').replace(/\s+/g, ' ').trim();
+  let s = raw;
+  let side = null;
+  let part = null;
+  let partIndex = null;
+  let duplicate = null;
+
+  const dup = s.match(DUPLICATE_SUFFIX_RE);
+  if (dup) {
+    duplicate = dup[2];
+    s = dup[1];
+  }
+  s = s.replace(/[._][gjt]$/i, '');
+
+  const att = s.match(ATTACHMENT_SUFFIX_RE);
+  if (att) {
+    part = att[1].toLowerCase() === 'o' ? 'origin' : 'insertion';
+    partIndex = att[2] || null;
+    side = att[3].toLowerCase() === 'l' ? 'left' : 'right';
+    s = s.slice(0, att.index);
+  } else {
+    const sideMark = s.match(/[._\s]([lr])$/i);
+    if (sideMark) {
+      side = sideMark[1].toLowerCase() === 'l' ? 'left' : 'right';
+      s = s.slice(0, sideMark.index);
+    }
+  }
+
+  const label = s.trim();
+
+  // Side words ("Left atrium", "Femur right") are kept in the label because
+  // they are part of the anatomical name, but move into the side field in the
+  // canonical slug so left/right pairs share a stem.
+  let stem = label;
+  if (!side) {
+    const leading = stem.match(/^(left|right)\s+(.+)$/i);
+    if (leading) {
+      side = leading[1].toLowerCase();
+      stem = leading[2];
+    } else {
+      const trailing = stem.match(/^(.+?)\s+(left|right)$/i);
+      if (trailing) {
+        side = trailing[2].toLowerCase();
+        stem = trailing[1];
+      }
+    }
+  }
+
+  const withoutPrefix = stem.replace(CANONICAL_PREFIX_RE, '$2');
+  let slug = slugifyCanonical(withoutPrefix);
+  if (!slug) slug = `unnamed-${stableSuffix(raw)}`;
+
+  let canonical = slug;
+  if (layer) canonical = `${layer}:${canonical}`;
+  canonical += `:${side || 'midline'}`;
+  if (part) canonical += `:${part}${partIndex || ''}`;
+
+  return {
+    raw,
+    label,
+    slug,
+    side: side || 'midline',
+    part,
+    partIndex,
+    duplicate,
+    canonical,
+  };
+}
+
+/** Stable canonical key for a raw mesh name, optionally layer-scoped. */
+export function canonicalMeshId(rawName, layer = '') {
+  return parseMeshIdentifier(rawName, layer).canonical;
+}

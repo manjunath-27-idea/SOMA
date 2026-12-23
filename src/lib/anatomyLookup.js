@@ -6,7 +6,7 @@
  * should subscribe to `revision` so labels resolve once a layer arrives.
  */
 import { getAtlasState, SYSTEM_TO_LAYER, ATLAS_LAYERS } from '../store/atlasDataStore.js';
-import { canonicalMeshKey } from './meshName.js';
+import { canonicalMeshKey, canonicalMeshId } from './meshName.js';
 
 export { SYSTEM_TO_LAYER, ATLAS_LAYERS };
 
@@ -21,7 +21,10 @@ export function findOrganEntry(id) {
   const exact = indexes.byKey.get(key) || indexes.byLower.get(key.toLowerCase());
   if (exact) return exact;
 
-  const canonical = indexes.byCanonical.get(canonicalMeshKey(key));
+  // Canonical identity compiled at build time; legacy separator key kept as a
+  // safety net for names that never went through the pipeline.
+  const canonical = indexes.byCanonicalId?.get(canonicalMeshId(key))
+    || indexes.byCanonical.get(canonicalMeshKey(key));
   if (canonical) return canonical;
 
   // A Blender duplicate suffix on the mesh but not on the metadata key (or

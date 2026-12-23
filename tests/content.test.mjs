@@ -27,7 +27,17 @@ test('atlas content covers every layer and reports honest coverage', () => {
     total += atlasIndex.layers[layer].count;
   }
   assert.equal(total, atlasIndex.total);
-  assert.equal(atlasIndex.total, 3750);
+  assert.equal(atlasIndex.total, 3740);
+  // Records without a mesh are dropped by the build, and every surviving
+  // record carries the canonical key compiled for it.
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/mesh_manifest.json'), 'utf8'));
+  const canonicalById = new Map(manifest.meshes.map((m) => [m.id, m.canonical]));
+  for (const layer of ATLAS_LAYERS) {
+    for (const [id, record] of Object.entries(loadLayer(layer).records)) {
+      assert.equal(canonicalById.has(id), true, `${layer}:${id} has no mesh`);
+      assert.equal(record.canonical, canonicalById.get(id), `${layer}:${id} canonical key`);
+    }
+  }
   // Coverage must be reported explicitly rather than implied by filler text.
   for (const record of Object.values(loadLayer('skeleton').records)) {
     assert.ok(['curated', 'partial', 'pending'].includes(record.contentStatus));

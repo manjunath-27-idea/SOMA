@@ -13,6 +13,7 @@
  */
 
 import { ALIASES } from './aliases.js';
+import { canonicalMeshId } from '../lib/meshName.js';
 
 const STOP = new Set([
   'the', 'of', 'a', 'an', 'and', 'to', 'in', 'on', 'at', 'is', 'are', 'with', 'by', 'for', 'from',
@@ -64,10 +65,12 @@ export function createMeshIndex(manifest, { aliases = ALIASES } = {}) {
   const meshes = manifest.meshes;
   const byId = new Map();
   const byLowerId = new Map();
+  const byCanonicalId = new Map(); // canonical key -> mesh id
   const phraseMap = new Map(); // phrase -> Set<id>
   const groupMap = new Map();  // group phrase -> Set<id>
   const tokenIndex = new Map(); // token -> Set<id> (names + groups)
   const groupCounts = new Map(); // layer -> Map(group -> count)
+  const mirrorXIds = new Set(); // build-flagged meshes exported at negative X
 
   const addPhrase = (map, phrase, id) => {
     if (!phrase || phrase.length < 3) return;
@@ -86,6 +89,9 @@ export function createMeshIndex(manifest, { aliases = ALIASES } = {}) {
   for (const m of meshes) {
     byId.set(m.id, m);
     byLowerId.set(m.id.toLowerCase(), m.id);
+    const canonical = m.canonical || canonicalMeshId(m.id, m.layer);
+    if (canonical && !byCanonicalId.has(canonical)) byCanonicalId.set(canonical, m.id);
+    if (m.mirrorX) mirrorXIds.add(m.id);
 
     const full = normalizePhrase(m.name);
     addPhrase(phraseMap, full, m.id);
@@ -154,6 +160,8 @@ export function createMeshIndex(manifest, { aliases = ALIASES } = {}) {
     if (byId.has(q)) return { ids: [q], how: 'id' };
     const lid = byLowerId.get(q.toLowerCase());
     if (lid) return { ids: [lid], how: 'id' };
+    const cid = byCanonicalId.get(q);
+    if (cid) return { ids: [cid], how: 'id' };
 
     let phrase = normalizePhrase(q);
     let wantSide = side;
@@ -293,6 +301,8 @@ export function createMeshIndex(manifest, { aliases = ALIASES } = {}) {
     noteFor: (phrase) => aliasNotes.get(normalizePhrase(phrase)) || null,
     /** Aliases whose targets no longer exist in the manifest (should be empty). */
     aliasMisses,
+    /** Ids of meshes the build flagged as exported on the wrong X side. */
+    mirrorXIds,
     size: meshes.length,
   };
 }
