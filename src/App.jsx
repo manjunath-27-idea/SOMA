@@ -10,7 +10,8 @@ import { cleanDisplayName, findOrganEntry, findOrganRecord, getAtlasDatasets } f
 import { isHeartMeshName } from './lib/anatomyRegions';
 import { useAtlasDataStore, loadAtlasLayers, loadAllAtlasLayers, SYSTEM_TO_LAYER } from './store/atlasDataStore';
 import { SettingsModal } from './components/SettingsModal';
-import { StructureList } from './components/StructureList';
+import { SidebarTabs } from './components/SidebarTabs';
+import { SystemsExplorer } from './components/SystemsExplorer';
 import { LoadingOverlay } from './components/LoadingOverlay';
 import { TopHeader } from './components/TopHeader';
 import { MobileCanvasControls, LockToast, PathwayHud, TourControls } from './components/CanvasOverlays';
@@ -1859,71 +1860,13 @@ ${clinText}
         )}
 
         {/* RIGHT SIDEBAR TABS: Explorer vs Skeleton Training vs Clinical Case Simulator */}
-        {sidebarOpen && (
-          <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', background: '#f1f5f9', padding: '4px 6px', gap: '4px', flexShrink: 0 }}>
-            <button
-              onClick={() => setActiveTab('explorer')}
-              style={{
-                flex: 1,
-                padding: '6px 8px',
-                fontSize: '11px',
-                fontWeight: '700',
-                borderRadius: '6px',
-                border: 'none',
-                background: activeTab === 'explorer' ? '#ffffff' : 'transparent',
-                color: activeTab === 'explorer' ? '#0f172a' : '#64748b',
-                boxShadow: activeTab === 'explorer' ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
-                cursor: 'pointer',
-                transition: 'all 0.15s',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              📐 Explorer
-            </button>
-            <button
-              onClick={() => {
-                setActiveTab('training');
-                setShowSkeleton(true);
-                setHighlightedOrgans(['Head.Mandible', 'Head.Temporal_bone', 'Head.Maxilla']);
-              }}
-              style={{
-                flex: 1.2,
-                padding: '6px 8px',
-                fontSize: '11px',
-                fontWeight: '700',
-                borderRadius: '6px',
-                border: 'none',
-                background: activeTab === 'training' ? '#ffffff' : 'transparent',
-                color: activeTab === 'training' ? '#2563eb' : '#64748b',
-                boxShadow: activeTab === 'training' ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
-                cursor: 'pointer',
-                transition: 'all 0.15s',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              🦴 Skeleton Trainer
-            </button>
-            <button
-              onClick={() => setActiveTab('clinical')}
-              style={{
-                flex: 1,
-                padding: '6px 8px',
-                fontSize: '11px',
-                fontWeight: '700',
-                borderRadius: '6px',
-                border: 'none',
-                background: activeTab === 'clinical' ? '#ffffff' : 'transparent',
-                color: activeTab === 'clinical' ? '#0f172a' : '#64748b',
-                boxShadow: activeTab === 'clinical' ? '0 1px 2px rgba(0,0,0,0.05)' : 'none',
-                cursor: 'pointer',
-                transition: 'all 0.15s',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              🩺 Clinical
-            </button>
-          </div>
-        )}
+        <SidebarTabs
+          sidebarOpen={sidebarOpen}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          setShowSkeleton={setShowSkeleton}
+          setHighlightedOrgans={setHighlightedOrgans}
+        />
 
         {activeTab === 'training' ? (
           <div style={{ flex: 1, overflowY: 'auto' }}>
@@ -2002,43 +1945,17 @@ ${clinText}
               setHeartbeatActive={setHeartbeatActive}
             />
 
-        {/* Systems and Regions Explorer */}
-        <div style={{ display: 'flex', flexDirection: 'column', borderBottom: '1px solid #e2e8f0', flexShrink: 0 }}>
-          {/* System Category Tabs */}
-          <div style={{ padding: '10px 14px', borderBottom: isMobile ? '1px solid rgba(226, 232, 240, 0.3)' : '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', gap: '6px', background: 'rgb(248, 250, 252)' }}>
-            {allSystems.map((sys) => (
-              <button
-                key={sys}
-                onClick={() => handleSelectSystem(sys)}
-                style={{
-                  padding: '4px 8px',
-                  fontSize: '11px',
-                  fontWeight: '600',
-                  borderRadius: '4px',
-                  border: '1px solid',
-                  borderColor: selectedSystem === sys ? '#3b82f6' : '#cbd5e1',
-                  background: selectedSystem === sys ? '#eff6ff' : '#ffffff',
-                  color: selectedSystem === sys ? '#1d4ed8' : '#475569',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s'
-                }}
-              >
-                {sys}
-              </button>
-            ))}
-          </div>
-
-          {/* Scrollable list of regions in the selected system */}
-          <StructureList
-            selectedSystem={selectedSystem}
-            meshes={systemMeshes}
-            activeOrgan={activeOrgan}
-            onSelect={(id) => {
-              handleSelectOrgan(id);
-              if (isMobile) setSidebarOpen(false);
-            }}
-          />
-        </div>
+            {/* Systems and Regions Explorer */}
+            <SystemsExplorer
+              allSystems={allSystems}
+              selectedSystem={selectedSystem}
+              handleSelectSystem={handleSelectSystem}
+              isMobile={isMobile}
+              systemMeshes={systemMeshes}
+              activeOrgan={activeOrgan}
+              handleSelectOrgan={handleSelectOrgan}
+              setSidebarOpen={setSidebarOpen}
+            />
 
         <AnimationsControls
           breathingActive={breathingActive}
