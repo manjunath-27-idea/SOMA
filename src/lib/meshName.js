@@ -124,6 +124,18 @@ export function meshNamesMatch(a, b) {
   return na === normalizeMeshName(b);
 }
 
+/**
+ * Side-insensitive variant of meshNamesMatch, used for camera framing where
+ * left/right variants of the same region are interchangeable.
+ */
+export function regionNamesMatch(a, b) {
+  if (!a || !b) return false;
+  const na = normalizeRegionName(a);
+  const nb = normalizeRegionName(b);
+  if (!na || !nb) return false;
+  return na === nb;
+}
+
 /** Lower-cased system prefix of a mesh name, or '' when there is none. */
 export function systemPrefixOf(name = '') {
   const m = String(name).match(SYSTEM_PREFIX_RE);

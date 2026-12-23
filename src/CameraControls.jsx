@@ -3,7 +3,7 @@ import { useThree, useFrame } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
 import { getNervousMeshSubsystem, getVisceralMeshSubsystem, getLayerExplosionOffset, canonicalMeshKey } from './modelUtils';
-import { normalizeRegionName as normalizeMeshName } from './lib/meshName';
+import { normalizeRegionName as normalizeMeshName, regionNamesMatch } from './lib/meshName';
 import { isHeartMeshName } from './lib/anatomyRegions';
 
 const getAnatomicalName = (object) => {
@@ -48,14 +48,6 @@ const getAnatomicalName = (object) => {
     temp = temp.parent;
   }
   return object.name || '';
-};
-
-const shareParent = (name1, name2) => {
-  if (!name1 || !name2) return false;
-  const n1 = normalizeMeshName(name1);
-  const n2 = normalizeMeshName(name2);
-  if (!n1 || !n2) return false;
-  return n1 === n2;
 };
 
 function cubicEaseInOut(t) {
@@ -383,7 +375,7 @@ export function CameraControls({
             isMatch = isHeartMeshName(childName) || isHeartMeshName(anatomicalName);
           } else {
             isMatch = (cleanChild && cleanActive && cleanChild === cleanActive) || 
-                      shareParent(anatomicalName, activeOrgan) ||
+                      regionNamesMatch(anatomicalName, activeOrgan) ||
                       (canonActive && (canonChild === canonActive || canonAnat === canonActive)) ||
                       (childName && childName === activeOrgan) ||
                       (anatomicalName && anatomicalName === activeOrgan);
@@ -393,7 +385,7 @@ export function CameraControls({
             const cleanOrg = normalizeMeshName(org);
             const canonOrg = canonicalMeshKey(org);
             return (cleanOrg && cleanChild && cleanOrg === cleanChild) ||
-                   shareParent(anatomicalName, org) ||
+                   regionNamesMatch(anatomicalName, org) ||
                    (canonOrg && (canonChild === canonOrg || canonAnat === canonOrg)) ||
                    (childName && childName === org);
           });

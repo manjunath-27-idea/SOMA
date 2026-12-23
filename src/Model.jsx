@@ -9,7 +9,7 @@ import {
   getVisceralMeshSubsystem,
   getLayerExplosionOffset
 } from './modelUtils';
-import { normalizeMeshName } from './lib/meshName';
+import { normalizeMeshName, meshNamesMatch } from './lib/meshName';
 import { useAtlasStore } from './store/atlasStore';
 
 // Custom Fresnel / Rim-lit Glowing Silhouette Skin Shader
@@ -236,15 +236,7 @@ const getAnatomicalName = (object) => {
   return name;
 };
 
-// normalizeMeshName now lives in ./lib/meshName.js (single shared implementation).
-const shareParentRegion = (name1, name2) => {
-  if (!name1 || !name2) return false;
-  const n1 = normalizeMeshName(name1);
-  const n2 = normalizeMeshName(name2);
-  if (!n1 || !n2) return false;
-  return n1 === n2;
-};
-
+// normalizeMeshName / meshNamesMatch live in ./lib/meshName.js (single shared implementation).
 const handleHeartPointerMove = (e, setHoveredMeshName, onHoverOrgan) => {
   e.stopPropagation();
   if (e.face && e.object && e.object.isMesh) {
@@ -773,8 +765,8 @@ function HeartPrimitive({
           const anatomicalName = getAnatomicalName(child);
           const cleanChild = normalizeMeshName(anatomicalName);
           const isHeartActive = activeOrgan && (activeOrgan.toLowerCase().trim() === 'heart' || activeOrgan.toLowerCase().trim() === 'heart.heart');
-          const isSelected = (activeOrgan && (isHeartActive || cleanChild === normalizeMeshName(activeOrgan) || shareParentRegion(anatomicalName, activeOrgan))) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild);
-          const isHovered = cursorOrgans.some((o) => normalizeMeshName(o) === cleanChild) || cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || shareParentRegion(anatomicalName, hoveredOrgan) || shareParentRegion(anatomicalName, hoveredMeshName);
+          const isSelected = (activeOrgan && (isHeartActive || cleanChild === normalizeMeshName(activeOrgan) || meshNamesMatch(anatomicalName, activeOrgan))) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild);
+          const isHovered = cursorOrgans.some((o) => normalizeMeshName(o) === cleanChild) || cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || meshNamesMatch(anatomicalName, hoveredOrgan) || meshNamesMatch(anatomicalName, hoveredMeshName);
           const orig = originalMaterialsRef.current.get(`heart_${child.uuid}`);
 
           const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
