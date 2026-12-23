@@ -1,7 +1,9 @@
+import { systems } from '../lib/systems';
 import { StructureList } from './StructureList';
 
+const allSystems = [...systems, "Skeleton", "Cardiovascular", "Heart", "Nervous", "Visceral", "Muscular", "Muscular Insertions"];
+
 export function SystemsExplorer({
-  allSystems,
   selectedSystem,
   handleSelectSystem,
   isMobile,
