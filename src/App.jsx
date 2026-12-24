@@ -7,6 +7,7 @@ import { CameraControls } from './CameraControls';
 import { migrateLockedState, createLockedStateSnapshot, LOCKED_STATE_KEY, DEFAULT_LAYER_OPACITIES } from './lib/lockedState';
 import { cleanDisplayName, findOrganEntry, findOrganRecord, getAtlasDatasets } from './lib/anatomyLookup';
 import { isHeartMeshName } from './lib/anatomyRegions';
+import { loadPuter } from './lib/puterLoader';
 import { useAtlasDataStore, loadAtlasLayers, loadAllAtlasLayers, SYSTEM_TO_LAYER } from './store/atlasDataStore';
 import { SettingsModal } from './components/SettingsModal';
 import { LoadingOverlay } from './components/LoadingOverlay';
@@ -174,22 +175,23 @@ function App() {
   const [loadingPuterAuth, setLoadingPuterAuth] = useState(false);
 
   const checkPuterAuth = async () => {
-    if (typeof window !== 'undefined' && window.puter) {
-      setLoadingPuterAuth(true);
-      try {
-        const signedIn = await window.puter.auth.isSignedIn();
-        setPuterSignedIn(signedIn);
-        if (signedIn) {
-          const user = await window.puter.auth.getUser();
-          setPuterUser(user);
-        } else {
-          setPuterUser(null);
-        }
-      } catch (err) {
-        console.error("Failed to fetch Puter session details:", err);
-      } finally {
-        setLoadingPuterAuth(false);
+    if (typeof window === 'undefined') return;
+    setLoadingPuterAuth(true);
+    try {
+      const puter = window.puter || await loadPuter();
+      if (!puter) return;
+      const signedIn = await puter.auth.isSignedIn();
+      setPuterSignedIn(signedIn);
+      if (signedIn) {
+        const user = await puter.auth.getUser();
+        setPuterUser(user);
+      } else {
+        setPuterUser(null);
       }
+    } catch (err) {
+      console.error("Failed to fetch Puter session details:", err);
+    } finally {
+      setLoadingPuterAuth(false);
     }
   };
 
@@ -197,23 +199,23 @@ function App() {
     if (!showSettings) return;
     let cancelled = false;
     const syncAuth = async () => {
-      if (typeof window !== 'undefined' && window.puter) {
-        setLoadingPuterAuth(true);
-        try {
-          const signedIn = await window.puter.auth.isSignedIn();
-          if (cancelled) return;
-          setPuterSignedIn(signedIn);
-          if (signedIn) {
-            const user = await window.puter.auth.getUser();
-            if (!cancelled) setPuterUser(user);
-          } else {
-            setPuterUser(null);
-          }
-        } catch (err) {
-          console.error("Failed to fetch Puter session details:", err);
-        } finally {
-          if (!cancelled) setLoadingPuterAuth(false);
+      setLoadingPuterAuth(true);
+      try {
+        const puter = window.puter || await loadPuter();
+        if (cancelled || !puter) return;
+        const signedIn = await puter.auth.isSignedIn();
+        if (cancelled) return;
+        setPuterSignedIn(signedIn);
+        if (signedIn) {
+          const user = await puter.auth.getUser();
+          if (!cancelled) setPuterUser(user);
+        } else {
+          setPuterUser(null);
         }
+      } catch (err) {
+        console.error("Failed to fetch Puter session details:", err);
+      } finally {
+        if (!cancelled) setLoadingPuterAuth(false);
       }
     };
     syncAuth();
@@ -223,13 +225,14 @@ function App() {
   }, [showSettings]);
 
   const handlePuterSignIn = async () => {
-    if (typeof window !== 'undefined' && window.puter) {
-      try {
-        await window.puter.auth.signIn();
-        await checkPuterAuth();
-      } catch (err) {
-        console.error("Sign in failed:", err);
-      }
+    if (typeof window === 'undefined') return;
+    try {
+      const puter = window.puter || await loadPuter();
+      if (!puter) return;
+      await puter.auth.signIn();
+      await checkPuterAuth();
+    } catch (err) {
+      console.error("Sign in failed:", err);
     }
   };
 
@@ -1132,7 +1135,16 @@ function App() {
     const newMessages = [...currentMessages, { role: 'user', text: userText }];
     setMessages(newMessages);
 
-    if (typeof window !== 'undefined' && window.puter) {
+    let puter = typeof window !== 'undefined' ? window.puter : null;
+    if (!puter && typeof window !== 'undefined') {
+      try {
+        puter = await loadPuter();
+      } catch (err) {
+        console.warn('Puter.js could not be loaded; using offline lookup.', err);
+      }
+    }
+
+    if (puter) {
       // ONLINE MODE: Puter.js (only AI provider)
       try {
         // 3D narration: the AI returns a directed script (what to say + what to show),
@@ -1318,7 +1330,7 @@ ${clinText}
 `;
       }
 
-      responseText += `\n\n*Note: Running in offline lookup mode. Connect a Puter profile or configure an API key in Settings for interactive tutoring.*`;
+      responseText += `\n\n*Note: Running in offline lookup mode. Connect a Puter profile in Settings for interactive tutoring.*`;
 
       setMessages([
         ...currentMessages,
@@ -1556,7 +1568,7 @@ ${clinText}
   };
 
   return (
-    <div style={isMobile ? {
+    <main style={isMobile ? {
       position: 'relative',
       width: '100%',
       height: '100dvh',
@@ -1574,6 +1586,8 @@ ${clinText}
       color: '#1e293b',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
     }}>
+
+      <a href="#soma-viewer" className="skip-link">Skip to 3D atlas</a>
 
       <LoadingOverlay show={showLoader} fadeOut={fadeOut} progress={progress} />
 
@@ -1608,7 +1622,7 @@ ${clinText}
       )}
 
       {/* CENTER: 3D HUMAN CANVAS VIEW */}
-      <div style={isMobile ? {
+      <div id="soma-viewer" tabIndex={-1} style={isMobile ? {
         position: 'absolute',
         top: 0,
         left: 0,
@@ -1882,7 +1896,7 @@ ${clinText}
       />
 
       {/* Desktop Sidebar Toggle Button removed - Integrated into SOMA Left Header */}
-    </div>
+    </main>
   );
 }
 

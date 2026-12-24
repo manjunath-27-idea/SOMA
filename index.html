@@ -2,14 +2,115 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="SOMA — Interactive 3D human anatomy atlas and educational AI spatial tutor." />
-    <title>SOMA — 3D Anatomy Atlas</title>
-    <script defer src="https://js.puter.com/v2/"></script>
+    <title>SOMA — Interactive 3D Human Anatomy Atlas &amp; AI Tutor</title>
+    <meta
+      name="description"
+      content="Explore human anatomy in interactive 3D with an AI tutor that highlights structures, moves the camera, and explains the body in your browser."
+    />
+    <meta name="author" content="manjunath-27-idea" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="theme-color" content="#2563eb" />
+    <link rel="canonical" href="__SITE_URL__" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="SOMA" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="SOMA — Interactive 3D Human Anatomy Atlas &amp; AI Tutor" />
+    <meta
+      property="og:description"
+      content="Explore human anatomy in interactive 3D with an AI tutor that highlights structures, moves the camera, and explains the body in your browser."
+    />
+    <meta property="og:url" content="__SITE_URL__" />
+    <meta property="og:image" content="__SITE_URL__og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="SOMA — Interactive 3D Human Anatomy Atlas and AI Tutor" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SOMA — Interactive 3D Human Anatomy Atlas &amp; AI Tutor" />
+    <meta
+      name="twitter:description"
+      content="Explore human anatomy in interactive 3D with an AI tutor that highlights structures, moves the camera, and explains the body in your browser."
+    />
+    <meta name="twitter:image" content="__SITE_URL__og-image.png" />
+    <meta name="twitter:image:alt" content="SOMA — Interactive 3D Human Anatomy Atlas and AI Tutor" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "__SITE_URL__#website",
+            "url": "__SITE_URL__",
+            "name": "SOMA — Spatial AI Anatomy Atlas",
+            "description": "Interactive 3D human anatomy atlas with an educational AI tutor.",
+            "inLanguage": "en"
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "__SITE_URL__#app",
+            "name": "SOMA",
+            "url": "__SITE_URL__",
+            "description": "Explore human anatomy in interactive 3D with an AI tutor that highlights structures, moves the camera, and explains the body in your browser.",
+            "image": "__SITE_URL__og-image.png",
+            "applicationCategory": "EducationalApplication",
+            "operatingSystem": "Any modern WebGL 2 browser",
+            "browserRequirements": "Requires JavaScript and WebGL 2",
+            "isAccessibleForFree": true,
+            "inLanguage": "en",
+            "isPartOf": { "@id": "__SITE_URL__#website" },
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "license": "https://github.com/manjunath-27-idea/SOMA/blob/main/LICENSE",
+            "author": {
+              "@type": "Person",
+              "name": "manjunath-27-idea",
+              "url": "https://github.com/manjunath-27-idea"
+            },
+            "about": [
+              { "@type": "Thing", "name": "Human anatomy" },
+              { "@type": "Thing", "name": "3D medical education" }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main
+        id="seo-fallback"
+        style="max-width: 760px; margin: 12vh auto; padding: 0 24px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #0f172a; line-height: 1.6;"
+      >
+        <h1 style="font-size: 2.5rem; line-height: 1.1; letter-spacing: -0.03em; margin: 0 0 16px;">
+          SOMA — Interactive 3D Human Anatomy Atlas &amp; AI Tutor
+        </h1>
+        <p style="font-size: 1.125rem; margin: 0 0 16px;">
+          Explore eight layers of human anatomy in interactive 3D, ask an educational AI tutor
+          questions, and watch it highlight structures, frame the camera, and explain the body.
+        </p>
+        <p style="margin: 0 0 16px;">
+          SOMA runs entirely in the browser and is for education only — not a medical device or
+          diagnostic service.
+        </p>
+        <p style="margin: 0;">
+          <a href="https://github.com/manjunath-27-idea/SOMA">View the SOMA source code on GitHub</a>
+          to read the documentation. Enable JavaScript and WebGL 2 to open the interactive atlas.
+        </p>
+        <noscript>
+          <p style="margin: 16px 0 0; font-weight: 600;">
+            JavaScript is disabled. The overview above is available, but the interactive 3D atlas
+            requires JavaScript and WebGL 2.
+          </p>
+        </noscript>
+      </main>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -72,6 +72,8 @@ class ErrorBoundary extends Component {
 
 const rootElement = document.getElementById('root');
 if (rootElement) {
+  // Replace the static SEO/no-JS fallback before React mounts.
+  document.getElementById('seo-fallback')?.remove();
   createRoot(rootElement).render(
     <StrictMode>
       <ErrorBoundary>

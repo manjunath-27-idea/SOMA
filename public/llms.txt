@@ -1,0 +1,21 @@
+# SOMA — Spatial AI Anatomy Atlas
+
+> SOMA is an open-source, browser-based interactive 3D human anatomy atlas with an educational AI tutor that highlights structures, moves the camera, and narrates guided 3D tours.
+
+- Live app: __SITE_URL__
+- Source code: https://github.com/manjunath-27-idea/SOMA
+- Architecture: https://github.com/manjunath-27-idea/SOMA/blob/main/docs/architecture.md
+- License (code): MIT
+- License (3D models and anatomy text corpus): CC BY-SA 2.1 JP, derived from Z-Anatomy and BodyParts3D
+
+## Features
+
+- Eight 3D anatomy layers loaded on demand: body skin, skeleton and joints, cardiovascular, heart, nervous, visceral, muscular, and muscle insertions.
+- Educational AI tutor through Puter.js with local retrieval-augmented anatomy context and offline fallback lookup.
+- GPU heartbeat, arrhythmia, lung breathing, and blood-flow simulations with synthesized heart sounds.
+- TMJ Skeleton Training studio and a scored Clinical Simulator.
+- No backend; runs entirely in the browser.
+
+## Important
+
+SOMA is for education only. It is not a medical device, diagnostic service, or source of medical advice. AI responses may contain inaccuracies.

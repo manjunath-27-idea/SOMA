@@ -17,4 +17,4 @@ Per the upstream license (`public/extracted_texts/1.Licence`):
 
 ## Source Code
 
-This repository does **not** grant an MIT license. All original application source code remains copyright of the repository author(s) unless a separate explicit license is added by the author.
+Original application source code in this repository is licensed under the **MIT License** (see [`LICENSE`](LICENSE)). The MIT license does not override the upstream CC BY-SA 2.1 JP terms that apply to the anatomical models and text corpus described above; those assets remain under their original license.

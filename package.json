@@ -2,6 +2,29 @@
   "name": "soma",
   "private": true,
   "version": "0.0.0",
+  "description": "Interactive 3D human anatomy atlas with an educational AI tutor.",
+  "homepage": "https://manjunath-27-idea.github.io/SOMA/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/manjunath-27-idea/SOMA.git"
+  },
+  "bugs": {
+    "url": "https://github.com/manjunath-27-idea/SOMA/issues"
+  },
+  "license": "MIT",
+  "author": "manjunath-27-idea",
+  "keywords": [
+    "anatomy",
+    "3d-anatomy",
+    "medical-education",
+    "threejs",
+    "react",
+    "webgl",
+    "ai-tutor"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

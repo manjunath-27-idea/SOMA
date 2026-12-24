@@ -26,7 +26,7 @@ export function LoadingOverlay({ show, fadeOut, progress }) {
         transform: fadeOut ? 'scale(0.95)' : 'scale(1)',
         transition: 'transform 0.8s cubic-bezier(0.4, 0, 0.2, 1)',
       }}>
-        <h1 style={{
+        <div aria-hidden="true" style={{
           fontSize: '48px',
           fontWeight: '800',
           letterSpacing: '-0.05em',
@@ -37,15 +37,22 @@ export function LoadingOverlay({ show, fadeOut, progress }) {
           fontFamily: 'system-ui, -apple-system, sans-serif'
         }}>
           SOMA
-        </h1>
-        <div style={{
-          width: '240px',
-          height: '6px',
-          background: '#f1f5f9',
-          borderRadius: '999px',
-          overflow: 'hidden',
-          boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.05)'
-        }}>
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Loading anatomy model"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress)}
+          style={{
+            width: '240px',
+            height: '6px',
+            background: '#f1f5f9',
+            borderRadius: '999px',
+            overflow: 'hidden',
+            boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.05)'
+          }}
+        >
           <div style={{
             height: '100%',
             width: `${progress}%`,

@@ -1,0 +1,7 @@
+# SOMA is a single-page site; this file is generated for the deployment URL.
+# On GitHub Pages project sites, crawlers read robots.txt only from the origin
+# root, so the equivalent robots meta tag in index.html also applies.
+User-agent: *
+Allow: /
+
+Sitemap: __SITE_URL__sitemap.xml

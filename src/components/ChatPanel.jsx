@@ -31,6 +31,8 @@ export function ChatPanel({
   enableTTS,
   setEnableTTS,
 }) {
+  const BrandTag = isMobile ? 'h1' : 'h2';
+
   return (
         <div style={isMobile ? {
           position: 'absolute',
@@ -86,7 +88,9 @@ export function ChatPanel({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2 style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.03em' }}>SOMA</h2>
+                <BrandTag style={{ margin: 0, fontSize: '16px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.03em' }}>
+                  SOMA<span className="sr-only"> — Interactive 3D Human Anatomy Atlas &amp; AI Tutor</span>
+                </BrandTag>
                 <span style={{ fontSize: '10px', color: '#94a3b8', background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', fontWeight: '600' }}>
                   {chatExpanded ? 'Tap to hide' : 'Tap to chat'}
                 </span>

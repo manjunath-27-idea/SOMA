@@ -42,7 +42,9 @@ export function TopHeader({
         height: '100%',
         paddingBottom: '8px'
       }}>
-        <h2 style={{ margin: 0, fontSize: '38px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.03em', lineHeight: '1' }}>SOMA</h2>
+        <h1 style={{ margin: 0, fontSize: '38px', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.03em', lineHeight: '1' }}>
+          SOMA<span className="sr-only"> — Interactive 3D Human Anatomy Atlas &amp; AI Tutor</span>
+        </h1>
       </div>
 
       {/* Desktop: Inline Region Info - rendered outside SOMA logo column! */}
