@@ -93,6 +93,7 @@ export function migrateLockedState(raw) {
     heartbeatActive: false,
     heartbeatBpm: 72,
     enableArrhythmia: 'none',
+    bloodFlowEnabled: false,
     ...(isPlainObject(raw.heart) ? raw.heart : {}),
   };
 

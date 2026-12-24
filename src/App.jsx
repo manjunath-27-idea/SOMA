@@ -275,6 +275,7 @@ function App() {
   const [showLayerExplosion, setShowLayerExplosion] = useState(() => initialLockedState?.showLayerExplosion ?? false);
   const [heartbeatActive, setHeartbeatActive] = useState(() => initialLockedState?.heart?.heartbeatActive ?? false);
   const [heartbeatBpm, setHeartbeatBpm] = useState(() => initialLockedState?.heart?.heartbeatBpm ?? 72);
+  const [bloodFlowEnabled, setBloodFlowEnabled] = useState(() => initialLockedState?.heart?.bloodFlowEnabled ?? false);
   const [breathingActive, setBreathingActive] = useState(() => initialLockedState?.visceral?.breathingActive ?? false);
   const [breathingRate, setBreathingRate] = useState(() => initialLockedState?.visceral?.breathingRate ?? 14);
   const [jawSpeechActive, setJawSpeechActive] = useState(false);
@@ -416,6 +417,14 @@ function App() {
 
   const handleToggleLayerExplosion = () => {
     setShowLayerExplosion(prev => !prev);
+  };
+
+  const handleToggleBloodFlow = (checked) => {
+    setBloodFlowEnabled(checked);
+    if (checked) {
+      setShowHeart(true);
+      setShowCardio(true);
+    }
   };
 
   const handleToggleNervous = (checked) => {
@@ -1455,7 +1464,8 @@ ${clinText}
         heart: {
           heartbeatActive,
           heartbeatBpm,
-          enableArrhythmia
+          enableArrhythmia,
+          bloodFlowEnabled
         },
         camera: cam
       });
@@ -1627,6 +1637,8 @@ ${clinText}
           isStateLocked={isStateLocked}
           onToggleLockState={handleToggleLockState}
           onClearLockState={handleClearLockState}
+          bloodFlowEnabled={bloodFlowEnabled}
+          onToggleBloodFlow={handleToggleBloodFlow}
         />
 
         {/* 3D Canvas */}
@@ -1662,6 +1674,7 @@ ${clinText}
               showLayerExplosion={showLayerExplosion}
               heartbeatActive={heartbeatActive}
               heartbeatBpm={heartbeatBpm}
+              bloodFlowEnabled={bloodFlowEnabled}
               breathingActive={breathingActive}
               breathingRate={breathingRate}
               jawSpeechActive={jawSpeechActive}
@@ -1821,6 +1834,8 @@ ${clinText}
         enableArrhythmia={enableArrhythmia}
         setEnableArrhythmia={setEnableArrhythmia}
         setHeartbeatActive={setHeartbeatActive}
+        bloodFlowEnabled={bloodFlowEnabled}
+        onToggleBloodFlow={handleToggleBloodFlow}
         selectedSystem={selectedSystem}
         handleSelectSystem={handleSelectSystem}
         systemMeshes={systemMeshes}

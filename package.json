@@ -11,6 +11,7 @@
     "test": "node --test tests/director.test.mjs tests/architecture.test.mjs tests/content.test.mjs tests/lib.test.mjs",
     "dupes": "node tools/find-duplication.mjs",
     "manifest": "node tools/build-mesh-manifest.mjs",
+    "blood:flow": "node tools/build-blood-flow.mjs",
     "atlas:content": "node tools/build-atlas-content.mjs",
     "atlas:clean": "node tools/build-atlas-content.mjs --clean-raw"
   },

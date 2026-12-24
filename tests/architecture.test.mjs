@@ -242,7 +242,7 @@ test('migrateLockedState upgrades a legacy v1 payload and fills defaults', () =>
     organ: { activeOrgan: 'Left ventricle', highlightedOrgans: ['Aorta'] },
     materials: { layerOpacities: { body: 0.3 } },
     clipping: { clipY: 0.4, clipEnabledY: true },
-    heart: { heartbeatActive: true, heartbeatBpm: 96 },
+    heart: { heartbeatActive: true, heartbeatBpm: 96, bloodFlowEnabled: true },
     nervousSubsystems: { brain: false },
     visceralSubsystems: { digestive: false },
     showLayerExplosion: true,
@@ -262,6 +262,7 @@ test('migrateLockedState upgrades a legacy v1 payload and fills defaults', () =>
   assert.equal(next.clipping.clipY, 0.4);
   assert.equal(next.clipping.clipEnabledY, true);
   assert.equal(next.heart.heartbeatBpm, 96);
+  assert.equal(next.heart.bloodFlowEnabled, true);
   assert.equal(next.nervousSubsystems.brain, false);
   assert.equal(next.visceralSubsystems.digestive, false);
   assert.equal(next.showLayerExplosion, true);
@@ -273,6 +274,7 @@ test('migrateLockedState upgrades a legacy v1 payload and fills defaults', () =>
   assert.equal(next.materials.layerOpacities.skeleton, DEFAULT_LAYER_OPACITIES.skeleton);
   assert.equal(next.clipping.clipX, 0);
   assert.equal(next.heart.enableArrhythmia, 'none');
+  assert.equal(next.heart.bloodFlowEnabled, true);
 });
 
 test('migrateLockedState rejects garbage and future schemas', () => {
@@ -299,6 +301,7 @@ test('migrated state is safe to read like App.jsx reads it', () => {
   assert.equal(next?.materials?.layerOpacities?.body, DEFAULT_LAYER_OPACITIES.body);
   assert.equal(next?.clipping?.clipX, 0);
   assert.equal(next?.heart?.enableArrhythmia, 'none');
+  assert.equal(next?.heart?.bloodFlowEnabled, false);
   assert.equal(next?.camera, null);
 });
 

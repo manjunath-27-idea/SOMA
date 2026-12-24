@@ -76,6 +76,8 @@ export function ExplorerSidebar({
   enableArrhythmia,
   setEnableArrhythmia,
   setHeartbeatActive,
+  bloodFlowEnabled,
+  onToggleBloodFlow,
   selectedSystem,
   handleSelectSystem,
   systemMeshes,
@@ -258,6 +260,8 @@ export function ExplorerSidebar({
             enableArrhythmia={enableArrhythmia}
             setEnableArrhythmia={setEnableArrhythmia}
             setHeartbeatActive={setHeartbeatActive}
+            bloodFlowEnabled={bloodFlowEnabled}
+            onToggleBloodFlow={onToggleBloodFlow}
           />
 
           {/* Systems and Regions Explorer */}

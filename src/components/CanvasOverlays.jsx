@@ -10,6 +10,8 @@ export function MobileCanvasControls({
   isStateLocked,
   onToggleLockState,
   onClearLockState,
+  bloodFlowEnabled = false,
+  onToggleBloodFlow,
 }) {
   if (!isMobile) return null;
 
@@ -60,6 +62,18 @@ export function MobileCanvasControls({
           >
             Reset View
           </button>
+          <label
+            title="Show red blood cells flowing through the heart and blood vessels"
+            style={{ ...controlButtonStyle(bloodFlowEnabled), cursor: 'pointer' }}
+          >
+            <input
+              type="checkbox"
+              checked={!!bloodFlowEnabled}
+              onChange={(e) => onToggleBloodFlow?.(e.target.checked)}
+              style={{ width: '13px', height: '13px', accentColor: '#dc2626', cursor: 'pointer', margin: 0 }}
+            />
+            <span>Blood flow</span>
+          </label>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <button

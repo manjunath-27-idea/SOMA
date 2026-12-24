@@ -10,7 +10,10 @@ import {
   getLayerExplosionOffset
 } from './modelUtils';
 import { normalizeMeshName, meshNamesMatch } from './lib/meshName';
+import { BLOOD_FLOW_GHOST_OPACITY } from './lib/bloodFlow';
+import { getEffectiveHeartBpm } from './lib/heartbeat';
 import { useAtlasStore } from './store/atlasStore';
+import { BloodFlowCells } from './components/BloodFlowCells';
 
 // Custom Fresnel / Rim-lit Glowing Silhouette Skin Shader
 const FresnelShader = {
@@ -473,7 +476,8 @@ const setupHeartMaterial = (child, heartScene, heartCenterRef, heartYMinRef, hea
         roughness: cm.roughness ?? 0.7,
         metalness: cm.metalness ?? 0.1,
         opacity: originalMat[idx].opacity ?? 1.0,
-        transparent: originalMat[idx].transparent ?? false
+        transparent: originalMat[idx].transparent ?? false,
+        depthWrite: clonedMat[idx].depthWrite ?? true
       })),
       position: child.position.clone(),
       heartLocalPosition: heartLocalPos,
@@ -502,7 +506,8 @@ const setupHeartMaterial = (child, heartScene, heartCenterRef, heartYMinRef, hea
       roughness: clonedMat.roughness ?? 0.7,
       metalness: clonedMat.metalness ?? 0.1,
       opacity: originalMat.opacity ?? 1.0,
-      transparent: originalMat.transparent ?? false
+      transparent: originalMat.transparent ?? false,
+      depthWrite: clonedMat.depthWrite ?? true
     };
   }
 
@@ -525,6 +530,7 @@ function HeartPrimitive({
   heartbeatActive,
   heartbeatBpm,
   enableArrhythmia = 'none',
+  bloodFlowEnabled = false,
   layerOpacities,
   clipX,
   clipY,
@@ -547,13 +553,7 @@ function HeartPrimitive({
 
   useFrame((state, delta) => {
     if (heartbeatActive) {
-      let effectiveBpm = heartbeatBpm;
-      if (enableArrhythmia === 'tachycardia') {
-        effectiveBpm = Math.max(heartbeatBpm, 130);
-      } else if (enableArrhythmia === 'bradycardia') {
-        effectiveBpm = Math.min(heartbeatBpm, 45);
-      }
-
+      const effectiveBpm = getEffectiveHeartBpm(heartbeatBpm, enableArrhythmia);
       const bps = effectiveBpm / 60;
       heartbeatPhaseRef.current += delta * bps;
       const p = heartbeatPhaseRef.current % 1.0;
@@ -745,7 +745,9 @@ function HeartPrimitive({
   }, [heart]);
 
   useEffect(() => {
+    const originalMaterials = originalMaterialsRef.current;
     if (heart && heart.scene) {
+      const ghostWalls = bloodFlowEnabled && (layerOpacities.heart ?? 1) > 0.05;
       const planes = [];
       if (clipEnabledX) {
         planeX.current.constant = clipX;
@@ -767,7 +769,7 @@ function HeartPrimitive({
           const isHeartActive = activeOrgan && (activeOrgan.toLowerCase().trim() === 'heart' || activeOrgan.toLowerCase().trim() === 'heart.heart');
           const isSelected = (activeOrgan && (isHeartActive || cleanChild === normalizeMeshName(activeOrgan) || meshNamesMatch(anatomicalName, activeOrgan))) || highlightedOrgans.some(org => normalizeMeshName(org) === cleanChild);
           const isHovered = cursorOrgans.some((o) => normalizeMeshName(o) === cleanChild) || cleanChild === normalizeMeshName(hoveredOrgan) || cleanChild === normalizeMeshName(hoveredMeshName) || meshNamesMatch(anatomicalName, hoveredOrgan) || meshNamesMatch(anatomicalName, hoveredMeshName);
-          const orig = originalMaterialsRef.current.get(`heart_${child.uuid}`);
+          const orig = originalMaterials.get(`heart_${child.uuid}`);
 
           const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
           const childPlanes = applyPlanes ? planes : null;
@@ -826,19 +828,50 @@ function HeartPrimitive({
               }
             }
           };
+          const applyGhost = (mat) => {
+            mat.depthWrite = !ghostWalls;
+            if (ghostWalls) {
+              mat.opacity = Math.min(mat.opacity, BLOOD_FLOW_GHOST_OPACITY);
+              mat.transparent = true;
+            }
+            mat.needsUpdate = true;
+          };
 
           if (Array.isArray(child.material)) {
             child.material.forEach((mat, idx) => {
               const origMatInfo = orig && orig.isArray ? orig.materials[idx] : null;
               applyStyle(mat, origMatInfo);
+              applyGhost(mat);
             });
           } else {
             applyStyle(child.material, orig);
+            applyGhost(child.material);
           }
         }
       });
     }
-  }, [heart, activeOrgan, hoveredOrgan, hoveredMeshName, highlightedOrgans, cursorOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+    return () => {
+      if (!heart || !heart.scene) return;
+      heart.scene.traverse((child) => {
+        if (!child.isMesh) return;
+        const restore = (mat, origMatInfo) => {
+          if (!mat) return;
+          if (origMatInfo) {
+            mat.opacity = origMatInfo.opacity ?? 1.0;
+            mat.transparent = origMatInfo.transparent ?? false;
+            mat.depthWrite = origMatInfo.depthWrite ?? true;
+          }
+          mat.needsUpdate = true;
+        };
+        if (Array.isArray(child.material)) {
+          const orig = originalMaterials.get(`heart_${child.uuid}`);
+          child.material.forEach((mat, idx) => restore(mat, orig && orig.isArray ? orig.materials[idx] : null));
+        } else {
+          restore(child.material, originalMaterials.get(`heart_${child.uuid}`));
+        }
+      });
+    };
+  }, [heart, activeOrgan, hoveredOrgan, hoveredMeshName, highlightedOrgans, cursorOrgans, layerOpacities, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ, bloodFlowEnabled]);
 
   return (
     <group>
@@ -1185,6 +1218,7 @@ export function Model({
   },
   heartbeatActive = false,
   heartbeatBpm = 72,
+  bloodFlowEnabled = false,
   breathingActive = false,
   breathingRate = 14,
   layerOpacities = { body: 0.15, skeleton: 1.0, cardio: 1.0, heart: 1.0, nervous: 1.0, visceral: 1.0, muscular: 1.0, muscularInsertions: 1.0 },
@@ -2843,6 +2877,7 @@ export function Model({
 
     // 3. Update Cardiovascular scene materials
     if (cardio && cardio.scene) {
+      const ghostWalls = bloodFlowEnabled && showCardio && (layerOpacities.cardio ?? 1) > 0.05;
       cardio.scene.traverse((child) => {
         if (child.isMesh) {
           const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
@@ -2889,6 +2924,13 @@ export function Model({
             child.material.transparent = layerOpacities.cardio < 0.99;
             child.material.needsUpdate = true;
           }
+
+          if (ghostWalls) {
+            child.material.opacity = Math.min(child.material.opacity, BLOOD_FLOW_GHOST_OPACITY);
+            child.material.transparent = true;
+          }
+          child.material.depthWrite = !ghostWalls;
+          child.material.needsUpdate = true;
         }
       });
     }
@@ -3242,7 +3284,7 @@ export function Model({
         }
       });
     }
-  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions, highlightedOrgans, cursorOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, showBody, showCardio, showSkeleton, showMuscular, showMuscularInsertions, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ]);
+  }, [activeOrgan, hoveredOrgan, hoveredMeshName, scene, skeleton, cardio, nervous, visceral, muscular, muscularInsertions, highlightedOrgans, cursorOrgans, layerOpacities, nervousSubsystems, visceralSubsystems, showLayerExplosion, showBody, showCardio, showSkeleton, showMuscular, showMuscularInsertions, clipX, clipY, clipZ, clipEnabledX, clipEnabledY, clipEnabledZ, bloodFlowEnabled]);
 
   // Handle pointer interactions across all systems
   const handlePointerMove = (e) => {
@@ -3365,6 +3407,7 @@ export function Model({
         heartbeatActive={heartbeatActive}
         heartbeatBpm={heartbeatBpm}
         enableArrhythmia={enableArrhythmia}
+        bloodFlowEnabled={bloodFlowEnabled}
         layerOpacities={layerOpacities}
         clipX={clipX}
         clipY={clipY}
@@ -3373,6 +3416,16 @@ export function Model({
         clipEnabledY={clipEnabledY}
         clipEnabledZ={clipEnabledZ}
       />
+      {bloodFlowEnabled && (
+        <BloodFlowCells
+          showHeart={showHeart}
+          showCardio={showCardio}
+          layerOpacities={layerOpacities}
+          heartbeatActive={heartbeatActive}
+          heartbeatBpm={heartbeatBpm}
+          enableArrhythmia={enableArrhythmia}
+        />
+      )}
       {showNervous && nervous && (
         <group name="nervous-group">
           <primitive object={nervous.scene} />

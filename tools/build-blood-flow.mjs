@@ -1,0 +1,764 @@
+/**
+ * Build public/blood_flow.json from the real Heart.glb and
+ * Cardiovascular_system.glb geometry.
+ *
+ * Lanes are centerline/bore paths that lie strictly inside the vessel or heart
+ * chamber meshes:
+ *   - vessel tubes: PCA + k-means centerline, validated by ray parity against
+ *     the component's own triangles (outside centers are dropped and radii are
+ *     shrunk until cell extents stay inside the lumen);
+ *   - heart chambers: closed elliptical orbits on interior slices, validated
+ *     against the chamber mesh.
+ *
+ * Run with: npm run blood:flow
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  BLOOD_FLOW_CELL_RADIUS,
+  getHeartChamberKind,
+  classifyBloodFlow,
+} from '../src/lib/bloodFlow.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT_FILE = path.join(ROOT, 'public/blood_flow.json');
+
+const SOURCES = [
+  { layer: 'heart', file: 'public/Heart.glb' },
+  { layer: 'cardio', file: 'public/Cardiovascular_system.glb' },
+];
+
+const RAYS = [
+  [1, 0.000123, 0.0000456],
+  [0.000091, 1, 0.000073],
+  [0.000057, 0.000031, 1],
+];
+
+const TUBE_MIN_ASPECT = 1.15;
+const TUBE_MIN_RADIUS_RATIO = 0.3;
+const MAX_SAMPLES = 360;
+
+// ------------------------------------------------------------------ GLB I/O
+
+function parseGlb(file) {
+  const buf = fs.readFileSync(file);
+  const jsonLen = buf.readUInt32LE(12);
+  const json = JSON.parse(buf.slice(20, 20 + jsonLen).toString('utf8'));
+  const bin = buf.slice(20 + jsonLen + 8);
+  return { json, bin };
+}
+
+function readAccessor(g, idx) {
+  const { json, bin } = g;
+  const a = json.accessors[idx];
+  const bv = json.bufferViews[a.bufferView];
+  const nc = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type];
+  const ct = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType];
+  const off = (bv.byteOffset || 0) + (a.byteOffset || 0);
+  const bytes = ct.BYTES_PER_ELEMENT;
+  const stride = bv.byteStride || nc * bytes;
+  const out = new ct(a.count * nc);
+  for (let i = 0; i < a.count; i++) {
+    for (let k = 0; k < nc; k++) {
+      const o = off + i * stride + k * bytes;
+      out[i * nc + k] = ct === Float32Array
+        ? bin.readFloatLE(o)
+        : ct === Uint8Array
+          ? bin.readUInt8(o)
+          : ct === Uint16Array
+            ? bin.readUInt16LE(o)
+            : bin.readUInt32LE(o);
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ matrices
+
+function trsMatrix(n) {
+  const t = n.translation || [0, 0, 0];
+  const s = n.scale || [1, 1, 1];
+  const [x, y, z, w] = n.rotation || [0, 0, 0, 1];
+  const x2 = x + x;
+  const y2 = y + y;
+  const z2 = z + z;
+  const xx = x * x2;
+  const xy = x * y2;
+  const xz = x * z2;
+  const yy = y * y2;
+  const yz = y * z2;
+  const zz = z * z2;
+  const wx = w * x2;
+  const wy = w * y2;
+  const wz = w * z2;
+  return [
+    (1 - (yy + zz)) * s[0], (xy + wz) * s[0], (xz - wy) * s[0], 0,
+    (xy - wz) * s[1], (1 - (xx + zz)) * s[1], (yz + wx) * s[1], 0,
+    (xz + wy) * s[2], (yz - wx) * s[2], (1 - (xx + yy)) * s[2], 0,
+    t[0], t[1], t[2], 1,
+  ];
+}
+
+function multiplyMatrices(a, b) {
+  const out = new Array(16);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) {
+      let v = 0;
+      for (let k = 0; k < 4; k++) v += a[k * 4 + r] * b[c * 4 + k];
+      out[c * 4 + r] = v;
+    }
+  }
+  return out;
+}
+
+const transformPoint = (m, x, y, z) => [
+  m[0] * x + m[4] * y + m[8] * z + m[12],
+  m[1] * x + m[5] * y + m[9] * z + m[13],
+  m[2] * x + m[6] * y + m[10] * z + m[14],
+];
+
+// ------------------------------------------------------------ small geometry
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const getCenters = (v, c, axis) => (v[0] - c[0]) * axis[0] + (v[1] - c[1]) * axis[1] + (v[2] - c[2]) * axis[2];
+const round5 = (n) => Math.round(n * 1e5) / 1e5;
+
+function jacobiEigen(cov) {
+  const a = [
+    [cov[0][0], cov[0][1], cov[0][2]],
+    [cov[1][0], cov[1][1], cov[1][2]],
+    [cov[2][0], cov[2][1], cov[2][2]],
+  ];
+  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let iter = 0; iter < 16; iter++) {
+    let p = 0;
+    let q = 1;
+    let max = Math.abs(a[0][1]);
+    if (Math.abs(a[0][2]) > max) { p = 0; q = 2; max = Math.abs(a[0][2]); }
+    if (Math.abs(a[1][2]) > max) { p = 1; q = 2; max = Math.abs(a[1][2]); }
+    if (max < 1e-14) break;
+    const phi = 0.5 * Math.atan2(2 * a[p][q], a[q][q] - a[p][p]);
+    const c = Math.cos(phi);
+    const s = Math.sin(phi);
+    const app = a[p][p];
+    const aqq = a[q][q];
+    const apq = a[p][q];
+    a[p][p] = c * c * app - 2 * s * c * apq + s * s * aqq;
+    a[q][q] = s * s * app + 2 * s * c * apq + c * c * aqq;
+    a[p][q] = a[q][p] = 0;
+    for (let r = 0; r < 3; r++) {
+      if (r !== p && r !== q) {
+        const arp = a[r][p];
+        const arq = a[r][q];
+        a[r][p] = a[p][r] = c * arp - s * arq;
+        a[r][q] = a[q][r] = s * arp + c * arq;
+      }
+      const vrp = v[r][p];
+      const vrq = v[r][q];
+      v[r][p] = c * vrp - s * vrq;
+      v[r][q] = s * vrp + c * vrq;
+    }
+  }
+  return [0, 1, 2]
+    .map((i) => ({ val: a[i][i], vec: [v[0][i], v[1][i], v[2][i]] }))
+    .sort((x, y) => y.val - x.val);
+}
+
+function principalFrame(verts) {
+  const n = verts.length;
+  const c = [0, 0, 0];
+  for (const p of verts) {
+    c[0] += p[0];
+    c[1] += p[1];
+    c[2] += p[2];
+  }
+  c[0] /= n; c[1] /= n; c[2] /= n;
+  const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of verts) {
+    const d = sub(p, c);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cov[i][j] += d[i] * d[j];
+  }
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) cov[i][j] /= n;
+  return { c, eig: jacobiEigen(cov) };
+}
+
+function quantile(values, q) {
+  if (!values.length) return 0;
+  const sorted = Array.from(values).sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(q * (sorted.length - 1))))];
+}
+
+// --------------------------------------------------------- mesh connectivity
+
+/**
+ * Weld equal raw positions and union triangles into connected components.
+ * Triangles are converted to local indices per component once per mesh.
+ */
+function analyzePrimitive(rawPositions, rawIndices) {
+  const n = rawPositions.length / 3;
+  const weldMap = new Map();
+  const weld = new Int32Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = `${Math.round(rawPositions[i * 3] * 1e5)},${Math.round(rawPositions[i * 3 + 1] * 1e5)},${Math.round(rawPositions[i * 3 + 2] * 1e5)}`;
+    let id = weldMap.get(k);
+    if (id === undefined) { id = weldMap.size; weldMap.set(k, id); }
+    weld[i] = id;
+  }
+  const parent = new Int32Array(weldMap.size);
+  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  const find = (x) => {
+    while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+    return x;
+  };
+  for (let t = 0; t < rawIndices.length; t += 3) {
+    let a = find(weld[rawIndices[t]]);
+    let b = find(weld[rawIndices[t + 1]]);
+    if (a !== b) parent[a] = b;
+    a = find(weld[rawIndices[t]]);
+    b = find(weld[rawIndices[t + 2]]);
+    if (a !== b) parent[a] = b;
+  }
+  const rootToComp = new Map();
+  const compOf = new Int32Array(n);
+  const localOf = new Int32Array(n);
+  const comps = [];
+  for (let i = 0; i < n; i++) {
+    const r = find(weld[i]);
+    let cid = rootToComp.get(r);
+    if (cid === undefined) {
+      cid = comps.length;
+      rootToComp.set(r, cid);
+      comps.push({ rawIndices: [], tris: [] });
+    }
+    compOf[i] = cid;
+    localOf[i] = comps[cid].rawIndices.length;
+    comps[cid].rawIndices.push(i);
+  }
+  for (let t = 0; t < rawIndices.length; t += 3) {
+    const a = rawIndices[t];
+    const cid = compOf[a];
+    const comp = comps[cid];
+    comp.tris.push(localOf[a], localOf[rawIndices[t + 1]], localOf[rawIndices[t + 2]]);
+  }
+  return comps;
+}
+
+// ------------------------------------------------------------- ray interior
+
+function rayHitsTriangle(verts, tris, pt, dir) {
+  const ox = pt[0]; const oy = pt[1]; const oz = pt[2];
+  const dx = dir[0]; const dy = dir[1]; const dz = dir[2];
+  let hits = 0;
+  for (let t = 0; t < tris.length; t += 3) {
+    const a = verts[tris[t]];
+    const b = verts[tris[t + 1]];
+    const c = verts[tris[t + 2]];
+    const e1x = b[0] - a[0]; const e1y = b[1] - a[1]; const e1z = b[2] - a[2];
+    const e2x = c[0] - a[0]; const e2y = c[1] - a[1]; const e2z = c[2] - a[2];
+    const hx = dy * e2z - dz * e2y;
+    const hy = dz * e2x - dx * e2z;
+    const hz = dx * e2y - dy * e2x;
+    const det = e1x * hx + e1y * hy + e1z * hz;
+    if (Math.abs(det) < 1e-14) continue;
+    const inv = 1 / det;
+    const sx = ox - a[0]; const sy = oy - a[1]; const sz = oz - a[2];
+    const u = (sx * hx + sy * hy + sz * hz) * inv;
+    if (u < 0 || u > 1) continue;
+    const qx = sy * e1z - sz * e1y;
+    const qy = sz * e1x - sx * e1z;
+    const qz = sx * e1y - sy * e1x;
+    const v = (dx * qx + dy * qy + dz * qz) * inv;
+    if (v < 0 || u + v > 1) continue;
+    const tt = (e2x * qx + e2y * qy + e2z * qz) * inv;
+    if (tt > 1e-9) hits++;
+  }
+  return hits % 2 === 1;
+}
+
+function insideMesh(verts, tris, pt) {
+  let votes = 0;
+  for (const dir of RAYS) if (rayHitsTriangle(verts, tris, pt, dir)) votes++;
+  return votes >= 2;
+}
+
+function insideAlong(verts, tris, pt, dir) {
+  // Perturb the ray slightly away from the displacement axis to avoid vertices.
+  const px = [0, 0, 1];
+  if (Math.abs(dir[2]) > 0.9) { px[0] = 1; px[2] = 0; }
+  const tx = dir[1] * px[2] - dir[2] * px[1];
+  const ty = dir[2] * px[0] - dir[0] * px[2];
+  const tz = dir[0] * px[1] - dir[1] * px[0];
+  const tl = Math.hypot(tx, ty, tz) || 1;
+  const wobble = 0.0007;
+  const ray = [
+    dir[0] + (tx / tl) * wobble,
+    dir[1] + (ty / tl) * wobble,
+    dir[2] + (tz / tl) * wobble,
+  ];
+  return rayHitsTriangle(verts, tris, pt, ray);
+}
+
+// ------------------------------------------------------------ tube extraction
+
+function extractTube(sample) {
+  const n = sample.length;
+  if (n < 6) return null;
+  const { c, eig } = principalFrame(sample);
+  const axis = eig[0].vec;
+  let sMin = Infinity;
+  let sMax = -Infinity;
+  for (const p of sample) {
+    const s = getCenters(p, c, axis);
+    if (s < sMin) sMin = s;
+    if (s > sMax) sMax = s;
+  }
+  const length = sMax - sMin;
+  if (length < 1e-5) return null;
+  const roughR = Math.sqrt(2 * (eig[1].val + eig[2].val));
+  const aspect = length / Math.max(roughR * 2, 1e-9);
+  const k = Math.max(3, Math.min(10, Math.round(3 + length * 90)));
+  let centers = [];
+  for (let i = 0; i < k; i++) {
+    const s = sMin + ((i + 0.5) / k) * length;
+    centers.push([c[0] + axis[0] * s, c[1] + axis[1] * s, c[2] + axis[2] * s]);
+  }
+  const assign = new Int32Array(n);
+  for (let iter = 0; iter < 6; iter++) {
+    for (let i = 0; i < n; i++) {
+      let best = 0;
+      let bd = Infinity;
+      const p = sample[i];
+      for (let j = 0; j < centers.length; j++) {
+        const q = centers[j];
+        const d2 = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+        if (d2 < bd) { bd = d2; best = j; }
+      }
+      assign[i] = best;
+    }
+    const sums = centers.map(() => [0, 0, 0]);
+    const counts = centers.map(() => 0);
+    for (let i = 0; i < n; i++) {
+      const j = assign[i];
+      const p = sample[i];
+      sums[j][0] += p[0]; sums[j][1] += p[1]; sums[j][2] += p[2];
+      counts[j]++;
+    }
+    for (let j = 0; j < centers.length; j++) {
+      if (counts[j]) centers[j] = [sums[j][0] / counts[j], sums[j][1] / counts[j], sums[j][2] / counts[j]];
+    }
+  }
+  centers = centers
+    .map((p) => ({ p, s: getCenters(p, c, axis) }))
+    .sort((a, b) => a.s - b.s)
+    .map((o) => o.p);
+
+  // Radial RMS around each local tangent (not 3D distance to center, which
+  // would include the slice's longitudinal thickness).
+  const radii = centers.map(() => 0);
+  const counts = centers.map(() => 0);
+  for (let i = 0; i < n; i++) {
+    let best = 0;
+    let bd = Infinity;
+    const p = sample[i];
+    for (let j = 0; j < centers.length; j++) {
+      const q = centers[j];
+      const d2 = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+      if (d2 < bd) { bd = d2; best = j; }
+    }
+    const j = best;
+    const a = centers[Math.max(0, j - 1)];
+    const b = centers[Math.min(centers.length - 1, j + 1)];
+    let tx = b[0] - a[0]; let ty = b[1] - a[1]; let tz = b[2] - a[2];
+    const tl = Math.hypot(tx, ty, tz) || 1;
+    tx /= tl; ty /= tl; tz /= tl;
+    const dx = p[0] - centers[j][0];
+    const dy = p[1] - centers[j][1];
+    const dz = p[2] - centers[j][2];
+    const along = dx * tx + dy * ty + dz * tz;
+    const rx = dx - tx * along; const ry = dy - ty * along; const rz = dz - tz * along;
+    radii[j] += rx * rx + ry * ry + rz * rz;
+    counts[j]++;
+  }
+  for (let j = 0; j < radii.length; j++) radii[j] = counts[j] ? Math.sqrt(radii[j] / counts[j]) : 0;
+  const positive = radii.filter((r) => r > 0);
+  if (!positive.length) return null;
+  const maxR = Math.max(...positive);
+  const minR = Math.min(...positive);
+  return { centers, radii, length, aspect, maxR, minR };
+}
+
+function tangentAt(centers, i) {
+  const a = centers[Math.max(0, i - 1)];
+  const b = centers[Math.min(centers.length - 1, i + 1)];
+  let tx = b[0] - a[0]; let ty = b[1] - a[1]; let tz = b[2] - a[2];
+  const tl = Math.hypot(tx, ty, tz) || 1;
+  return [tx / tl, ty / tl, tz / tl];
+}
+
+function frameFor(tangent, ref) {
+  const [tx, ty, tz] = tangent;
+  const [rx, ry, rz] = ref;
+  let nx = ty * rz - tz * ry;
+  let ny = tz * rx - tx * rz;
+  let nz = tx * ry - ty * rx;
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  nx /= nl; ny /= nl; nz /= nl;
+  const bx = ty * nz - tz * ny;
+  const by = tz * nx - tx * nz;
+  const bz = tx * ny - ty * nx;
+  return { n: [nx, ny, nz], b: [bx, by, bz] };
+}
+
+function chooseRef(centers) {
+  let yRun = 0;
+  let total = 0;
+  for (let i = 0; i + 1 < centers.length; i++) {
+    const a = centers[i];
+    const b = centers[i + 1];
+    yRun += Math.abs(b[1] - a[1]);
+    total += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  }
+  return total > 0 && yRun / total > 0.78 ? [1, 0, 0] : [0, 1, 0];
+}
+
+/**
+ * Build one validated lane from a connected component. Returns null if the
+ * component is not tube-like or too few interior centers survive.
+ */
+function buildTubeLane(nodeName, compVerts, compTris) {
+  const n = compVerts.length;
+  if (n < 12 || compTris.length < 12) return null;
+  const stride = Math.max(1, Math.floor(n / MAX_SAMPLES));
+  const sample = [];
+  for (let i = 0; i < n; i += stride) sample.push(compVerts[i]);
+  const tube = extractTube(sample);
+  if (!tube) return null;
+  if (!(tube.aspect > TUBE_MIN_ASPECT && tube.minR / tube.maxR > TUBE_MIN_RADIUS_RATIO)) return null;
+
+  const ref = chooseRef(tube.centers);
+  const kept = [];
+  for (let i = 0; i < tube.centers.length; i++) {
+    const p = tube.centers[i];
+    const r = tube.radii[i];
+    if (!(r > 0.00012)) continue;
+    if (!insideMesh(compVerts, compTris, p)) continue;
+    const { n: N, b: B } = frameFor(tangentAt(tube.centers, i), ref);
+    const at = (frac) => {
+      for (const [ax, sign] of [[N, 1], [N, -1], [B, 1], [B, -1]]) {
+        const pt = [
+          p[0] + ax[0] * r * frac * sign,
+          p[1] + ax[1] * r * frac * sign,
+          p[2] + ax[2] * r * frac * sign,
+        ];
+        const dir = [ax[0] * sign, ax[1] * sign, ax[2] * sign];
+        if (!insideAlong(compVerts, compTris, pt, dir)) return false;
+      }
+      return true;
+    };
+    let safeFrac = 0;
+    for (const frac of [0.7, 0.45, 0.25]) {
+      if (at(frac)) { safeFrac = frac; break; }
+    }
+    if (!safeFrac) continue;
+    kept.push({ p, r: r * safeFrac });
+  }
+  if (kept.length < 2) return null;
+
+  let length = 0;
+  for (let i = 0; i + 1 < kept.length; i++) {
+    const a = kept[i].p;
+    const b = kept[i + 1].p;
+    length += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  }
+  if (length < 0.0015) return null;
+
+  const points = [];
+  const radii = [];
+  for (const k of kept) {
+    points.push(round5(k.p[0]), round5(k.p[1]), round5(k.p[2]));
+    radii.push(round5(Math.max(k.r, 0.0001)));
+  }
+  const cells = Math.max(2, Math.min(10, Math.round(2 + length * 24)));
+  return { points, radii, cells, closed: false, length, nodeName };
+}
+
+// ------------------------------------------ surface clearance (chambers)
+
+function pointTriangleDistSq(px, py, pz, a, b, c) {
+  const abx = b[0] - a[0]; const aby = b[1] - a[1]; const abz = b[2] - a[2];
+  const acx = c[0] - a[0]; const acy = c[1] - a[1]; const acz = c[2] - a[2];
+  const apx = px - a[0]; const apy = py - a[1]; const apz = pz - a[2];
+  const d1 = abx * apx + aby * apy + abz * apz;
+  const d2 = acx * apx + acy * apy + acz * apz;
+  if (d1 <= 0 && d2 <= 0) return apx * apx + apy * apy + apz * apz;
+  const bpx = px - b[0]; const bpy = py - b[1]; const bpz = pz - b[2];
+  const d3 = abx * bpx + aby * bpy + abz * bpz;
+  const d4 = acx * bpx + acy * bpy + acz * bpz;
+  if (d3 >= 0 && d4 <= d3) return bpx * bpx + bpy * bpy + bpz * bpz;
+  const vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+    const v = d1 / (d1 - d3);
+    const dx = apx - v * abx; const dy = apy - v * aby; const dz = apz - v * abz;
+    return dx * dx + dy * dy + dz * dz;
+  }
+  const cpx = px - c[0]; const cpy = py - c[1]; const cpz = pz - c[2];
+  const d5 = abx * cpx + aby * cpy + abz * cpz;
+  const d6 = acx * cpx + acy * cpy + acz * cpz;
+  if (d6 >= 0 && d5 <= d6) return cpx * cpx + cpy * cpy + cpz * cpz;
+  const vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+    const w = d2 / (d2 - d6);
+    const dx = apx - w * acx; const dy = apy - w * acy; const dz = apz - w * acz;
+    return dx * dx + dy * dy + dz * dz;
+  }
+  const va = d3 * d6 - d5 * d4;
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+    const dx = bpx - w * (cpx - bpx); const dy = bpy - w * (cpy - bpy); const dz = bpz - w * (cpz - bpz);
+    return dx * dx + dy * dy + dz * dz;
+  }
+  const den = 1 / (va + vb + vc);
+  const v = vb * den;
+  const w = vc * den;
+  const dx = apx - abx * v - acx * w;
+  const dy = apy - aby * v - acy * w;
+  const dz = apz - abz * v - acz * w;
+  return dx * dx + dy * dy + dz * dz;
+}
+
+function minSurfaceDistSq(verts, tris, p) {
+  let best = Infinity;
+  const px = p[0]; const py = p[1]; const pz = p[2];
+  for (let t = 0; t < tris.length; t += 3) {
+    const d = pointTriangleDistSq(px, py, pz, verts[tris[t]], verts[tris[t + 1]], verts[tris[t + 2]]);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+function oddRayCount(verts, tris, p) {
+  let odd = 0;
+  for (const dir of RAYS) if (rayHitsTriangle(verts, tris, p, dir)) odd++;
+  return odd;
+}
+
+// --------------------------------------------------------- chamber orbits
+
+function buildChamberLanes(nodeName, verts, tris) {
+  const kind = getHeartChamberKind(nodeName);
+  if (!kind || verts.length < 24 || tris.length < 12) return [];
+  const { c, eig } = principalFrame(verts);
+  const axes = eig.map((e) => e.vec);
+  const u0 = verts.map((v) => getCenters(v, c, axes[0]));
+  const sMin = quantile(u0, 0.02);
+  const sMax = quantile(u0, 0.98);
+  const span = sMax - sMin;
+  if (!(span > 1e-5)) return [];
+
+  const lanes = [];
+  for (const f of [0.22, 0.42, 0.62, 0.82]) {
+    const s = sMin + f * span;
+    let window = Math.max(span * 0.13, 0.004);
+    let sel = [];
+    for (let tries = 0; tries < 4; tries++) {
+      sel = [];
+      for (let i = 0; i < verts.length; i++) {
+        if (Math.abs(u0[i] - s) <= window) sel.push(verts[i]);
+      }
+      if (sel.length >= 16) break;
+      window *= 1.6;
+    }
+    if (sel.length < 8) continue;
+    const sc = [0, 0, 0];
+    for (const p of sel) { sc[0] += p[0]; sc[1] += p[1]; sc[2] += p[2]; }
+    sc[0] /= sel.length; sc[1] /= sel.length; sc[2] /= sel.length;
+    const d1 = sel.map((p) => dot(sub(p, sc), axes[1]));
+    const d2 = sel.map((p) => dot(sub(p, sc), axes[2]));
+    const r1 = quantile(d1.map(Math.abs), 0.92);
+    const r2 = quantile(d2.map(Math.abs), 0.92);
+    if (r1 < 0.001 || r2 < 0.001) continue;
+
+    for (const [loopScale, phase] of [[0.72, 0.4], [0.42, 2.3]]) {
+      let scale = loopScale;
+      let chosen = null;
+      for (let attempt = 0; attempt < 7; attempt++) {
+        const laneRadius = Math.min(r1, r2) * scale;
+        // Must leave room for the chamber's lateral scatter plus a full cell.
+        const required = laneRadius * 0.14 + BLOOD_FLOW_CELL_RADIUS * 1.2 + 0.00025;
+        const requiredSq = required * required;
+        const pts = [];
+        let safe = true;
+        for (let k = 0; k < 12 && safe; k++) {
+          const ang = phase + (k / 12) * Math.PI * 2;
+          const x = r1 * scale * Math.cos(ang);
+          const y = r2 * scale * Math.sin(ang);
+          const p = [
+            sc[0] + axes[1][0] * x + axes[2][0] * y,
+            sc[1] + axes[1][1] * x + axes[2][1] * y,
+            sc[2] + axes[1][2] * x + axes[2][2] * y,
+          ];
+          if (minSurfaceDistSq(verts, tris, p) < requiredSq) { safe = false; break; }
+          // A point embedded in the solid heart wall is odd-parity for almost
+          // every ray; a cavity point sees wall in/out pairs.
+          if (oddRayCount(verts, tris, p) >= 3) { safe = false; break; }
+          pts.push(p);
+        }
+        if (safe) { chosen = { pts, scale }; break; }
+        scale *= 0.84;
+      }
+      if (!chosen || Math.min(r1, r2) * chosen.scale < 0.0016) continue;
+      const points = [];
+      const radii = [];
+      for (const p of chosen.pts) {
+        points.push(round5(p[0]), round5(p[1]), round5(p[2]));
+        radii.push(round5(Math.max(Math.min(r1, r2) * chosen.scale, 0.0006)));
+      }
+      const circumference = 2 * Math.PI * Math.sqrt(((r1 * r1 + r2 * r2) / 2)) * chosen.scale;
+      const cells = Math.max(6, Math.min(14, Math.round(circumference / 0.006)));
+      lanes.push({ kind, closed: true, chamber: true, points, radii, cells });
+    }
+  }
+  return lanes;
+}
+
+// ------------------------------------------------------------------- driver
+
+function buildLayer(layer, file) {
+  const started = performance.now();
+  const g = parseGlb(file);
+  const j = g.json;
+  const parent = new Int32Array(j.nodes.length).fill(-1);
+  j.nodes.forEach((node, idx) => {
+    for (const child of node.children || []) parent[child] = idx;
+  });
+  const worldCache = new Array(j.nodes.length);
+  const worldOf = (idx) => {
+    if (worldCache[idx]) return worldCache[idx];
+    const node = j.nodes[idx];
+    const local = node.matrix ? node.matrix.slice() : trsMatrix(node);
+    const p = parent[idx];
+    worldCache[idx] = p >= 0 ? multiplyMatrices(worldOf(p), local) : local;
+    return worldCache[idx];
+  };
+
+  const meshCache = new Map();
+  const lanes = [];
+  const stats = { nodes: 0, components: 0, tested: 0, accepted: 0, rejected: 0, chambers: 0, droppedCenters: 0, totalCenters: 0 };
+
+  for (let ni = 0; ni < j.nodes.length; ni++) {
+    const node = j.nodes[ni];
+    if (node.mesh === undefined) continue;
+    const mesh = j.meshes[node.mesh];
+    const materialName = (p) => j.materials[p.material]?.name || '';
+    const chamberKind = layer === 'heart' ? getHeartChamberKind(node.name) : null;
+
+    if (chamberKind) {
+      const verts = [];
+      const tris = [];
+      for (let pi = 0; pi < mesh.primitives.length; pi++) {
+        const primitive = mesh.primitives[pi];
+        const pos = readAccessor(g, primitive.attributes.POSITION);
+        const idx = primitive.indices !== undefined
+          ? readAccessor(g, primitive.indices)
+          : Uint32Array.from({ length: pos.length / 3 }, (_, i) => i);
+        const m = worldOf(ni);
+        const offset = verts.length;
+        for (let i = 0; i < pos.length / 3; i++) {
+          verts.push(transformPoint(m, pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]));
+        }
+        for (let t = 0; t < idx.length; t++) tris.push(idx[t] + offset);
+      }
+      const chamberLanes = buildChamberLanes(node.name, verts, tris);
+      lanes.push(...chamberLanes);
+      stats.chambers++;
+      stats.nodes++;
+      continue;
+    }
+
+    for (let pi = 0; pi < mesh.primitives.length; pi++) {
+      const primitive = mesh.primitives[pi];
+      const rawPos = readAccessor(g, primitive.attributes.POSITION);
+      const rawIdx = primitive.indices !== undefined
+        ? readAccessor(g, primitive.indices)
+        : Uint32Array.from({ length: rawPos.length / 3 }, (_, i) => i);
+      const cacheKey = `${node.mesh}:${pi}`;
+      let comps = meshCache.get(cacheKey);
+      if (!comps) {
+        comps = analyzePrimitive(rawPos, rawIdx);
+        meshCache.set(cacheKey, comps);
+      }
+      const m = worldOf(ni);
+      const n = rawPos.length / 3;
+      const wpos = new Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        const p = transformPoint(m, rawPos[i * 3], rawPos[i * 3 + 1], rawPos[i * 3 + 2]);
+        wpos[i * 3] = p[0]; wpos[i * 3 + 1] = p[1]; wpos[i * 3 + 2] = p[2];
+      }
+      for (const comp of comps) {
+        stats.components++;
+        if (comp.rawIndices.length < 6 || comp.tris.length < 12) continue;
+        stats.tested++;
+        const compVerts = comp.rawIndices.map((gi) => [wpos[gi * 3], wpos[gi * 3 + 1], wpos[gi * 3 + 2]]);
+        const lane = buildTubeLane(node.name, compVerts, comp.tris);
+        if (lane) {
+          const kind = classifyBloodFlow(layer, node.name, materialName(primitive))?.kind || null;
+          if (kind) {
+            lanes.push({ kind, ...lane });
+            stats.accepted++;
+          }
+        } else {
+          stats.rejected++;
+        }
+      }
+    }
+    stats.nodes++;
+  }
+
+  const cleaned = [];
+  for (const lane of lanes) {
+    if (!lane.kind) continue;
+    const out = {
+      kind: lane.kind,
+      closed: lane.closed,
+      points: lane.points,
+      radii: lane.radii,
+      cells: lane.cells,
+    };
+    if (lane.chamber) out.chamber = true;
+    cleaned.push(out);
+  }
+  const cells = cleaned.reduce((sum, l) => sum + l.cells, 0);
+  return { lanes: cleaned, cells, stats, ms: Math.round(performance.now() - started) };
+}
+
+function main() {
+  const started = performance.now();
+  const layers = {};
+  const report = {};
+  for (const { layer, file } of SOURCES) {
+    const abs = path.join(ROOT, file);
+    if (!fs.existsSync(abs)) throw new Error(`Missing GLB: ${file}`);
+    const { lanes, cells, stats, ms } = buildLayer(layer, file);
+    if (!lanes.length) throw new Error(`No blood-flow lanes generated for ${layer}`);
+    layers[layer] = { lanes };
+    report[layer] = { lanes: lanes.length, cells, ms, ...stats };
+  }
+  const doc = {
+    version: 1,
+    cellRadius: BLOOD_FLOW_CELL_RADIUS,
+    generatedFrom: SOURCES.map((s) => s.file),
+    layers,
+  };
+  fs.writeFileSync(OUT_FILE, JSON.stringify(doc));
+  const bytes = fs.statSync(OUT_FILE).size;
+  console.log(JSON.stringify({
+    out: path.relative(ROOT, OUT_FILE),
+    bytes,
+    totalMs: Math.round(performance.now() - started),
+    layers: report,
+  }, null, 2));
+}
+
+main();
