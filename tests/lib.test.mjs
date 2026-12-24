@@ -5,7 +5,9 @@ import { meshNamesMatch, regionNamesMatch } from '../src/lib/meshName.js';
 import {
   BLOOD_FLOW_KINDS,
   BLOOD_FLOW_CELL_RADIUS,
+  BLOOD_FLOW_END_FADE,
   BLOOD_FLOW_MAX_LATERAL_CHAMBER,
+  BLOOD_FLOW_WBC_SIZE_FACTOR,
   classifyBloodFlow,
   getHeartChamberKind,
   isBloodFlowHost,
@@ -147,6 +149,41 @@ test('blood flow actor sampling stays on lane, inside radius and loops closed la
   }
 });
 
+test('blood flow fades open-lane ends and prepares sparse larger white blood cells', () => {
+  const prepared = prepareBloodFlowLayer({
+    layers: {
+      cardio: {
+        lanes: [{
+          kind: BLOOD_FLOW_KINDS.OXYGENATED,
+          closed: false,
+          points: [0, 0, 0, 0.02, 0, 0],
+          radii: [0.004, 0.004],
+          cells: 64,
+        }],
+      },
+    },
+  });
+  assert.ok(prepared.white.length >= 1, 'a 64-cell lane emits at least one WBC');
+  for (const actor of prepared.white) {
+    assert.equal(actor.layer, 'cardio');
+    assert.ok(actor.size >= BLOOD_FLOW_CELL_RADIUS * BLOOD_FLOW_WBC_SIZE_FACTOR * 0.9 - 1e-9);
+  }
+
+  const out = {};
+  const lane = prepared.lanes[0];
+  const actor = prepared.oxygenated[0];
+  sampleBloodFlowActor({ ...actor, start: 0, speed: 0 }, [lane], 0, out);
+  assert.equal(out.fade, 0, 'cell is invisible exactly at the open inlet');
+  sampleBloodFlowActor({ ...actor, start: BLOOD_FLOW_END_FADE * 0.5, speed: 0 }, [lane], 0, out);
+  assert.ok(out.fade > 0 && out.fade < 1, 'cell ramps in over the end fade zone');
+  sampleBloodFlowActor({ ...actor, start: 0.5, speed: 0 }, [lane], 0, out);
+  assert.equal(out.fade, 1, 'cell is fully visible in the lane interior');
+  sampleBloodFlowActor({ ...actor, start: 1 - BLOOD_FLOW_END_FADE * 0.5, speed: 0 }, [lane], 0, out);
+  assert.ok(out.fade > 0 && out.fade < 1, 'cell ramps out over the outlet fade zone');
+  sampleBloodFlowActor({ ...actor, start: 1, speed: 0 }, [lane], 0, out);
+  assert.equal(out.fade, 0, 'cell is invisible at the open outlet (wraps to inlet)');
+});
+
 test('effective heart BPM applies arrhythmia overrides consistently', () => {
   assert.equal(getEffectiveHeartBpm(72, 'none'), 72);
   assert.equal(getEffectiveHeartBpm(72, 'tachycardia'), 130);
@@ -180,4 +217,52 @@ test('generated blood_flow.json lanes are compact, valid and layer-scoped', asyn
   }
   assert.ok(chambers >= 4, 'heart chambers have flow lanes');
   assert.equal(doc.layers.cardio.lanes.every((l) => !l.closed && !l.chamber), true);
+
+  // Flow direction is oriented relative to the heart: cardiac and systemic
+  // arteries run outward, veins run inward. Pulmonary vessels are the
+  // physiological exception (pulmonary arteries carry deoxygenated blood out,
+  // pulmonary veins carry oxygenated blood in).
+  const chamberLanes = doc.layers.heart.lanes.filter((l) => l.chamber);
+  const center = [0, 0, 0];
+  let centerCount = 0;
+  for (const lane of chamberLanes) {
+    for (let i = 0; i < lane.points.length; i += 3) {
+      center[0] += lane.points[i];
+      center[1] += lane.points[i + 1];
+      center[2] += lane.points[i + 2];
+      centerCount++;
+    }
+  }
+  for (let k = 0; k < 3; k++) center[k] /= centerCount;
+  const isOutward = (lane) => {
+    const p = lane.points;
+    const end = p.length - 3;
+    const d0 = Math.hypot(p[0] - center[0], p[1] - center[1], p[2] - center[2]);
+    const d1 = Math.hypot(p[end] - center[0], p[end + 1] - center[1], p[end + 2] - center[2]);
+    return d1 >= d0;
+  };
+  const heartVessels = doc.layers.heart.lanes.filter((l) => !l.chamber);
+  const heartOxy = heartVessels.filter((l) => l.kind === BLOOD_FLOW_KINDS.OXYGENATED);
+  const heartDeoxy = heartVessels.filter((l) => l.kind === BLOOD_FLOW_KINDS.DEOXYGENATED);
+  assert.ok(heartOxy.length > 0 && heartOxy.every(isOutward), 'heart coronary arteries flow outward');
+  assert.ok(
+    heartDeoxy.filter((l) => !isOutward(l)).length >= heartDeoxy.length * 0.9,
+    'heart cardiac veins return inward (pulmonary trunk is the only outward deoxygenated vessel)',
+  );
+  const cardioLanes = doc.layers.cardio.lanes;
+  const cardioOxy = cardioLanes.filter((l) => l.kind === BLOOD_FLOW_KINDS.OXYGENATED);
+  const cardioDeoxy = cardioLanes.filter((l) => l.kind === BLOOD_FLOW_KINDS.DEOXYGENATED);
+  assert.ok(
+    cardioOxy.filter((l) => isOutward(l)).length >= cardioOxy.length * 0.97,
+    'systemic arteries flow away from the heart (pulmonary veins are the inward exception)',
+  );
+  assert.ok(
+    cardioDeoxy.filter((l) => !isOutward(l)).length >= cardioDeoxy.length * 0.97,
+    'systemic veins return toward the heart (pulmonary arteries are the outward exception)',
+  );
+
+  const prepared = prepareBloodFlowLayer(doc);
+  assert.ok(prepared.white.length > 0, 'generated lanes include white blood cells');
+  const rbcCount = prepared.oxygenated.length + prepared.deoxygenated.length;
+  assert.ok(prepared.white.length < rbcCount / 20, 'white blood cells stay sparse');
 });

@@ -17,7 +17,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   BLOOD_FLOW_CELL_RADIUS,
+  BLOOD_FLOW_KINDS,
   BLOOD_FLOW_MAX_LATERAL_CHAMBER,
+  BLOOD_FLOW_WBC_SIZE_FACTOR,
   getHeartChamberKind,
   classifyBloodFlow,
 } from '../src/lib/bloodFlow.js';
@@ -444,6 +446,7 @@ function buildLayeredTubeLanes(compVerts, compTris) {
     if (!(tl > 1e-9)) continue;
     tx /= tl; ty /= tl; tz /= tl;
     let sumSq = 0;
+    const radialDists = [];
     for (const vi of usable[li]) {
       const v = compVerts[vi];
       const dx = v[0] - p[0];
@@ -453,10 +456,18 @@ function buildLayeredTubeLanes(compVerts, compTris) {
       const rx = dx - tx * along;
       const ry = dy - ty * along;
       const rz = dz - tz * along;
-      sumSq += rx * rx + ry * ry + rz * rz;
+      const r2 = rx * rx + ry * ry + rz * rz;
+      sumSq += r2;
+      radialDists.push(Math.sqrt(r2));
     }
     const rms = Math.sqrt(sumSq / usable[li].length);
-    const r = rms * 0.86;
+    // RMS is an overestimate on oval/flattened vessels (a flattened vein can
+    // be much narrower along one axis). Cells scatter up to 0.22r laterally
+    // and are up to 0.46r in radius, so size the lane from the narrow axis
+    // with margin to keep the whole cell volume inside the wall.
+    radialDists.sort((a, b) => a - b);
+    const narrowWall = radialDists[Math.min(radialDists.length - 1, Math.floor(radialDists.length * 0.15))];
+    const r = Math.min(rms * 0.86, narrowWall * 0.8);
     if (!(r > 0.00003)) continue;
     if (!insideMesh(compVerts, compTris, p)) continue;
     points.push(p);
@@ -608,6 +619,18 @@ function frameFor(tangent, ref) {
   return { n: [nx, ny, nz], b: [bx, by, bz] };
 }
 
+function reverseLane(lane) {
+  const pts = lane.points;
+  for (let i = 0, j = pts.length - 3; i < j; i += 3, j -= 3) {
+    for (let k = 0; k < 3; k++) {
+      const tmp = pts[i + k];
+      pts[i + k] = pts[j + k];
+      pts[j + k] = tmp;
+    }
+  }
+  if (Array.isArray(lane.radii)) lane.radii.reverse();
+}
+
 function chooseRef(centers) {
   let yRun = 0;
   let total = 0;
@@ -621,18 +644,18 @@ function chooseRef(centers) {
 }
 
 /**
- * Build one validated lane from a connected component. Returns null if the
+ * Build validated lanes from a connected component. Returns [] if the
  * component is not tube-like or too few interior centers survive.
  */
 function buildTubeLane(nodeName, compVerts, compTris) {
   const n = compVerts.length;
-  if (n < 12 || compTris.length < 12) return null;
+  if (n < 12 || compTris.length < 12) return [];
   const stride = Math.max(1, Math.floor(n / MAX_SAMPLES));
   const sample = [];
   for (let i = 0; i < n; i += stride) sample.push(compVerts[i]);
   const tube = extractTube(sample);
-  if (!tube) return null;
-  if (!(tube.aspect > TUBE_MIN_ASPECT && tube.minR / tube.maxR > TUBE_MIN_RADIUS_RATIO)) return null;
+  if (!tube) return [];
+  if (!(tube.aspect > TUBE_MIN_ASPECT && tube.minR / tube.maxR > TUBE_MIN_RADIUS_RATIO)) return [];
 
   const ref = chooseRef(tube.centers);
   const kept = [];
@@ -661,24 +684,46 @@ function buildTubeLane(nodeName, compVerts, compTris) {
     if (!safeFrac) continue;
     kept.push({ p, r: r * safeFrac });
   }
-  if (kept.length < 2) return null;
+  if (kept.length < 2) return [];
 
-  let length = 0;
-  for (let i = 0; i + 1 < kept.length; i++) {
-    const a = kept[i].p;
-    const b = kept[i + 1].p;
-    length += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  // Split the centerline wherever the open segment midpoint leaves the mesh
+  // (e.g. a bent/branched fallback component) instead of letting cells cut
+  // across the outside wall at the gap.
+  const runs = [];
+  let currentRun = [kept[0]];
+  for (let i = 1; i < kept.length; i++) {
+    const a = kept[i - 1].p;
+    const b = kept[i].p;
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    if (!insideMesh(compVerts, compTris, mid)) {
+      runs.push(currentRun);
+      currentRun = [kept[i]];
+    } else {
+      currentRun.push(kept[i]);
+    }
   }
-  if (length < 0.0015) return null;
+  runs.push(currentRun);
 
-  const points = [];
-  const radii = [];
-  for (const k of kept) {
-    points.push(round5(k.p[0]), round5(k.p[1]), round5(k.p[2]));
-    radii.push(round5(Math.max(k.r, 0.0001)));
+  const lanes = [];
+  for (const run of runs) {
+    if (run.length < 2) continue;
+    let runLength = 0;
+    for (let i = 0; i + 1 < run.length; i++) {
+      const a = run[i].p;
+      const b = run[i + 1].p;
+      runLength += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    }
+    if (runLength < 0.0015) continue;
+    const points = [];
+    const radii = [];
+    for (const k of run) {
+      points.push(round5(k.p[0]), round5(k.p[1]), round5(k.p[2]));
+      radii.push(round5(Math.max(k.r, 0.0001)));
+    }
+    const cells = Math.max(6, Math.min(30, Math.round(6 + runLength * 72)));
+    lanes.push({ points, radii, cells, closed: false, length: runLength, nodeName });
   }
-  const cells = Math.max(6, Math.min(30, Math.round(6 + length * 72)));
-  return { points, radii, cells, closed: false, length, nodeName };
+  return lanes;
 }
 
 // ------------------------------------------ surface clearance (chambers)
@@ -858,7 +903,7 @@ function buildChamberLanes(nodeName, verts, tris) {
         // Clearance is checked at the point and at the segment midpoint, which
         // is more reliable than ray parity on chambers with valve openings.
         const required = laneRadius * BLOOD_FLOW_MAX_LATERAL_CHAMBER
-          + BLOOD_FLOW_CELL_RADIUS * 1.2 + 0.00025;
+          + BLOOD_FLOW_CELL_RADIUS * BLOOD_FLOW_WBC_SIZE_FACTOR * 1.05 + 0.0003;
         if (minSurfaceDistSq(verts, tris, p) < required * required) { safe = false; break; }
         if (prev) {
           const mid = [(prev[0] + p[0]) / 2, (prev[1] + p[1]) / 2, (prev[2] + p[2]) / 2];
@@ -901,7 +946,7 @@ function buildChamberLanes(nodeName, verts, tris) {
 
 // ------------------------------------------------------------------- driver
 
-function buildLayer(layer, file) {
+function buildLayer(layer, file, heartCenterHint) {
   const started = performance.now();
   const g = parseGlb(file);
   const j = g.json;
@@ -985,14 +1030,14 @@ function buildLayer(layer, file) {
         } else {
           // Closed cavities / non-tube components fall back to the PCA+k-means
           // centerline with ray-parity validation.
-          const lane = buildTubeLane(node.name, compVerts, comp.tris);
-          if (lane) {
-            compLanes = [lane];
+          const fallbackLanes = buildTubeLane(node.name, compVerts, comp.tris);
+          if (fallbackLanes.length) {
+            compLanes = fallbackLanes;
             stats.fallback++;
           }
         }
         if (compLanes.length) {
-          for (const lane of compLanes) lanes.push({ kind, ...lane });
+          for (const lane of compLanes) lanes.push({ kind, nodeName: node.name, ...lane });
           stats.accepted++;
         } else {
           stats.rejected++;
@@ -1000,6 +1045,45 @@ function buildLayer(layer, file) {
       }
     }
     stats.nodes++;
+  }
+
+  // Orient vessels relative to the heart centre so blood visibly leaves the
+  // heart through arteries and returns through veins. Tube extraction has no
+  // inherent direction, so without this arteries and veins can both stream
+  // outward (the reported "cells shooting outward" glitch in the heart).
+  let heartCenter = heartCenterHint || null;
+  if (layer === 'heart') {
+    const centerLanes = lanes.filter((l) => l.chamber && l.points.length >= 6);
+    const pool = centerLanes.length ? centerLanes : lanes;
+    let sx = 0; let sy = 0; let sz = 0; let count = 0;
+    for (const lane of pool) {
+      for (let i = 0; i < lane.points.length; i += 3) {
+        sx += lane.points[i]; sy += lane.points[i + 1]; sz += lane.points[i + 2];
+        count++;
+      }
+    }
+    if (count) heartCenter = [sx / count, sy / count, sz / count];
+  }
+  if (heartCenter && (layer === 'heart' || layer === 'cardio')) {
+    for (const lane of lanes) {
+      if (lane.chamber || lane.points.length < 6) continue;
+      const n = lane.points.length / 3;
+      const x0 = lane.points[0]; const y0 = lane.points[1]; const z0 = lane.points[2];
+      const x1 = lane.points[(n - 1) * 3];
+      const y1 = lane.points[(n - 1) * 3 + 1];
+      const z1 = lane.points[(n - 1) * 3 + 2];
+      // Use endpoint distance from the heart centre: comparing the two ends is
+      // stable even for vessels that curve around the heart surface.
+      const d0 = (x0 - heartCenter[0]) ** 2 + (y0 - heartCenter[1]) ** 2 + (z0 - heartCenter[2]) ** 2;
+      const d1 = (x1 - heartCenter[0]) ** 2 + (y1 - heartCenter[1]) ** 2 + (z1 - heartCenter[2]) ** 2;
+      const name = String(lane.nodeName || '').toLowerCase();
+      const pulmonaryArtery = /pulmonary\s+(artery|arteries|trunk)/.test(name);
+      const pulmonaryVein = /pulmonary\s+vein/.test(name);
+      const wantOutward = pulmonaryArtery
+        || (!pulmonaryVein && lane.kind === BLOOD_FLOW_KINDS.OXYGENATED);
+      const isOutward = d1 >= d0;
+      if (isOutward !== wantOutward) reverseLane(lane);
+    }
   }
 
   const cleaned = [];
@@ -1016,18 +1100,21 @@ function buildLayer(layer, file) {
     cleaned.push(out);
   }
   const cells = cleaned.reduce((sum, l) => sum + l.cells, 0);
-  return { lanes: cleaned, cells, stats, ms: Math.round(performance.now() - started) };
+  return { lanes: cleaned, cells, stats, ms: Math.round(performance.now() - started), center: layer === 'heart' ? heartCenter : null };
 }
 
 function main() {
   const started = performance.now();
   const layers = {};
   const report = {};
+  let heartCenter = null;
   for (const { layer, file } of SOURCES) {
     const abs = path.join(ROOT, file);
     if (!fs.existsSync(abs)) throw new Error(`Missing GLB: ${file}`);
-    const { lanes, cells, stats, ms } = buildLayer(layer, file);
+    const built = buildLayer(layer, file, heartCenter);
+    const { lanes, cells, stats, ms } = built;
     if (!lanes.length) throw new Error(`No blood-flow lanes generated for ${layer}`);
+    if (layer === 'heart' && built.center) heartCenter = built.center;
     layers[layer] = { lanes };
     report[layer] = { lanes: lanes.length, cells, ms, ...stats };
   }

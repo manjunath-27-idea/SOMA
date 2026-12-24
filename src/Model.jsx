@@ -747,7 +747,8 @@ function HeartPrimitive({
   useEffect(() => {
     const originalMaterials = originalMaterialsRef.current;
     if (heart && heart.scene) {
-      const ghostWalls = bloodFlowEnabled && (layerOpacities.heart ?? 1) > 0.05;
+      const heartVisible = (layerOpacities.heart ?? 1) > 0.05;
+      const ghostWalls = bloodFlowEnabled && heartVisible;
       const planes = [];
       if (clipEnabledX) {
         planeX.current.constant = clipX;
@@ -764,6 +765,7 @@ function HeartPrimitive({
 
       heart.scene.traverse((child) => {
         if (child.isMesh) {
+          child.visible = heartVisible;
           const anatomicalName = getAnatomicalName(child);
           const cleanChild = normalizeMeshName(anatomicalName);
           const isHeartActive = activeOrgan && (activeOrgan.toLowerCase().trim() === 'heart' || activeOrgan.toLowerCase().trim() === 'heart.heart');
@@ -2921,60 +2923,71 @@ export function Model({
 
     // 3. Update Cardiovascular scene materials
     if (cardio && cardio.scene) {
-      const ghostWalls = bloodFlowEnabled && showCardio && (layerOpacities.cardio ?? 1) > 0.05;
+      const cardioOpacity = layerOpacities.cardio ?? 1;
+      const cardioVisible = showCardio && cardioOpacity > 0.05;
+      // Toggling the layer unmounts the render group, but an already-cached
+      // GLB scene can survive in the useGLTF cache. Keep every mesh explicitly
+      // hidden so structures such as the external iliac artery can never
+      // linger after the layer (and heart) are switched off.
+      const ghostWalls = bloodFlowEnabled && cardioVisible;
       cardio.scene.traverse((child) => {
-        if (child.isMesh) {
-          const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
-          const isHovered = showCardio && (layerOpacities.cardio > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
-          const orig = originalMaterialsRef.current.get(`cardio_${child.name}`);
+        if (!child.isMesh) return;
+        const isSelected = child.name === activeOrgan || highlightedOrgans.includes(child.name) || shareParentRegion(child.name, activeOrgan);
+        const isHovered = cardioVisible && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
+        const orig = originalMaterialsRef.current.get(`cardio_${child.name}`);
 
-          // Enable raycasting whenever cardio layer is visible
-          if (!showCardio || layerOpacities.cardio <= 0.05) {
-            child.raycast = () => null;
-          } else {
-            child.raycast = THREE.Mesh.prototype.raycast;
-          }
+        child.visible = cardioVisible;
+        // Enable raycasting whenever cardio layer is visible
+        if (!cardioVisible) {
+          child.raycast = () => null;
+          return;
+        }
+        child.raycast = THREE.Mesh.prototype.raycast;
 
-          const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
-          const childPlanes = applyPlanes ? planes : null;
-          child.material.clippingPlanes = childPlanes;
+        const applyPlanes = planes.length > 0 && (!activeOrgan || isSelected);
+        const childPlanes = applyPlanes ? planes : null;
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
 
-          if (!child.material.onBeforeCompileCustomSoma) {
-            child.material.onBeforeCompileCustomSoma = true;
-            compileCustomShader(child.material, true); // True triggers flowlines pulsing animation
+        for (const material of materials) {
+          if (!material) continue;
+          material.clippingPlanes = childPlanes;
+
+          if (!material.onBeforeCompileCustomSoma) {
+            material.onBeforeCompileCustomSoma = true;
+            compileCustomShader(material, true); // True triggers flowlines pulsing animation
           }
 
           if (isSelected) {
             // Selected state: show original vascular color when transparency is applied, else solid blue
-            const isTrans = layerOpacities.cardio < 0.99;
+            const isTrans = cardioOpacity < 0.99;
             if (isTrans && orig) {
-              child.material.color.copy(orig.color);
+              material.color.copy(orig.color);
             } else {
-              child.material.color.set('#3b82f6');
+              material.color.set('#3b82f6');
             }
-            child.material.opacity = 1.0;
-            child.material.transparent = false;
-            child.material.needsUpdate = true;
+            material.opacity = 1.0;
+            material.transparent = false;
+            material.needsUpdate = true;
           } else if (isHovered) {
-            child.material.color.set('#0ea5e9');
-            child.material.opacity = Math.max(0.85, layerOpacities.cardio);
-            child.material.transparent = true;
-            child.material.needsUpdate = true;
+            material.color.set('#0ea5e9');
+            material.opacity = Math.max(0.85, cardioOpacity);
+            material.transparent = true;
+            material.needsUpdate = true;
           } else {
             if (orig) {
-              child.material.color.copy(orig.color);
+              material.color.copy(orig.color);
             }
-            child.material.opacity = layerOpacities.cardio;
-            child.material.transparent = layerOpacities.cardio < 0.99;
-            child.material.needsUpdate = true;
+            material.opacity = cardioOpacity;
+            material.transparent = cardioOpacity < 0.99;
+            material.needsUpdate = true;
           }
 
           if (ghostWalls) {
-            child.material.opacity = Math.min(child.material.opacity, BLOOD_FLOW_GHOST_OPACITY);
-            child.material.transparent = true;
+            material.opacity = Math.min(material.opacity, BLOOD_FLOW_GHOST_OPACITY);
+            material.transparent = true;
           }
-          child.material.depthWrite = !ghostWalls;
-          child.material.needsUpdate = true;
+          material.depthWrite = !ghostWalls;
+          material.needsUpdate = true;
         }
       });
     }

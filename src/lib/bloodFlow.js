@@ -8,22 +8,35 @@
 export const BLOOD_FLOW_KINDS = Object.freeze({
   OXYGENATED: 'oxygenated',
   DEOXYGENATED: 'deoxygenated',
+  WHITE: 'white',
 });
 
 export const BLOOD_FLOW_COLORS = Object.freeze({
   oxygenated: Object.freeze({
-    color: '#ff1f3f',       // bright crimson: oxygenated arterial blood
+    color: '#ff2a47',       // bright crimson: oxygenated arterial blood
     emissive: '#9a0017',
     emissiveIntensity: 0.72,
     roughness: 0.28,
   }),
   deoxygenated: Object.freeze({
-    color: '#74101d',       // dark maroon: deoxygenated venous blood
+    color: '#7d1220',       // dark maroon: deoxygenated venous blood
     emissive: '#30030b',
     emissiveIntensity: 0.34,
     roughness: 0.42,
   }),
+  white: Object.freeze({
+    color: '#f8fafc',       // pale leukocyte white
+    emissive: '#8fa3c8',
+    emissiveIntensity: 0.25,
+    roughness: 0.35,
+  }),
 });
+
+/** White blood cells are slightly larger than red blood cells. */
+export const BLOOD_FLOW_WBC_SIZE_FACTOR = 1.35;
+
+/** Fraction of an open lane at each end where cells fade in/out (no end leaks). */
+export const BLOOD_FLOW_END_FADE = 0.04;
 
 /** Wall opacity used while the flow layer is on, so cells stay visible inside. */
 export const BLOOD_FLOW_GHOST_OPACITY = 0.34;
@@ -148,6 +161,7 @@ export function prepareBloodFlowLayer(flowData, cellRadius = BLOOD_FLOW_CELL_RAD
   const lanes = [];
   const oxygenated = [];
   const deoxygenated = [];
+  const white = [];
 
   let layerEntries;
   if (flowData && flowData.layers && typeof flowData.layers === 'object') {
@@ -300,10 +314,41 @@ export function prepareBloodFlowLayer(flowData, cellRadius = BLOOD_FLOW_CELL_RAD
           size: cellRadius * (0.82 + r7 * 0.34),
         });
       }
+
+      // Sparse white blood cells (leukocytes) share the same lanes. Expected
+      // density is ~1 WBC per 45 RBCs, deterministic across reloads.
+      if (rand() < Math.min(1, cellCount / 45)) {
+        const r1 = rand();
+        const r2 = rand();
+        const r3 = rand();
+        const r4 = rand();
+        const r5 = rand();
+        const r6 = rand();
+        const r7 = rand();
+        const wbcSpeed = closed
+          ? 0.20 + r1 * 0.16
+          : ((raw.chamber ? 0.40 : 0.42) + r1 * (raw.chamber ? 0.28 : 0.36)) / total;
+        const wbcMinLateral = raw.chamber ? 0.03 : 0.04;
+        const wbcMaxLateral = raw.chamber ? BLOOD_FLOW_MAX_LATERAL_CHAMBER : BLOOD_FLOW_MAX_LATERAL;
+        const wbcAngle = r4 * TAU;
+        white.push({
+          layer,
+          lane: laneIndex,
+          start: (r2 * 0.92 + 0.04),
+          speed: wbcSpeed,
+          lateral: wbcMinLateral + (wbcMaxLateral - wbcMinLateral) * r3,
+          angle: wbcAngle,
+          cosAngle: Math.cos(wbcAngle),
+          sinAngle: Math.sin(wbcAngle),
+          tilt: r5 * TAU,
+          tumble: (r6 * 2 - 1) * (closed ? 0.8 : raw.chamber ? 0.45 : 1.8),
+          size: cellRadius * BLOOD_FLOW_WBC_SIZE_FACTOR * (0.9 + r7 * 0.24),
+        });
+      }
     }
   }
 
-  return { lanes, oxygenated, deoxygenated, cellRadius };
+  return { lanes, oxygenated, deoxygenated, white, cellRadius };
 }
 
 /**
@@ -319,6 +364,15 @@ export function sampleBloodFlowActor(actor, lanes, flowTime, out) {
   if (!lane) return out;
   let u = (actor.start + flowTime * actor.speed) % 1;
   if (u < 0) u += 1;
+
+  // Open lanes wrap around from outlet back to inlet. Fade cells out before
+  // either cut rim so they never appear to spill through a vessel opening or
+  // a gap between meshes.
+  let fade = 1;
+  if (!lane.closed) {
+    const edge = Math.min(1, Math.min(u, 1 - u) / BLOOD_FLOW_END_FADE);
+    fade = edge <= 0 ? 0 : edge >= 1 ? 1 : edge * edge * (3 - 2 * edge);
+  }
 
   const { cum, segCount, count, points, radii, frames } = lane;
   let lo = 0;
@@ -373,6 +427,7 @@ export function sampleBloodFlowActor(actor, lanes, flowTime, out) {
   out.by = by;
   out.bz = bz;
   out.scale = Math.min(actor.size, radius * BLOOD_FLOW_MAX_CELL_FIT);
+  out.fade = fade;
   out.tilt = actor.tilt + flowTime * actor.tumble;
   return out;
 }

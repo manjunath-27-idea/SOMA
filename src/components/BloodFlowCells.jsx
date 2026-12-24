@@ -10,44 +10,97 @@ import {
 } from '../lib/bloodFlow';
 import { getEffectiveHeartBpm } from '../lib/heartbeat';
 
-const RBC_RADIAL_SEGMENTS = 8;
+// One GPU point per blood cell. The previous implementation instanced a
+// ~170-triangle lathed disc per cell (~6 million triangles for 36k cells),
+// which made the whole page stutter whenever all GLBs were visible. A point
+// cloud is a single draw call per layer, a few hundred KB of buffers, and the
+// biconcave RBC / lobed WBC shapes are drawn procedurally in the fragment
+// shader.
 
-// Biconcave disc profile in unit-radius space: thick rounded rim, thinner
-// dimpled centre. Lathe rotates the half-profile around Y.
-const RBC_PROFILE = [
-  [0.0001, 0.105],
-  [0.28, 0.135],
-  [0.52, 0.215],
-  [0.74, 0.31],
-  [0.92, 0.30],
-  [0.995, 0.16],
-  [1.0, 0.0],
-  [0.995, -0.16],
-  [0.92, -0.30],
-  [0.74, -0.31],
-  [0.52, -0.215],
-  [0.28, -0.135],
-  [0.0001, -0.105],
-];
+const VERTEX_SHADER = `
+  attribute vec3 aColor;
+  attribute float aSize;
+  attribute float aType;
+  attribute float aFade;
+  uniform float uPixelScale;
+  varying vec3 vColor;
+  varying float vType;
+  varying float vFade;
 
-function createRbcGeometry() {
-  const points = RBC_PROFILE.map(([x, y]) => new THREE.Vector2(x, y));
-  const geometry = new THREE.LatheGeometry(points, RBC_RADIAL_SEGMENTS);
-  geometry.computeVertexNormals();
-  return geometry;
-}
+  void main() {
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    if (aFade <= 0.001) {
+      // Park fully faded cells outside the clip volume.
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      gl_PointSize = 1.0;
+      vFade = 0.0;
+    } else {
+      float worldSize = aSize * length(modelMatrix[0].xyz);
+      float px = (2.0 * worldSize * uPixelScale) / max(0.0001, -mvPosition.z);
+      gl_PointSize = clamp(px, 1.25, 56.0);
+      vFade = aFade;
+    }
+    vColor = aColor;
+    vType = aType;
+  }
+`;
 
-function createRbcMaterial(kind) {
-  const palette = BLOOD_FLOW_COLORS[kind] || BLOOD_FLOW_COLORS.oxygenated;
-  return new THREE.MeshStandardMaterial({
-    color: new THREE.Color(palette.color),
-    emissive: new THREE.Color(palette.emissive),
-    emissiveIntensity: palette.emissiveIntensity,
-    roughness: palette.roughness,
-    metalness: 0.08,
-    side: THREE.DoubleSide,
-    transparent: false,
-    depthWrite: true,
+const FRAGMENT_SHADER = `
+  precision highp float;
+  varying vec3 vColor;
+  varying float vType;
+  varying float vFade;
+
+  void main() {
+    if (vFade <= 0.001) discard;
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    float r2 = dot(p, p);
+    if (r2 > 1.0) discard;
+    float r = sqrt(r2);
+    float edge = 1.0 - smoothstep(0.82, 1.0, r);
+    vec3 color;
+
+    if (vType < 0.5) {
+      // Biconcave red blood cell: brighter rounded rim, dimpled centre.
+      float dimple = exp(-r2 * 5.0);
+      vec3 n = normalize(vec3(p.x * 0.85, -p.y * 0.85, sqrt(max(0.0, 1.0 - r2)) + 0.45));
+      float diff = max(dot(n, normalize(vec3(-0.35, 0.5, 0.8))), 0.0);
+      float shade = 0.58 + 0.42 * diff;
+      color = vColor * (shade - 0.20 * dimple + 0.10);
+      color += vColor * smoothstep(0.55, 0.95, r) * 0.22;
+    } else {
+      // White blood cell: pale sphere with a soft multi-lobed nucleus.
+      vec3 n = vec3(p.x, -p.y, sqrt(max(0.0, 1.0 - r2)));
+      float diff = max(dot(n, normalize(vec3(-0.35, 0.5, 0.8))), 0.0);
+      float lobes = 0.0;
+      lobes += 1.0 - smoothstep(0.16, 0.42, length(p - vec2(-0.18, 0.14)));
+      lobes += 1.0 - smoothstep(0.15, 0.40, length(p - vec2(0.18, -0.12)));
+      lobes += 1.0 - smoothstep(0.13, 0.36, length(p - vec2(0.02, 0.26)));
+      lobes = clamp(lobes, 0.0, 1.0);
+      color = mix(vColor, vec3(0.72, 0.72, 0.95), lobes * 0.42);
+      color *= 0.62 + 0.48 * diff;
+      color += vec3(0.16) * pow(diff, 4.0);
+    }
+
+    float alpha = edge * vFade;
+    if (alpha < 0.02) discard;
+    gl_FragColor = vec4(color, alpha);
+    #include <colorspace_fragment>
+  }
+`;
+
+function createCellMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uPixelScale: { value: 500 },
+    },
+    vertexShader: VERTEX_SHADER,
+    fragmentShader: FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.NormalBlending,
     toneMapped: false,
   });
 }
@@ -58,51 +111,25 @@ function createScratch() {
 
 function setEntryVisibility(entries, heartOn, cardioOn) {
   for (const entry of entries) {
-    entry.mesh.visible = entry.layer === 'heart' ? heartOn : cardioOn;
+    entry.points.visible = entry.layer === 'heart' ? heartOn : cardioOn;
   }
 }
 
-function writeInstances(mesh, actors, lanes, flowTime, scratch) {
+function writeCells(entry, lanes, flowTime, scratch) {
   const { out } = scratch;
-  // Column-major 4x4 matrices, written straight into the instanced attribute.
-  // This avoids per-cell Vector3/Matrix4/Quaternion allocations in the frame
-  // loop now that the flow carries tens of thousands of cells.
-  const m = mesh.instanceMatrix.array;
-  for (let i = 0, o = 0; i < actors.length; i++, o += 16) {
+  const { actors, positions, sizes, fades, geometry } = entry;
+  let o = 0;
+  for (let i = 0; i < actors.length; i++, o += 3) {
     sampleBloodFlowActor(actors[i], lanes, flowTime, out);
-    const cosTilt = Math.cos(out.tilt);
-    const sinTilt = Math.sin(out.tilt);
-    // Disc axis: rotate the lane's perpendicular frame around the flow tangent.
-    const yx = out.nx * cosTilt + out.bx * sinTilt;
-    const yy = out.ny * cosTilt + out.by * sinTilt;
-    const yz = out.nz * cosTilt + out.bz * sinTilt;
-    // Local X follows the flow tangent; local Z closes the right-handed basis.
-    const tx = out.tx;
-    const ty = out.ty;
-    const tz = out.tz;
-    let zx = ty * yz - tz * yy;
-    let zy = tz * yx - tx * yz;
-    let zz = tx * yy - ty * yx;
-    if (zx * zx + zy * zy + zz * zz < 1e-10) { zx = 0; zy = 0; zz = 1; }
-    const s = out.scale;
-    m[o] = tx * s;
-    m[o + 1] = ty * s;
-    m[o + 2] = tz * s;
-    m[o + 3] = 0;
-    m[o + 4] = yx * s;
-    m[o + 5] = yy * s;
-    m[o + 6] = yz * s;
-    m[o + 7] = 0;
-    m[o + 8] = zx * s;
-    m[o + 9] = zy * s;
-    m[o + 10] = zz * s;
-    m[o + 11] = 0;
-    m[o + 12] = out.x;
-    m[o + 13] = out.y;
-    m[o + 14] = out.z;
-    m[o + 15] = 1;
+    positions[o] = out.x;
+    positions[o + 1] = out.y;
+    positions[o + 2] = out.z;
+    sizes[i] = out.scale;
+    fades[i] = out.fade;
   }
-  mesh.instanceMatrix.needsUpdate = true;
+  geometry.attributes.position.needsUpdate = true;
+  geometry.attributes.aSize.needsUpdate = true;
+  geometry.attributes.aFade.needsUpdate = true;
 }
 
 let preparedFlowPromise = null;
@@ -125,10 +152,51 @@ function loadPreparedFlow() {
   return preparedFlowPromise;
 }
 
+function buildLayerEntry(layer, flow, material) {
+  const actors = [];
+  const colors = [];
+  const types = [];
+  const pushActor = (actor, colorKey, type) => {
+    actors.push(actor);
+    const color = new THREE.Color(BLOOD_FLOW_COLORS[colorKey].color);
+    colors.push(color.r, color.g, color.b);
+    types.push(type);
+  };
+  for (const actor of flow.oxygenated) {
+    if (actor.layer === layer) pushActor(actor, BLOOD_FLOW_KINDS.OXYGENATED, 0);
+  }
+  for (const actor of flow.deoxygenated) {
+    if (actor.layer === layer) pushActor(actor, BLOOD_FLOW_KINDS.DEOXYGENATED, 0);
+  }
+  for (const actor of flow.white || []) {
+    if (actor.layer === layer) pushActor(actor, BLOOD_FLOW_KINDS.WHITE, 1);
+  }
+  if (!actors.length) return null;
+
+  const n = actors.length;
+  const positions = new Float32Array(n * 3);
+  const sizes = new Float32Array(n);
+  const fades = new Float32Array(n).fill(1);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(colors), 3));
+  geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('aType', new THREE.BufferAttribute(new Float32Array(types), 1));
+  geometry.setAttribute('aFade', new THREE.BufferAttribute(fades, 1).setUsage(THREE.DynamicDrawUsage));
+
+  const points = new THREE.Points(geometry, material);
+  points.name = `blood-flow-${layer}`;
+  points.frustumCulled = false;
+  points.matrixAutoUpdate = false;
+  points.renderOrder = 2;
+  return { layer, actors, positions, sizes, fades, geometry, points };
+}
+
 /**
- * Instanced biconcave red blood cells that travel along the precomputed lanes
- * inside the heart and blood-vessel meshes. Mounted only while blood flow is
- * enabled; motion advances with the heartbeat and freezes when it pauses.
+ * GPU point-cloud blood cells (red biconcave cells + sparse white blood cells)
+ * travelling along the precomputed lanes inside the heart and vessels. Mounted
+ * only while blood flow is enabled; motion advances with the heartbeat and
+ * freezes when it pauses.
  */
 export function BloodFlowCells({
   showHeart = false,
@@ -163,51 +231,26 @@ export function BloodFlowCells({
     const group = groupRef.current;
     if (!flow || !group || !flow.lanes.length) return undefined;
 
-    const geometry = createRbcGeometry();
-    const materials = {
-      [BLOOD_FLOW_KINDS.OXYGENATED]: createRbcMaterial(BLOOD_FLOW_KINDS.OXYGENATED),
-      [BLOOD_FLOW_KINDS.DEOXYGENATED]: createRbcMaterial(BLOOD_FLOW_KINDS.DEOXYGENATED),
-    };
-
-    const buckets = {};
-    const ensure = (layer) => {
-      if (!buckets[layer]) buckets[layer] = { oxygenated: [], deoxygenated: [] };
-      return buckets[layer];
-    };
-    for (const actor of flow.oxygenated) ensure(actor.layer).oxygenated.push(actor);
-    for (const actor of flow.deoxygenated) ensure(actor.layer).deoxygenated.push(actor);
-
+    const material = createCellMaterial();
     const scratch = createScratch();
     const entries = [];
     for (const layer of ['heart', 'cardio']) {
-      const bucket = buckets[layer];
-      if (!bucket) continue;
-      for (const kind of [BLOOD_FLOW_KINDS.OXYGENATED, BLOOD_FLOW_KINDS.DEOXYGENATED]) {
-        const actors = bucket[kind];
-        if (!actors.length) continue;
-        const mesh = new THREE.InstancedMesh(geometry, materials[kind], actors.length);
-        mesh.name = `blood-flow-${layer}-${kind}`;
-        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        mesh.frustumCulled = false;
-        mesh.matrixAutoUpdate = false;
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
-        writeInstances(mesh, actors, flow.lanes, 0, scratch);
-        group.add(mesh);
-        entries.push({ layer, kind, mesh, actors });
-      }
+      const entry = buildLayerEntry(layer, flow, material);
+      if (!entry) continue;
+      writeCells(entry, flow.lanes, 0, scratch);
+      group.add(entry.points);
+      entries.push(entry);
     }
 
-    resourcesRef.current = { flow, geometry, materials, entries };
+    resourcesRef.current = { flow, material, entries };
     forceUpdateRef.current = true;
 
     return () => {
       for (const entry of entries) {
-        group.remove(entry.mesh);
-        entry.mesh.dispose();
+        group.remove(entry.points);
+        entry.geometry.dispose();
       }
-      geometry.dispose();
-      for (const material of Object.values(materials)) material.dispose();
+      material.dispose();
       if (resourcesRef.current?.flow === flow) resourcesRef.current = null;
     };
   }, [flow]);
@@ -234,17 +277,26 @@ export function BloodFlowCells({
   useFrame((state, delta) => {
     const resources = resourcesRef.current;
     if (!resources) return;
+
+    // Keep point sprites the correct physical size under camera zoom/resize.
+    const camera = state.camera;
+    const bufferHeight = state.gl.domElement.height || 800;
+    const projY = camera?.projectionMatrix?.elements?.[5] ?? 1.7;
+    resources.material.uniforms.uPixelScale.value = projY * bufferHeight * 0.5;
+
     const heartOn = showHeart && (layerOpacities.heart ?? 1) > 0.05;
     const cardioOn = showCardio && (layerOpacities.cardio ?? 1) > 0.05;
+    if (!heartOn && !cardioOn) return;
+
     if (heartbeatActive) {
       const bpm = getEffectiveHeartBpm(heartbeatBpm, enableArrhythmia);
       flowClockRef.current += delta * (bpm / 60);
     } else if (!forceUpdateRef.current) {
       return;
     }
-    // With ~36k instanced cells, redrawing on every display frame is costly on
-    // phones. Flow time advances continuously above, but matrices are refreshed
-    // at up to 30 Hz — fluid enough for microscopic cells and half the JS work.
+
+    // Positions are sampled on the CPU up to 30 Hz; point-cloud draws are a
+    // single call per layer, so this is cheap even with ~36k cells.
     const force = forceUpdateRef.current;
     const now = state.clock.elapsedTime;
     if (!force && heartbeatActive && now - lastRenderRef.current < 1 / 30) return;
@@ -256,7 +308,7 @@ export function BloodFlowCells({
     for (const entry of resources.entries) {
       const layerOn = entry.layer === 'heart' ? heartOn : cardioOn;
       if (!layerOn) continue;
-      writeInstances(entry.mesh, entry.actors, resources.flow.lanes, flowTime, scratch);
+      writeCells(entry, resources.flow.lanes, flowTime, scratch);
     }
   });
 
