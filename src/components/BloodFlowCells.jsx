@@ -109,6 +109,9 @@ function createScratch() {
   return { out: {} };
 }
 
+const DEOXY_RGB = new THREE.Color(BLOOD_FLOW_COLORS.deoxygenated.color);
+const OXY_RGB = new THREE.Color(BLOOD_FLOW_COLORS.oxygenated.color);
+
 function setEntryVisibility(entries, heartOn, cardioOn) {
   for (const entry of entries) {
     entry.points.visible = entry.layer === 'heart' ? heartOn : cardioOn;
@@ -117,19 +120,29 @@ function setEntryVisibility(entries, heartOn, cardioOn) {
 
 function writeCells(entry, lanes, flowTime, scratch) {
   const { out } = scratch;
-  const { actors, positions, sizes, fades, geometry } = entry;
+  const { actors, positions, sizes, fades, colors, geometry } = entry;
   let o = 0;
+  let colorsChanged = false;
   for (let i = 0; i < actors.length; i++, o += 3) {
-    sampleBloodFlowActor(actors[i], lanes, flowTime, out);
+    const actor = actors[i];
+    sampleBloodFlowActor(actor, lanes, flowTime, out);
     positions[o] = out.x;
     positions[o + 1] = out.y;
     positions[o + 2] = out.z;
     sizes[i] = out.scale;
     fades[i] = out.fade;
+    if (actor.convert) {
+      const t = out.oxygenation;
+      colors[o] = DEOXY_RGB.r + (OXY_RGB.r - DEOXY_RGB.r) * t;
+      colors[o + 1] = DEOXY_RGB.g + (OXY_RGB.g - DEOXY_RGB.g) * t;
+      colors[o + 2] = DEOXY_RGB.b + (OXY_RGB.b - DEOXY_RGB.b) * t;
+      colorsChanged = true;
+    }
   }
   geometry.attributes.position.needsUpdate = true;
   geometry.attributes.aSize.needsUpdate = true;
   geometry.attributes.aFade.needsUpdate = true;
+  if (colorsChanged) geometry.attributes.aColor.needsUpdate = true;
 }
 
 let preparedFlowPromise = null;
@@ -177,9 +190,10 @@ function buildLayerEntry(layer, flow, material) {
   const positions = new Float32Array(n * 3);
   const sizes = new Float32Array(n);
   const fades = new Float32Array(n).fill(1);
+  const colorArray = new Float32Array(colors);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-  geometry.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(colors), 3));
+  geometry.setAttribute('aColor', new THREE.BufferAttribute(colorArray, 3).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('aType', new THREE.BufferAttribute(new Float32Array(types), 1));
   geometry.setAttribute('aFade', new THREE.BufferAttribute(fades, 1).setUsage(THREE.DynamicDrawUsage));
@@ -189,7 +203,7 @@ function buildLayerEntry(layer, flow, material) {
   points.frustumCulled = false;
   points.matrixAutoUpdate = false;
   points.renderOrder = 2;
-  return { layer, actors, positions, sizes, fades, geometry, points };
+  return { layer, actors, positions, sizes, fades, colors: colorArray, geometry, points };
 }
 
 /**

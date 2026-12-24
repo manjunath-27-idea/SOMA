@@ -1355,13 +1355,9 @@ export function Model({
   // Stores initial rest positions of all layered meshes
   const meshOriginalPositionsRef = useRef(new Map());
 
-  // Ref to store lung meshes, original transforms, and breathing expansion phase
+  // Ref to store lung lobe/airway nodes, rest transforms and breathing phase
   const lungAnimationRef = useRef({
     initialized: false,
-    leftLungMeshes: [],
-    rightLungMeshes: [],
-    bronchialMeshes: [],
-    originalTransforms: new Map(), // mesh.id -> { position: Vector3, scale: Vector3 }
     breathingPhase: 0,
     currentFactor: 0
   });
@@ -1648,68 +1644,54 @@ export function Model({
     if (visceral && visceral.scene) {
       const la = lungAnimationRef.current;
       if (!la.initialized) {
-        la.superiorRightMeshes = [];
-        la.middleRightMeshes = [];
-        la.inferiorRightMeshes = [];
-        la.superiorLeftMeshes = [];
-        la.inferiorLeftMeshes = [];
-        la.bronchialMeshes = [];
+        la.lungNodes = [];
+        la.airwayNodes = [];
+        la.recordedNodes = new Set();
+        // Hilar pivots: the lung expands/contracts like a sponge around its hilum,
+        // so the medial root stays anchored and the parenchyma balloons outward.
+        la.pivots = {
+          right: new THREE.Vector3(-0.015, 1.33, -0.015),
+          left: new THREE.Vector3(0.022, 1.33, -0.015)
+        };
 
         visceral.scene.traverse((child) => {
-          if (child.isMesh) {
-            const nameLower = (child.name || '').toLowerCase();
-            const parentNameLower = (child.parent?.name || '').toLowerCase();
-            const matNameLower = (child.material?.name || '').toLowerCase();
-            const fullName = `${nameLower} ${parentNameLower} ${matNameLower}`;
+          if (!child.isMesh) return;
 
-            if (fullName.includes('lung') || fullName.includes('pulmo') || fullName.includes('lobe')) {
-              // Compute local geometry bounding box center to scale strictly around local centroid
-              if (child.geometry) {
-                child.geometry.computeBoundingBox();
-              }
-              const localCenter = new THREE.Vector3();
-              if (child.geometry && child.geometry.boundingBox) {
-                child.geometry.boundingBox.getCenter(localCenter);
-              }
+          // Single-primitive structures are Meshes; multi-primitive lobes are a
+          // Group wrapping one child mesh per primitive. Always animate the
+          // glTF node itself so every primitive of a lobe moves as one piece.
+          let node = child;
+          while (node.parent && node.parent !== visceral.scene) node = node.parent;
+          if (la.recordedNodes.has(node)) return;
 
-              la.originalTransforms.set(child.id, {
-                position: child.position.clone(),
-                scale: child.scale.clone(),
-                localCenter: localCenter
-              });
+          const nodeName = (node.name || child.name || '').trim();
+          const lower = nodeName.toLowerCase();
+          const matName = (child.material?.name || '').toLowerCase();
+          const fullName = `${lower} ${(child.parent?.name || '').toLowerCase()} ${matName}`;
 
-              const isLeft = fullName.includes('left') || fullName.includes('.l') || nameLower.includes('left');
-              if (isLeft) {
-                if (fullName.includes('superior') || fullName.includes('upper') || fullName.includes('lingul')) {
-                  la.superiorLeftMeshes.push(child);
-                } else {
-                  la.inferiorLeftMeshes.push(child);
-                }
-              } else {
-                if (fullName.includes('superior') || fullName.includes('upper')) {
-                  la.superiorRightMeshes.push(child);
-                } else if (fullName.includes('middle')) {
-                  la.middleRightMeshes.push(child);
-                } else {
-                  la.inferiorRightMeshes.push(child);
-                }
-              }
-            } else if (fullName.includes('bronch') || fullName.includes('trachea')) {
-              if (child.geometry) {
-                child.geometry.computeBoundingBox();
-              }
-              const localCenter = new THREE.Vector3();
-              if (child.geometry && child.geometry.boundingBox) {
-                child.geometry.boundingBox.getCenter(localCenter);
-              }
+          // Airways must be classified before lung lobes: bronchus names such as
+          // "Superior segmental bronchus of right lung" contain "lung" too.
+          const isAirway = /bronch|trachea/.test(lower);
+          const isLungLobe = !isAirway && /lobe|lung|pulmo/.test(lower);
+          if (!isAirway && !isLungLobe) return;
 
-              la.originalTransforms.set(child.id, {
-                position: child.position.clone(),
-                scale: child.scale.clone(),
-                localCenter: localCenter
-              });
-              la.bronchialMeshes.push(child);
-            }
+          la.recordedNodes.add(node);
+          const isLeft = fullName.includes('left') || lower.includes('.l');
+          const entry = {
+            object: node,
+            side: isLeft ? 'left' : 'right',
+            origPosition: node.position.clone(),
+            origScale: node.scale.clone()
+          };
+
+          if (isAirway) {
+            // Trachea and main bronchi stay anchored outside the lung hilum;
+            // intrapulmonary bronchioles follow the surrounding parenchyma 1:1.
+            const anchored = lower.includes('trachea') || lower.includes('main bronchus');
+            entry.weight = anchored ? 0 : 1;
+            la.airwayNodes.push(entry);
+          } else {
+            la.lungNodes.push(entry);
           }
         });
         la.initialized = true;
@@ -1742,140 +1724,35 @@ export function Model({
         la.currentFactor = THREE.MathUtils.lerp(la.currentFactor, 0.0, Math.min(1.0, delta * 5.0));
       }
 
+      const applySpongeTransform = (entry, expansion) => {
+        const pivot = la.pivots[entry.side];
+        const s = 1 + expansion;
+        entry.object.scale.copy(entry.origScale).multiplyScalar(s);
+        entry.object.position.set(
+          pivot.x + s * (entry.origPosition.x - pivot.x),
+          pivot.y + s * (entry.origPosition.y - pivot.y),
+          pivot.z + s * (entry.origPosition.z - pivot.z)
+        );
+      };
+
       const f = la.currentFactor;
       if (f > 0.0001 || breathingActive) {
-        // --- 1. SUPERIOR LOBES (APICAL ANCHORING - Zero upward drift, gentle upper expansion) ---
-        const supScaleX = 1.0 + 0.035 * f;
-        const supScaleY = 1.0 + 0.038 * f; // World Z forward (+Y local)
-        const supScaleZ = 1.0 + 0.022 * f; // World Y height (+Z local)
-
-        // Superior Right Lobe (+X lateral, stable Y, +Z forward)
-        la.superiorRightMeshes?.forEach((mesh) => {
-          const orig = la.originalTransforms.get(mesh.id);
-          if (orig) {
-            mesh.scale.set(orig.scale.x * supScaleX, orig.scale.y * supScaleY, orig.scale.z * supScaleZ);
-            const pX = (supScaleX - 1.0) * orig.localCenter.x;
-            const pY = (supScaleY - 1.0) * orig.localCenter.y;
-            const pZ = (supScaleZ - 1.0) * orig.localCenter.z;
-
-            mesh.position.set(
-              orig.position.x - pX + 0.0010 * f,
-              orig.position.y - pY + 0.0012 * f,
-              orig.position.z - pZ
-            );
-          }
-        });
-
-        // Superior Left Lobe (-X lateral, stable Y, +Z forward with cardiac notch contouring)
-        la.superiorLeftMeshes?.forEach((mesh) => {
-          const orig = la.originalTransforms.get(mesh.id);
-          if (orig) {
-            mesh.scale.set(orig.scale.x * supScaleX, orig.scale.y * supScaleY, orig.scale.z * supScaleZ);
-            const pX = (supScaleX - 1.0) * orig.localCenter.x;
-            const pY = (supScaleY - 1.0) * orig.localCenter.y;
-            const pZ = (supScaleZ - 1.0) * orig.localCenter.z;
-
-            mesh.position.set(
-              orig.position.x - pX - 0.0010 * f,
-              orig.position.y - pY + 0.0012 * f,
-              orig.position.z - pZ
-            );
-          }
-        });
-
-        // --- 2. MIDDLE RIGHT LOBE (Costal widening and gentle downward excursion) ---
-        const midScaleX = 1.0 + 0.046 * f;
-        const midScaleY = 1.0 + 0.050 * f;
-        const midScaleZ = 1.0 + 0.038 * f;
-
-        la.middleRightMeshes?.forEach((mesh) => {
-          const orig = la.originalTransforms.get(mesh.id);
-          if (orig) {
-            mesh.scale.set(orig.scale.x * midScaleX, orig.scale.y * midScaleY, orig.scale.z * midScaleZ);
-            const pX = (midScaleX - 1.0) * orig.localCenter.x;
-            const pY = (midScaleY - 1.0) * orig.localCenter.y;
-            const pZ = (midScaleZ - 1.0) * orig.localCenter.z;
-
-            mesh.position.set(
-              orig.position.x - pX + 0.0015 * f,
-              orig.position.y - pY + 0.0018 * f,
-              orig.position.z - pZ + 0.0018 * f // Gentle downward excursion in World Y (Local +Z)
-            );
-          }
-        });
-
-        // --- 3. INFERIOR BASAL LOBES (Diaphragmatic base descent and costodiaphragmatic filling) ---
-        const infScaleX = 1.0 + 0.052 * f;
-        const infScaleY = 1.0 + 0.055 * f;
-        const infScaleZ = 1.0 + 0.046 * f;
-
-        // Inferior Right Lobe
-        la.inferiorRightMeshes?.forEach((mesh) => {
-          const orig = la.originalTransforms.get(mesh.id);
-          if (orig) {
-            mesh.scale.set(orig.scale.x * infScaleX, orig.scale.y * infScaleY, orig.scale.z * infScaleZ);
-            const pX = (infScaleX - 1.0) * orig.localCenter.x;
-            const pY = (infScaleY - 1.0) * orig.localCenter.y;
-            const pZ = (infScaleZ - 1.0) * orig.localCenter.z;
-
-            mesh.position.set(
-              orig.position.x - pX + 0.0018 * f,
-              orig.position.y - pY + 0.0020 * f,
-              orig.position.z - pZ + 0.0032 * f // Diaphragmatic descent into costodiaphragmatic recess
-            );
-          }
-        });
-
-        // Inferior Left Lobe
-        la.inferiorLeftMeshes?.forEach((mesh) => {
-          const orig = la.originalTransforms.get(mesh.id);
-          if (orig) {
-            mesh.scale.set(orig.scale.x * infScaleX, orig.scale.y * infScaleY, orig.scale.z * infScaleZ);
-            const pX = (infScaleX - 1.0) * orig.localCenter.x;
-            const pY = (infScaleY - 1.0) * orig.localCenter.y;
-            const pZ = (infScaleZ - 1.0) * orig.localCenter.z;
-
-            mesh.position.set(
-              orig.position.x - pX - 0.0018 * f,
-              orig.position.y - pY + 0.0020 * f,
-              orig.position.z - pZ + 0.0032 * f // Diaphragmatic descent
-            );
-          }
-        });
-
-        // --- 4. AIRWAY COMPLIANCE (~1.5% compliant pulse along bronchial tree) ---
-        const airwayScale = 1.0 + 0.015 * f;
-        la.bronchialMeshes?.forEach((mesh) => {
-          const orig = la.originalTransforms.get(mesh.id);
-          if (orig) {
-            mesh.scale.set(orig.scale.x * airwayScale, orig.scale.y * airwayScale, orig.scale.z * airwayScale);
-            const pX = (airwayScale - 1.0) * orig.localCenter.x;
-            const pY = (airwayScale - 1.0) * orig.localCenter.y;
-            const pZ = (airwayScale - 1.0) * orig.localCenter.z;
-            mesh.position.set(
-              orig.position.x - pX,
-              orig.position.y - pY,
-              orig.position.z - pZ
-            );
-          }
-        });
+        // A single affine expansion per lung side for BOTH lobes and
+        // intrapulmonary airways keeps the bronchial tree inside the lung
+        // surface throughout inspiration (no airway poking through or tearing).
+        const expansion = 0.052 * f;
+        la.lungNodes.forEach((entry) => applySpongeTransform(entry, expansion));
+        la.airwayNodes.forEach((entry) => applySpongeTransform(entry, expansion * entry.weight));
       } else {
         // Reset to exact original rest transforms when resting
-        const allMeshes = [
-          ...(la.superiorRightMeshes || []),
-          ...(la.middleRightMeshes || []),
-          ...(la.inferiorRightMeshes || []),
-          ...(la.superiorLeftMeshes || []),
-          ...(la.inferiorLeftMeshes || []),
-          ...(la.bronchialMeshes || [])
-        ];
-        allMeshes.forEach((mesh) => {
-          const orig = la.originalTransforms.get(mesh.id);
-          if (orig) {
-            mesh.scale.copy(orig.scale);
-            mesh.position.copy(orig.position);
-          }
-        });
+        for (const entry of la.lungNodes) {
+          entry.object.scale.copy(entry.origScale);
+          entry.object.position.copy(entry.origPosition);
+        }
+        for (const entry of la.airwayNodes) {
+          entry.object.scale.copy(entry.origScale);
+          entry.object.position.copy(entry.origPosition);
+        }
       }
     }
 

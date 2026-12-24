@@ -81,6 +81,12 @@ test('blood flow classifies heart chambers and vessels strictly inside hosts', (
   assert.equal(classifyBloodFlow('cardio', 'Superior vena cava', 'Vein_Color')?.kind, BLOOD_FLOW_KINDS.DEOXYGENATED);
   assert.equal(classifyBloodFlow('cardio', 'Pulmonary artery', 'Artery_Color')?.kind, BLOOD_FLOW_KINDS.DEOXYGENATED);
   assert.equal(classifyBloodFlow('cardio', 'Pulmonary vein', 'Vein_Color')?.kind, BLOOD_FLOW_KINDS.OXYGENATED);
+  // All intrapulmonary arteries are deoxygenated and all lung veins oxygenated,
+  // even though their GLB material is "Vein_Color" for both trees.
+  assert.equal(classifyBloodFlow('cardio', 'Superior lobar artery of right lung', 'Vein_Color')?.kind, BLOOD_FLOW_KINDS.DEOXYGENATED);
+  assert.equal(classifyBloodFlow('cardio', 'Apical segmental artery of left lung', 'Vein_Color')?.kind, BLOOD_FLOW_KINDS.DEOXYGENATED);
+  assert.equal(classifyBloodFlow('cardio', 'Medial vein of right lung', 'Vein_Color')?.kind, BLOOD_FLOW_KINDS.OXYGENATED);
+  assert.equal(classifyBloodFlow('cardio', 'Lingular vein of left lung', 'Vein_Color')?.kind, BLOOD_FLOW_KINDS.OXYGENATED);
   // Malformed names fall back to material classification.
   assert.equal(classifyBloodFlow('cardio', '????????', 'Vein_Color')?.kind, BLOOD_FLOW_KINDS.DEOXYGENATED);
   assert.equal(classifyBloodFlow('cardio', '?x.r', 'Artery_Color')?.kind, BLOOD_FLOW_KINDS.OXYGENATED);
@@ -184,6 +190,50 @@ test('blood flow fades open-lane ends and prepares sparse larger white blood cel
   assert.equal(out.fade, 0, 'cell is invisible at the open outlet (wraps to inlet)');
 });
 
+test('pulmonary loop lanes oxygenate cells along the lung capillary segment', () => {
+  const prepared = prepareBloodFlowLayer({
+    layers: {
+      cardio: {
+        lanes: [
+          {
+            kind: BLOOD_FLOW_KINDS.DEOXYGENATED,
+            closed: false,
+            points: [0, 0, 0, 0.05, 0, 0, 0.1, 0, 0],
+            radii: [0.002, 0.001, 0.002],
+            cells: 8,
+            convertStart: 0.4,
+            convertEnd: 0.6,
+          },
+          {
+            kind: BLOOD_FLOW_KINDS.DEOXYGENATED,
+            closed: false,
+            points: [0, 0, 0, 0.05, 0, 0],
+            radii: [0.002, 0.002],
+            cells: 4,
+          },
+        ],
+      },
+    },
+  });
+  const loop = prepared.lanes[0];
+  assert.ok(loop.convertEnd > loop.convertStart);
+  const actor = prepared.deoxygenated.find((a) => a.lane === 0);
+  assert.equal(actor.convert, true);
+  const sampled = { ...actor, speed: 0 };
+  const out = {};
+  sampleBloodFlowActor({ ...sampled, start: 0.2 }, prepared.lanes, 0, out);
+  assert.equal(out.oxygenation, 0, 'still deoxygenated in the pulmonary artery');
+  sampleBloodFlowActor({ ...sampled, start: 0.5 }, prepared.lanes, 0, out);
+  assert.ok(out.oxygenation > 0 && out.oxygenation < 1, 'converting inside the lung capillary');
+  sampleBloodFlowActor({ ...sampled, start: 0.8 }, prepared.lanes, 0, out);
+  assert.equal(out.oxygenation, 1, 'oxygenated on the venous return');
+
+  const plain = prepared.deoxygenated.find((a) => a.lane === 1);
+  assert.equal(plain.convert, false);
+  sampleBloodFlowActor({ ...plain, start: 0.5, speed: 0 }, prepared.lanes, 0, out);
+  assert.equal(out.oxygenation, 0);
+});
+
 test('effective heart BPM applies arrhythmia overrides consistently', () => {
   assert.equal(getEffectiveHeartBpm(72, 'none'), 72);
   assert.equal(getEffectiveHeartBpm(72, 'tachycardia'), 130);
@@ -250,15 +300,49 @@ test('generated blood_flow.json lanes are compact, valid and layer-scoped', asyn
     'heart cardiac veins return inward (pulmonary trunk is the only outward deoxygenated vessel)',
   );
   const cardioLanes = doc.layers.cardio.lanes;
-  const cardioOxy = cardioLanes.filter((l) => l.kind === BLOOD_FLOW_KINDS.OXYGENATED);
-  const cardioDeoxy = cardioLanes.filter((l) => l.kind === BLOOD_FLOW_KINDS.DEOXYGENATED);
+
+  // Pulmonary arteries and veins are spliced into heart -> lung -> heart loops
+  // that convert deoxygenated cells to oxygenated cells in the lung capillaries.
+  const convertingLanes = cardioLanes.filter((l) => l.convertEnd !== undefined);
+  assert.ok(convertingLanes.length >= 80, 'pulmonary conversion loops exist for both lungs');
+  let lungSides = new Set();
+  let loopActorCount = 0;
+  for (const lane of convertingLanes) {
+    assert.equal(lane.kind, BLOOD_FLOW_KINDS.DEOXYGENATED, 'pulmonary loops start deoxygenated');
+    assert.ok(lane.convertStart >= 0 && lane.convertEnd <= 1 && lane.convertEnd > lane.convertStart);
+    assert.ok(lane.points.length >= 9, 'loop includes artery + capillary + vein');
+    let far = null;
+    let farDist = -1;
+    for (let i = 0; i < lane.points.length; i += 3) {
+      const x = lane.points[i]; const y = lane.points[i + 1]; const z = lane.points[i + 2];
+      const dist = Math.hypot(x - center[0], y - center[1], z - center[2]);
+      if (dist > farDist) { farDist = dist; far = [x, y, z]; }
+    }
+    assert.ok(farDist > 0.065, 'loop reaches away from the heart');
+    assert.ok(
+      Math.abs(far[0]) >= 0.02 && far[1] >= 1.17 && far[1] <= 1.43 && far[2] >= -0.09 && far[2] <= 0.11,
+      'farthest point of the loop lies in the lung parenchyma',
+    );
+    lungSides.add(far[0] >= 0 ? 'left' : 'right');
+    const n = lane.points.length;
+    const startDist = Math.hypot(lane.points[0] - center[0], lane.points[1] - center[1], lane.points[2] - center[2]);
+    const endDist = Math.hypot(lane.points[n - 3] - center[0], lane.points[n - 2] - center[1], lane.points[n - 1] - center[2]);
+    assert.ok(startDist < 0.18 && endDist < 0.18, 'both loop ends sit at the heart / great vessels');
+    loopActorCount += lane.cells;
+  }
+  assert.deepEqual([...lungSides].sort(), ['left', 'right'], 'conversion loops cover both lungs');
+  assert.ok(loopActorCount > 1500, 'lung loops carry a visible stream of cells');
+
+  const simpleCardio = cardioLanes.filter((l) => l.convertEnd === undefined);
+  const cardioOxy = simpleCardio.filter((l) => l.kind === BLOOD_FLOW_KINDS.OXYGENATED);
+  const cardioDeoxy = simpleCardio.filter((l) => l.kind === BLOOD_FLOW_KINDS.DEOXYGENATED);
   assert.ok(
     cardioOxy.filter((l) => isOutward(l)).length >= cardioOxy.length * 0.97,
-    'systemic arteries flow away from the heart (pulmonary veins are the inward exception)',
+    'systemic arteries flow away from the heart (residual pulmonary veins are the inward exception)',
   );
   assert.ok(
     cardioDeoxy.filter((l) => !isOutward(l)).length >= cardioDeoxy.length * 0.97,
-    'systemic veins return toward the heart (pulmonary arteries are the outward exception)',
+    'systemic veins return toward the heart (residual pulmonary arteries are the outward exception)',
   );
 
   const prepared = prepareBloodFlowLayer(doc);

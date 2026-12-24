@@ -22,6 +22,8 @@ import {
   BLOOD_FLOW_WBC_SIZE_FACTOR,
   getHeartChamberKind,
   classifyBloodFlow,
+  isPulmonaryArteryName,
+  isPulmonaryVeinName,
 } from '../src/lib/bloodFlow.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -643,6 +645,191 @@ function chooseRef(centers) {
   return total > 0 && yRun / total > 0.78 ? [1, 0, 0] : [0, 1, 0];
 }
 
+// --------------------------------------------- pulmonary conversion loops
+
+// Conservative rest-pose lung bounds per side (derived from Visceral_systems
+// lobe meshes) used to keep synthetic lung-capillary connectors inside the lungs.
+const LUNG_BOUNDS = {
+  right: { minX: -0.129, maxX: -0.004, minY: 1.172, maxY: 1.425, minZ: -0.079, maxZ: 0.096 },
+  left: { minX: 0.005, maxX: 0.129, minY: 1.172, maxY: 1.425, minZ: -0.079, maxZ: 0.096 },
+};
+
+function pulmonaryLaneSide(lane) {
+  const pts = lane.points;
+  let sx = 0;
+  let n = 0;
+  for (let i = 0; i < pts.length; i += 3) { sx += pts[i]; n++; }
+  return sx / Math.max(1, n) >= 0 ? 'left' : 'right';
+}
+
+function laneEndDistance(a, aIndex, b, bIndex) {
+  const ai = aIndex * 3;
+  const bi = bIndex * 3;
+  return Math.hypot(
+    a[ai] - b[bi],
+    a[ai + 1] - b[bi + 1],
+    a[ai + 2] - b[bi + 2],
+  );
+}
+
+function buildPulmonaryLoop(art, vein, side) {
+  const ap = art.points;
+  const ar = art.radii;
+  const vp = vein.points;
+  const vr = vein.radii;
+  const na = ap.length / 3;
+  const nv = vp.length / 3;
+  const P = [ap[(na - 1) * 3], ap[(na - 1) * 3 + 1], ap[(na - 1) * 3 + 2]];
+  const Q = [vp[0], vp[1], vp[2]];
+  const rA = ar[ar.length - 1];
+  const rV = vr[0];
+
+  const prev = [ap[(na - 2) * 3], ap[(na - 2) * 3 + 1], ap[(na - 2) * 3 + 2]];
+  const next = nv > 1 ? [vp[3], vp[4], vp[5]] : Q;
+  const dir = (b, a) => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const dz = b[2] - a[2];
+    const l = Math.hypot(dx, dy, dz) || 1;
+    return [dx / l, dy / l, dz / l];
+  };
+  const ta = dir(P, prev); // travel direction entering the lung end of the artery
+  const tv = dir(next, Q);  // travel direction leaving the lung start of the vein
+  const d = Math.hypot(Q[0] - P[0], Q[1] - P[1], Q[2] - P[2]) || 1e-4;
+  const c1 = [P[0] + ta[0] * d * 0.35, P[1] + ta[1] * d * 0.35, P[2] + ta[2] * d * 0.35];
+  const c2 = [Q[0] - tv[0] * d * 0.35, Q[1] - tv[1] * d * 0.35, Q[2] - tv[2] * d * 0.35];
+
+  const bounds = LUNG_BOUNDS[side];
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const rCap = Math.max(0.0010, Math.min(0.0020, Math.min(rA, rV) * 0.8));
+  const radiusAt = (t) => {
+    if (t < 0.35) return rA + (rCap - rA) * (t / 0.35);
+    if (t > 0.65) return rCap + (rV - rCap) * ((t - 0.65) / 0.35);
+    return rCap;
+  };
+
+  const points = ap.slice();
+  const radii = ar.slice();
+  const steps = 6;
+  for (let k = 1; k <= steps; k++) {
+    const t = k / (steps + 1);
+    const u = 1 - t;
+    const b0 = u * u * u;
+    const b1 = 3 * u * u * t;
+    const b2 = 3 * u * t * t;
+    const b3 = t * t * t;
+    const x = clamp(b0 * P[0] + b1 * c1[0] + b2 * c2[0] + b3 * Q[0], bounds.minX, bounds.maxX);
+    const y = clamp(b0 * P[1] + b1 * c1[1] + b2 * c2[1] + b3 * Q[1], bounds.minY, bounds.maxY);
+    const z = clamp(b0 * P[2] + b1 * c1[2] + b2 * c2[2] + b3 * Q[2], bounds.minZ, bounds.maxZ);
+    points.push(round5(x), round5(y), round5(z));
+    radii.push(round5(Math.max(0.0004, radiusAt(t))));
+  }
+  points.push(...vp);
+  radii.push(...vr);
+
+  const count = points.length / 3;
+  const segLen = (i) => Math.hypot(
+    points[(i + 1) * 3] - points[i * 3],
+    points[(i + 1) * 3 + 1] - points[i * 3 + 1],
+    points[(i + 1) * 3 + 2] - points[i * 3 + 2],
+  );
+  let total = 0;
+  let artLen = 0;
+  let veinLen = 0;
+  const veinStart = na + steps;
+  for (let i = 0; i < count - 1; i++) {
+    const len = segLen(i);
+    total += len;
+    if (i < na - 1) artLen += len;
+    if (i >= veinStart) veinLen += len;
+  }
+  const connLen = Math.max(0, total - artLen - veinLen);
+  const shoulder = Math.min(0.018, artLen * 0.35, veinLen * 0.35);
+  const convertStart = Math.max(0.02, (artLen - shoulder) / Math.max(total, 1e-6));
+  const convertEnd = Math.min(0.985, (artLen + connLen + shoulder) / Math.max(total, 1e-6));
+
+  return {
+    kind: art.kind,
+    closed: false,
+    points,
+    radii,
+    cells: Math.max(2, Math.min(64, Math.round((art.cells || 1) + (vein.cells || 1)))),
+    convertStart,
+    convertEnd,
+    length: total,
+    nodeName: `Pulmonary loop: ${art.nodeName} -> ${vein.nodeName}`,
+  };
+}
+
+/**
+ * Pair each pulmonary arterial branch with its neighbouring pulmonary venous
+ * branch on the same side and splice them through a short lung-capillary
+ * connector. Blood cells then travel from the heart through the pulmonary
+ * artery into the lung, turn from deoxygenated to oxygenated along the
+ * capillary segment, and return to the heart through the pulmonary vein.
+ */
+function buildPulmonaryLoops(lanes) {
+  const arteries = [];
+  const veins = [];
+  for (const lane of lanes) {
+    if (lane.chamber || !Array.isArray(lane.points) || lane.points.length < 9) continue;
+    const name = String(lane.nodeName || '');
+    if (lane.kind === BLOOD_FLOW_KINDS.DEOXYGENATED && isPulmonaryArteryName(name) && !isPulmonaryVeinName(name)) {
+      arteries.push(lane);
+    } else if (lane.kind === BLOOD_FLOW_KINDS.OXYGENATED && isPulmonaryVeinName(name)) {
+      veins.push(lane);
+    }
+  }
+  if (!arteries.length || !veins.length) return lanes;
+
+  const loops = [];
+  const consumed = new Set();
+  for (const side of ['right', 'left']) {
+    const sideArteries = arteries.filter((lane) => pulmonaryLaneSide(lane) === side);
+    const sideVeins = veins.filter((lane) => pulmonaryLaneSide(lane) === side);
+    // Pair every branch of the smaller tree with its nearest unused branch of
+    // the larger tree, giving one-to-one lung capillary loops with short
+    // connectors that run alongside the existing vessels.
+    const usedArteries = new Set();
+    const usedVeins = new Set();
+    const pairByArtery = sideArteries.length <= sideVeins.length;
+    const primary = pairByArtery ? sideArteries : sideVeins;
+    const secondary = pairByArtery ? sideVeins : sideArteries;
+    for (let pi = 0; pi < primary.length; pi++) {
+      let best = -1;
+      let bestDist = Infinity;
+      for (let si = 0; si < secondary.length; si++) {
+        if (pairByArtery ? usedVeins.has(si) : usedArteries.has(si)) continue;
+        const art = pairByArtery ? primary[pi] : secondary[si];
+        const vein = pairByArtery ? secondary[si] : primary[pi];
+        const ap = art.points;
+        const dist = laneEndDistance(ap, ap.length / 3 - 1, vein.points, 0);
+        if (dist < bestDist) { bestDist = dist; best = si; }
+      }
+      if (best < 0 || bestDist > 0.15) continue;
+      if (pairByArtery) {
+        usedArteries.add(pi);
+        usedVeins.add(best);
+      } else {
+        usedArteries.add(best);
+        usedVeins.add(pi);
+      }
+      const art = pairByArtery ? primary[pi] : secondary[best];
+      const vein = pairByArtery ? secondary[best] : primary[pi];
+      consumed.add(art);
+      consumed.add(vein);
+      loops.push(buildPulmonaryLoop(art, vein, side));
+    }
+  }
+  if (!loops.length) return lanes;
+
+  const merged = lanes.filter((lane) => !consumed.has(lane));
+  merged.push(...loops);
+  lanes.length = 0;
+  lanes.push(...merged);
+  return lanes;
+}
+
 /**
  * Build validated lanes from a connected component. Returns [] if the
  * component is not tube-like or too few interior centers survive.
@@ -1076,15 +1263,20 @@ function buildLayer(layer, file, heartCenterHint) {
       // stable even for vessels that curve around the heart surface.
       const d0 = (x0 - heartCenter[0]) ** 2 + (y0 - heartCenter[1]) ** 2 + (z0 - heartCenter[2]) ** 2;
       const d1 = (x1 - heartCenter[0]) ** 2 + (y1 - heartCenter[1]) ** 2 + (z1 - heartCenter[2]) ** 2;
-      const name = String(lane.nodeName || '').toLowerCase();
-      const pulmonaryArtery = /pulmonary\s+(artery|arteries|trunk)/.test(name);
-      const pulmonaryVein = /pulmonary\s+vein/.test(name);
+      const name = String(lane.nodeName || '');
+      const pulmonaryArtery = /pulmonary\s+(artery|arteries|trunk)/i.test(name)
+        || isPulmonaryArteryName(name);
+      const pulmonaryVein = isPulmonaryVeinName(name);
       const wantOutward = pulmonaryArtery
         || (!pulmonaryVein && lane.kind === BLOOD_FLOW_KINDS.OXYGENATED);
       const isOutward = d1 >= d0;
       if (isOutward !== wantOutward) reverseLane(lane);
     }
   }
+
+  // Pulmonary arteries and veins become continuous heart -> lung -> heart
+  // loops whose cells oxygenate while crossing the lung capillary connector.
+  if (layer === 'cardio') buildPulmonaryLoops(lanes);
 
   const cleaned = [];
   for (const lane of lanes) {
@@ -1097,6 +1289,10 @@ function buildLayer(layer, file, heartCenterHint) {
       cells: lane.cells,
     };
     if (lane.chamber) out.chamber = true;
+    if (lane.convertEnd > lane.convertStart) {
+      out.convertStart = round5(lane.convertStart);
+      out.convertEnd = round5(lane.convertEnd);
+    }
     cleaned.push(out);
   }
   const cells = cleaned.reduce((sum, l) => sum + l.cells, 0);

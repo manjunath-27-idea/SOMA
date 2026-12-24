@@ -58,8 +58,22 @@ const TAU = Math.PI * 2;
 const HEART_CHAMBER_RE = /^(right|left)\s+(atrium|ventricle)(?:\.\d+)?$/i;
 const HEART_NON_FLOW_RE = /(valve|leaflet|papillary|chordae|tendon|trabec)/i;
 const HEART_VEIN_RE = /(pulmonary trunk|bifurcation of pulmonary trunk|coronary sinus|cardiac vein|inferior vein|great cardiac vein|middle cardiac vein|vein)/i;
-const CARDIO_PULMONARY_ARTERY_RE = /pulmonary\s+(artery|arteries|trunk)/i;
-const CARDIO_PULMONARY_VEIN_RE = /pulmonary\s+vein/i;
+// Every intrapulmonary artery is a branch of the pulmonary arterial tree
+// (deoxygenated), and every intrapulmonary vein is a pulmonary vein
+// (oxygenated). Their GLB material is "Vein_Color" for both, so names must win
+// over materials.
+const CARDIO_PULMONARY_ARTERY_RE = /pulmonary\s+(artery|arteries|trunk)|arter(?:y|ies)\b.*\blung\b/i;
+const CARDIO_PULMONARY_VEIN_RE = /pulmonary\s+vein|\bvein\b.*\blung\b|lingular\s+vein/i;
+/** True for pulmonary arterial branches (main, lobar, segmental, lingular). */
+export function isPulmonaryArteryName(name) {
+  return CARDIO_PULMONARY_ARTERY_RE.test(String(name || ''));
+}
+
+/** True for pulmonary venous branches (pulmonary, lobar, segmental, lingular). */
+export function isPulmonaryVeinName(name) {
+  return CARDIO_PULMONARY_VEIN_RE.test(String(name || ''));
+}
+
 const CARDIO_VEIN_RE = /(vein|venae|vena\b|cava|sinus|jugular|saphen|venule)/i;
 const CARDIO_ARTERY_RE = /(artery|arteries|arteriole|aorta|aortic|trunk|arch|carotid|subclavian|axillary|brachial|radial|ulnar|iliac|femoral|popliteal|tibial|fibular|peroneal|coeliac|celiac|mesenteric|hepatic|gastric|splenic|renal|suprarenal|gonadal|testicular|ovarian|uterine|vesical|rectal|coronary|bronchial|esophageal|thyroid|lingual|facial|occipital|maxillary|temporal|meningeal|vertebral|basilar|cerebral|cerebellar|communicating|ophthalmic|retinal|labial|palatine|nasal|phrenic|intercostal|lumbar|sacral|gluteal|pudendal|epigastric|pericardiac|mediastinal|thymic|mammary|scapular|circumflex|profunda|nutrient|plantar|palmar|digital|arcuate)/i;
 
@@ -99,8 +113,8 @@ function classifyUncached(layer, name, materialName) {
     const mat = String(materialName || '').toLowerCase();
     // Pulmonary arteries carry deoxygenated blood away from the right heart;
     // pulmonary veins return oxygenated blood to the left heart.
-    if (CARDIO_PULMONARY_ARTERY_RE.test(lower)) return { kind: BLOOD_FLOW_KINDS.DEOXYGENATED, chamber: false };
-    if (CARDIO_PULMONARY_VEIN_RE.test(lower)) return { kind: BLOOD_FLOW_KINDS.OXYGENATED, chamber: false };
+    if (isPulmonaryArteryName(lower)) return { kind: BLOOD_FLOW_KINDS.DEOXYGENATED, chamber: false };
+    if (isPulmonaryVeinName(lower)) return { kind: BLOOD_FLOW_KINDS.OXYGENATED, chamber: false };
     if (CARDIO_VEIN_RE.test(lower) || mat.includes('vein')) return { kind: BLOOD_FLOW_KINDS.DEOXYGENATED, chamber: false };
     if (CARDIO_ARTERY_RE.test(lower) || mat.includes('arter')) return { kind: BLOOD_FLOW_KINDS.OXYGENATED, chamber: false };
     return null;
@@ -263,6 +277,13 @@ export function prepareBloodFlowLayer(flowData, cellRadius = BLOOD_FLOW_CELL_RAD
         ? BLOOD_FLOW_KINDS.DEOXYGENATED
         : BLOOD_FLOW_KINDS.OXYGENATED;
       const cellCount = Math.max(1, Math.min(64, Math.floor(Number(raw.cells)) || 1));
+      const rawConvertStart = Number(raw.convertStart);
+      const rawConvertEnd = Number(raw.convertEnd);
+      const hasConversion = Number.isFinite(rawConvertStart)
+        && Number.isFinite(rawConvertEnd)
+        && rawConvertEnd > rawConvertStart;
+      const convertStart = hasConversion ? Math.max(0, Math.min(1, rawConvertStart)) : 0;
+      const convertEnd = hasConversion ? Math.max(0, Math.min(1, rawConvertEnd)) : 0;
       const laneIndex = lanes.length;
       lanes.push({
         layer,
@@ -278,6 +299,8 @@ export function prepareBloodFlowLayer(flowData, cellRadius = BLOOD_FLOW_CELL_RAD
         kind,
         cells: cellCount,
         chamber: !!raw.chamber,
+        convertStart,
+        convertEnd,
       });
 
       const target = kind === BLOOD_FLOW_KINDS.OXYGENATED ? oxygenated : deoxygenated;
@@ -312,6 +335,9 @@ export function prepareBloodFlowLayer(flowData, cellRadius = BLOOD_FLOW_CELL_RAD
           // directional flow instead of spinning in place.
           tumble: (r6 * 2 - 1) * (closed ? 1.0 : raw.chamber ? 0.55 : 2.4),
           size: cellRadius * (0.82 + r7 * 0.34),
+          // Pulmonary loop lanes convert deoxygenated cells to oxygenated
+          // cells between convertStart and convertEnd (inside the lungs).
+          convert: hasConversion,
         });
       }
 
@@ -429,5 +455,14 @@ export function sampleBloodFlowActor(actor, lanes, flowTime, out) {
   out.scale = Math.min(actor.size, radius * BLOOD_FLOW_MAX_CELL_FIT);
   out.fade = fade;
   out.tilt = actor.tilt + flowTime * actor.tumble;
+  out.u = u;
+  // Oxygenation fraction along the lane: pulmonary loops hand deoxygenated
+  // cells to the lung capillary bed and return them fully oxygenated.
+  let oxygenation = lane.kind === BLOOD_FLOW_KINDS.OXYGENATED ? 1 : 0;
+  if (lane.convertEnd > lane.convertStart) {
+    const k = Math.min(1, Math.max(0, (u - lane.convertStart) / (lane.convertEnd - lane.convertStart)));
+    oxygenation = k * k * (3 - 2 * k);
+  }
+  out.oxygenation = oxygenation;
   return out;
 }
