@@ -32,6 +32,9 @@ start_server.bat
 # Local-only files and archived unused assets (never committed)
 _local/
 
+# Agent session checkpoints (never committed)
+.agent/
+
 # Uncompressed models and backups
 *.uncompressed.glb
 *.bak

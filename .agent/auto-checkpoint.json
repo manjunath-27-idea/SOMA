@@ -1,8 +1,0 @@
-{
-  "at": "2026-12-23T16:50:02.606Z",
-  "event": "session.execution.failed",
-  "sessionID": "ses_d5c609051ffeZqGSoUScxtwj3u",
-  "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
-  "gitStatus": "?? .agent/",
-  "gitDiffStat": ""
-}
