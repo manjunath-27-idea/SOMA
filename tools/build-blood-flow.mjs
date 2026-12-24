@@ -7,8 +7,8 @@
  *   - vessel tubes: ring-layer centroids recovered from the tube's quad-strip
  *     topology (BFS distance from a boundary loop), validated with ray parity;
  *     closed/non-tube components fall back to the PCA + k-means centerline;
- *   - heart chambers: closed elliptical orbits on interior slices, validated
- *     against the chamber mesh.
+ *   - heart chambers: open axial streams through the chamber cavity, validated
+ *     against the chamber mesh (inlet -> outlet, with a gentle helical swirl).
  *
  * Run with: npm run blood:flow
  */
@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   BLOOD_FLOW_CELL_RADIUS,
+  BLOOD_FLOW_MAX_LATERAL_CHAMBER,
   getHeartChamberKind,
   classifyBloodFlow,
 } from '../src/lib/bloodFlow.js';
@@ -492,7 +493,7 @@ function buildLayeredTubeLanes(compVerts, compTris) {
       outPoints.push(round5(p[0]), round5(p[1]), round5(p[2]));
       outRadii.push(round5(Math.max(r, 0.00005)));
     }
-    const cells = Math.max(3, Math.min(24, Math.round(3 + run.len * 50)));
+    const cells = Math.max(9, Math.min(44, Math.round(9 + run.len * 155)));
     lanes.push({ points: outPoints, radii: outRadii, cells, closed: false, length: run.len });
   }
   return lanes;
@@ -676,7 +677,7 @@ function buildTubeLane(nodeName, compVerts, compTris) {
     points.push(round5(k.p[0]), round5(k.p[1]), round5(k.p[2]));
     radii.push(round5(Math.max(k.r, 0.0001)));
   }
-  const cells = Math.max(2, Math.min(10, Math.round(2 + length * 24)));
+  const cells = Math.max(6, Math.min(30, Math.round(6 + length * 72)));
   return { points, radii, cells, closed: false, length, nodeName };
 }
 
@@ -734,13 +735,14 @@ function minSurfaceDistSq(verts, tris, p) {
   return best;
 }
 
-function oddRayCount(verts, tris, p) {
-  let odd = 0;
-  for (const dir of RAYS) if (rayHitsTriangle(verts, tris, p, dir)) odd++;
-  return odd;
-}
+// --------------------------------------------------- chamber flow streams
 
-// --------------------------------------------------------- chamber orbits
+const CHAMBER_LANE_OFFSETS = [
+  [0, 0, 0],
+  [0.46, 0, 0], [0.46, Math.PI / 2, 0], [0.46, Math.PI, 0], [0.46, Math.PI * 1.5, 0],
+  [0.8, 0.3, 1], [0.8, 0.3 + Math.PI * 0.4, 1], [0.8, 0.3 + Math.PI * 0.8, 1],
+  [0.8, 0.3 + Math.PI * 1.2, 1], [0.8, 0.3 + Math.PI * 1.6, 1],
+];
 
 function buildChamberLanes(nodeName, verts, tris) {
   const kind = getHeartChamberKind(nodeName);
@@ -753,10 +755,13 @@ function buildChamberLanes(nodeName, verts, tris) {
   const span = sMax - sMin;
   if (!(span > 1e-5)) return [];
 
-  const lanes = [];
-  for (const f of [0.22, 0.42, 0.62, 0.82]) {
+  // Sample cross-sections along the chamber's long axis. Each slice gives the
+  // cavity center and its two principal radial half-extents.
+  const slices = [];
+  for (let si = 0; si < 9; si++) {
+    const f = 0.12 + (si / 8) * 0.76;
     const s = sMin + f * span;
-    let window = Math.max(span * 0.13, 0.004);
+    let window = Math.max(span * 0.12, 0.004);
     let sel = [];
     for (let tries = 0; tries < 4; tries++) {
       sel = [];
@@ -772,49 +777,124 @@ function buildChamberLanes(nodeName, verts, tris) {
     sc[0] /= sel.length; sc[1] /= sel.length; sc[2] /= sel.length;
     const d1 = sel.map((p) => dot(sub(p, sc), axes[1]));
     const d2 = sel.map((p) => dot(sub(p, sc), axes[2]));
-    const r1 = quantile(d1.map(Math.abs), 0.92);
-    const r2 = quantile(d2.map(Math.abs), 0.92);
+    const q1lo = quantile(d1, 0.06);
+    const q1hi = quantile(d1, 0.94);
+    const q2lo = quantile(d2, 0.06);
+    const q2hi = quantile(d2, 0.94);
+    const o1 = (q1lo + q1hi) / 2;
+    const o2 = (q2lo + q2hi) / 2;
+    const r1 = (q1hi - q1lo) / 2;
+    const r2 = (q2hi - q2lo) / 2;
     if (r1 < 0.001 || r2 < 0.001) continue;
-
-    for (const [loopScale, phase] of [[0.72, 0.4], [0.42, 2.3]]) {
-      let scale = loopScale;
-      let chosen = null;
-      for (let attempt = 0; attempt < 7; attempt++) {
-        const laneRadius = Math.min(r1, r2) * scale;
-        // Must leave room for the chamber's lateral scatter plus a full cell.
-        const required = laneRadius * 0.14 + BLOOD_FLOW_CELL_RADIUS * 1.2 + 0.00025;
-        const requiredSq = required * required;
-        const pts = [];
-        let safe = true;
-        for (let k = 0; k < 12 && safe; k++) {
-          const ang = phase + (k / 12) * Math.PI * 2;
-          const x = r1 * scale * Math.cos(ang);
-          const y = r2 * scale * Math.sin(ang);
-          const p = [
-            sc[0] + axes[1][0] * x + axes[2][0] * y,
-            sc[1] + axes[1][1] * x + axes[2][1] * y,
-            sc[2] + axes[1][2] * x + axes[2][2] * y,
-          ];
-          if (minSurfaceDistSq(verts, tris, p) < requiredSq) { safe = false; break; }
-          // A point embedded in the solid heart wall is odd-parity for almost
-          // every ray; a cavity point sees wall in/out pairs.
-          if (oddRayCount(verts, tris, p) >= 3) { safe = false; break; }
-          pts.push(p);
+    let center = [
+      sc[0] + axes[1][0] * o1 + axes[2][0] * o2,
+      sc[1] + axes[1][1] * o1 + axes[2][1] * o2,
+      sc[2] + axes[1][2] * o1 + axes[2][2] * o2,
+    ];
+    // Recenter the section inside the cavity. Appendages and valve openings
+    // can pull the raw vertex centroid onto a wall; a small local search for
+    // maximum wall clearance keeps the stream axis in the lumen.
+    let bestDist = minSurfaceDistSq(verts, tris, center);
+    for (let pass = 0; pass < 2; pass++) {
+      const step = pass === 0 ? 0.2 : 0.05;
+      let bestU = 0;
+      let bestV = 0;
+      for (let gu = -2; gu <= 2; gu++) {
+        for (let gv = -2; gv <= 2; gv++) {
+          const u = center[0] + (axes[1][0] * gu * step * r1 + axes[2][0] * gv * step * r2);
+          const v = center[1] + (axes[1][1] * gu * step * r1 + axes[2][1] * gv * step * r2);
+          const w = center[2] + (axes[1][2] * gu * step * r1 + axes[2][2] * gv * step * r2);
+          const d = minSurfaceDistSq(verts, tris, [u, v, w]);
+          if (d > bestDist) {
+            bestDist = d;
+            bestU = gu * step * r1;
+            bestV = gv * step * r2;
+          }
         }
-        if (safe) { chosen = { pts, scale }; break; }
-        scale *= 0.84;
       }
-      if (!chosen || Math.min(r1, r2) * chosen.scale < 0.0016) continue;
-      const points = [];
-      const radii = [];
-      for (const p of chosen.pts) {
-        points.push(round5(p[0]), round5(p[1]), round5(p[2]));
-        radii.push(round5(Math.max(Math.min(r1, r2) * chosen.scale, 0.0006)));
+      if (bestU !== 0 || bestV !== 0) {
+        center = [
+          center[0] + axes[1][0] * bestU + axes[2][0] * bestV,
+          center[1] + axes[1][1] * bestU + axes[2][1] * bestV,
+          center[2] + axes[1][2] * bestU + axes[2][2] * bestV,
+        ];
       }
-      const circumference = 2 * Math.PI * Math.sqrt(((r1 * r1 + r2 * r2) / 2)) * chosen.scale;
-      const cells = Math.max(6, Math.min(14, Math.round(circumference / 0.006)));
-      lanes.push({ kind, closed: true, chamber: true, points, radii, cells });
     }
+    slices.push({ center, r1, r2 });
+  }
+  if (slices.length < 4) return [];
+
+  // Stream direction along the long axis: atria drain toward the ventricles
+  // (downward), ventricles eject upward toward their outflow tract. Slices are
+  // kept in geometric order while sampling (the far end of a chamber can be
+  // narrow) and reversed afterwards if needed.
+  const isVentricle = /ventricle/i.test(nodeName);
+  const dy = slices[slices.length - 1].center[1] - slices[0].center[1];
+  const reverseFlow = (isVentricle && dy < 0) || (!isVentricle && dy > 0);
+
+  const lanes = [];
+  const lastSliceIndex = slices.length - 1;
+  for (const [rho, theta0, swirl] of CHAMBER_LANE_OFFSETS) {
+    let chosen = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const factor = Math.pow(0.84, attempt);
+      const pts = [];
+      const radii = [];
+      let safe = true;
+      let prev = null;
+      for (let i = 0; i < slices.length && safe; i++) {
+        const sl = slices[i];
+        const t = i / lastSliceIndex;
+        const theta = theta0 + (swirl ? 0.85 * (t - 0.5) : 0);
+        const x = sl.r1 * factor * rho * Math.cos(theta);
+        const y = sl.r2 * factor * rho * Math.sin(theta);
+        const p = [
+          sl.center[0] + axes[1][0] * x + axes[2][0] * y,
+          sl.center[1] + axes[1][1] * x + axes[2][1] * y,
+          sl.center[2] + axes[1][2] * x + axes[2][2] * y,
+        ];
+        const laneRadius = Math.max(0.0011, Math.min(sl.r1, sl.r2) * factor * 0.34);
+        // Must leave room for lateral scatter plus a full cell inside the wall.
+        // Clearance is checked at the point and at the segment midpoint, which
+        // is more reliable than ray parity on chambers with valve openings.
+        const required = laneRadius * BLOOD_FLOW_MAX_LATERAL_CHAMBER
+          + BLOOD_FLOW_CELL_RADIUS * 1.2 + 0.00025;
+        if (minSurfaceDistSq(verts, tris, p) < required * required) { safe = false; break; }
+        if (prev) {
+          const mid = [(prev[0] + p[0]) / 2, (prev[1] + p[1]) / 2, (prev[2] + p[2]) / 2];
+          const midReq = required * 0.7;
+          if (minSurfaceDistSq(verts, tris, mid) < midReq * midReq) { safe = false; break; }
+        }
+        pts.push(p);
+        radii.push(laneRadius);
+        prev = p;
+      }
+      if (safe) { chosen = { pts, radii }; break; }
+    }
+    if (!chosen || chosen.pts.length < 3) continue;
+
+    if (reverseFlow) {
+      chosen.pts.reverse();
+      chosen.radii.reverse();
+    }
+
+    let length = 0;
+    for (let i = 1; i < chosen.pts.length; i++) {
+      const a = chosen.pts[i - 1];
+      const b = chosen.pts[i];
+      length += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    }
+    if (length < 0.008) continue;
+
+    const points = [];
+    const radii = [];
+    for (let i = 0; i < chosen.pts.length; i++) {
+      const p = chosen.pts[i];
+      points.push(round5(p[0]), round5(p[1]), round5(p[2]));
+      radii.push(round5(chosen.radii[i]));
+    }
+    const cells = Math.max(16, Math.min(44, Math.round(length / 0.0024)));
+    lanes.push({ kind, closed: false, chamber: true, points, radii, cells });
   }
   return lanes;
 }

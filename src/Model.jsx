@@ -1186,6 +1186,14 @@ function HeartModel({ showHeart, ...props }) {
   return <HeartPrimitive {...props} />;
 }
 
+// Smooth skin bridge tucked into the axillary crease on each side. The body
+// model ships regional surface patches without an axillary patch, which leaves
+// a visible mesh break between the upper arm and the lateral thorax patches.
+const AXILLARY_FILL_SITES = [
+  { side: 'l', center: [0.154, 1.265, -0.026], radii: [0.032, 0.108, 0.070], rotY: 8, rotZ: -12 },
+  { side: 'r', center: [-0.154, 1.265, -0.026], radii: [0.032, 0.108, 0.070], rotY: -8, rotZ: 12 },
+];
+
 export function Model({
   activeOrgan,
   onSelectOrgan,
@@ -2184,6 +2192,41 @@ export function Model({
   const originalMaterialsRef = useRef(new Map());
 
   useEffect(() => {
+    // Bridge the missing axillary skin patch on both sides. Added before the
+    // traversal below so the fillers pick up the body's cloned skin material,
+    // opacity/ghost/clipping updates and original-material bookkeeping.
+    if (!scene.getObjectByName('Skin.Axillary fold.l')) {
+      let skinTemplate = null;
+      scene.traverse((child) => {
+        if (!skinTemplate && child.isMesh && child.material && /thorax|pectoral/i.test(child.name || '')) {
+          skinTemplate = child.material;
+        }
+      });
+      if (skinTemplate) {
+        const geometry = new THREE.SphereGeometry(1, 28, 20);
+        for (const site of AXILLARY_FILL_SITES) {
+          const material = skinTemplate.clone();
+          material.side = THREE.FrontSide;
+          const filler = new THREE.Mesh(geometry, material);
+          filler.name = `Skin.Axillary fold.${site.side}`;
+          filler.position.set(...site.center);
+          filler.scale.set(...site.radii);
+          const qz = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 0, 1),
+            THREE.MathUtils.degToRad(site.rotZ),
+          );
+          const qy = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 1, 0),
+            THREE.MathUtils.degToRad(site.rotY),
+          );
+          filler.quaternion.copy(qy).multiply(qz);
+          filler.castShadow = false;
+          filler.receiveShadow = false;
+          scene.add(filler);
+        }
+      }
+    }
+
     // Initial traversal to save original materials and configure default styling
     scene.traverse((child) => {
       if (child.isMesh) {
@@ -2755,8 +2798,9 @@ export function Model({
         const isHovered = showBody && (layerOpacities.body > 0.05) && (cursorOrgans.includes(child.name) || child.name === hoveredOrgan || child.name === hoveredMeshName || shareParentRegion(child.name, hoveredOrgan) || shareParentRegion(child.name, hoveredMeshName));
         const orig = originalMaterialsRef.current.get(`body_${child.name}`);
 
-        // Enable raycasting whenever body skin layer is visible
-        if (!showBody || layerOpacities.body <= 0.05) {
+        // Enable raycasting whenever body skin layer is visible. The axillary
+        // fillers are cosmetic and never act as selectable organs.
+        if (!showBody || layerOpacities.body <= 0.05 || (child.name || '').startsWith('Skin.Axillary fold')) {
           child.raycast = () => null;
         } else {
           child.raycast = THREE.Mesh.prototype.raycast;

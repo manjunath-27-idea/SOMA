@@ -172,11 +172,12 @@ test('generated blood_flow.json lanes are compact, valid and layer-scoped', asyn
       assert.equal(lane.radii.length, lane.points.length / 3);
       assert.ok(lane.points.every(Number.isFinite));
       assert.ok(lane.radii.every((r) => Number.isFinite(r) && r > 0));
-      assert.ok(Number.isInteger(lane.cells) && lane.cells >= 2 && lane.cells <= 32);
-      assert.equal(lane.closed, layer === 'heart' && lane.chamber === true);
+      assert.ok(Number.isInteger(lane.cells) && lane.cells >= 2 && lane.cells <= 64);
+      assert.equal(lane.closed, false, 'generated lanes are open streams');
+      if (layer === 'cardio') assert.ok(!lane.chamber);
       if (lane.chamber) chambers++;
     }
   }
-  assert.ok(chambers >= 4, 'heart chambers have orbit lanes');
+  assert.ok(chambers >= 4, 'heart chambers have flow lanes');
   assert.equal(doc.layers.cardio.lanes.every((l) => !l.closed && !l.chamber), true);
 });

@@ -138,6 +138,8 @@ const isFiniteArray = (v) => Array.isArray(v) || ArrayBuffer.isView(v);
  *   { version, cellRadius, layers: { heart: { lanes: [...] }, cardio: { lanes: [...] } } }
  * Each lane:
  *   { kind, closed, points: [x,y,z, ...], radii: [r, ...], cells, chamber? }
+ * Chamber lanes are open streams through the cavity; `closed` loops remain
+ * supported for any closed lane data.
  *
  * A single `{ lanes: [...] }` layer without `.layers` is also accepted (its
  * actors are tagged with `layer: 'cardio'` only when passed `defaultLayer`).
@@ -196,14 +198,57 @@ export function prepareBloodFlowLayer(flowData, cellRadius = BLOOD_FLOW_CELL_RAD
       for (let s = 0; s <= segCount; s++) cum[s] /= total;
 
       // Constant reference per lane so the perpendicular frame never flips
-      // mid-lane as a curved vessel's tangent changes direction.
+      // mid-lane as a curved vessel's tangent changes direction. Precompute the
+      // unit tangent (T) and perpendicular axes (N = T x ref, B = T x N) once
+      // per segment; sampling tens of thousands of cells then only interpolates.
       const verticalShare = yRun / total;
       const ref = verticalShare > 0.78 ? [1, 0, 0] : [0, 1, 0];
+      const frames = new Float32Array(segCount * 9);
+      for (let s = 0; s < segCount; s++) {
+        const i0 = s * 3;
+        const i1 = ((s + 1) % count) * 3;
+        const dx = points[i1] - points[i0];
+        const dy = points[i1 + 1] - points[i0 + 1];
+        const dz = points[i1 + 2] - points[i0 + 2];
+        const segLen = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+        const tx = dx / segLen;
+        const ty = dy / segLen;
+        const tz = dz / segLen;
+        let rx = ref[0];
+        let ry = ref[1];
+        let rz = ref[2];
+        let nx = ty * rz - tz * ry;
+        let ny = tz * rx - tx * rz;
+        let nz = tx * ry - ty * rx;
+        let nLen = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (nLen < 1e-5) {
+          rx = ref[1] !== 0 ? 1 : 0;
+          ry = 0;
+          rz = ref[1] !== 0 ? 0 : 1;
+          nx = ty * rz - tz * ry;
+          ny = tz * rx - tx * rz;
+          nz = tx * ry - ty * rx;
+          nLen = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        }
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+        const fb = s * 9;
+        frames[fb] = tx;
+        frames[fb + 1] = ty;
+        frames[fb + 2] = tz;
+        frames[fb + 3] = nx;
+        frames[fb + 4] = ny;
+        frames[fb + 5] = nz;
+        frames[fb + 6] = ty * nz - tz * ny;
+        frames[fb + 7] = tz * nx - tx * nz;
+        frames[fb + 8] = tx * ny - ty * nx;
+      }
 
       const kind = raw.kind === BLOOD_FLOW_KINDS.DEOXYGENATED
         ? BLOOD_FLOW_KINDS.DEOXYGENATED
         : BLOOD_FLOW_KINDS.OXYGENATED;
-      const cellCount = Math.max(1, Math.min(32, Math.floor(Number(raw.cells)) || 1));
+      const cellCount = Math.max(1, Math.min(64, Math.floor(Number(raw.cells)) || 1));
       const laneIndex = lanes.length;
       lanes.push({
         layer,
@@ -214,6 +259,7 @@ export function prepareBloodFlowLayer(flowData, cellRadius = BLOOD_FLOW_CELL_RAD
         segCount,
         cum,
         ref,
+        frames,
         totalLength: total,
         kind,
         cells: cellCount,
@@ -229,22 +275,28 @@ export function prepareBloodFlowLayer(flowData, cellRadius = BLOOD_FLOW_CELL_RAD
         const r5 = rand();
         const r6 = rand();
         const r7 = rand();
-        // flowTime advances in heartbeats (BPM / 60 * delta). Closed chamber
-        // orbits are loops per beat; open vessels are total lane lengths per beat.
+        // flowTime advances in heartbeats (BPM / 60 * delta). Closed loops are
+        // traversed per beat; open vessels and chamber streams carry cells from
+        // inlet to outlet at a steady fraction of their length per beat.
         const speed = closed
           ? 0.22 + r1 * 0.18
-          : (0.50 + r1 * 0.40) / total;
-        const minLateral = closed ? 0.03 : 0.04;
-        const maxLateral = closed ? BLOOD_FLOW_MAX_LATERAL_CHAMBER : BLOOD_FLOW_MAX_LATERAL;
+          : ((raw.chamber ? 0.45 : 0.50) + r1 * (raw.chamber ? 0.30 : 0.40)) / total;
+        const minLateral = raw.chamber ? 0.03 : 0.04;
+        const maxLateral = raw.chamber ? BLOOD_FLOW_MAX_LATERAL_CHAMBER : BLOOD_FLOW_MAX_LATERAL;
+        const angle = r4 * TAU;
         target.push({
           layer,
           lane: laneIndex,
           start: (i + 0.15 + r2 * 0.7) / cellCount,
           speed,
           lateral: minLateral + (maxLateral - minLateral) * r3,
-          angle: r4 * TAU,
+          angle,
+          cosAngle: Math.cos(angle),
+          sinAngle: Math.sin(angle),
           tilt: r5 * TAU,
-          tumble: (r6 * 2 - 1) * (closed ? 1.8 : 2.4),
+          // Chamber streams stay streamlined (low tumble) so they read as
+          // directional flow instead of spinning in place.
+          tumble: (r6 * 2 - 1) * (closed ? 1.0 : raw.chamber ? 0.55 : 2.4),
           size: cellRadius * (0.82 + r7 * 0.34),
         });
       }
@@ -268,7 +320,7 @@ export function sampleBloodFlowActor(actor, lanes, flowTime, out) {
   let u = (actor.start + flowTime * actor.speed) % 1;
   if (u < 0) u += 1;
 
-  const { cum, segCount, count, points, radii, ref } = lane;
+  const { cum, segCount, count, points, radii, frames } = lane;
   let lo = 0;
   let hi = segCount;
   while (lo + 1 < hi) {
@@ -290,40 +342,23 @@ export function sampleBloodFlowActor(actor, lanes, flowTime, out) {
   const dx = points[b] - x0;
   const dy = points[b + 1] - y0;
   const dz = points[b + 2] - z0;
-  const segLen = Math.hypot(dx, dy, dz) || 1;
-  const tx = dx / segLen;
-  const ty = dy / segLen;
-  const tz = dz / segLen;
 
-  // Stable perpendicular basis: N = T x ref, B = T x N. Fall back to a second
-  // reference if the lane tangent becomes parallel to the primary reference.
-  let rx = ref[0];
-  let ry = ref[1];
-  let rz = ref[2];
-  let nx = ty * rz - tz * ry;
-  let ny = tz * rx - tx * rz;
-  let nz = tx * ry - ty * rx;
-  let nLen = Math.hypot(nx, ny, nz);
-  if (nLen < 1e-5) {
-    rx = ref[1] !== 0 ? 1 : 0;
-    ry = 0;
-    rz = ref[1] !== 0 ? 0 : 1;
-    nx = ty * rz - tz * ry;
-    ny = tz * rx - tx * rz;
-    nz = tx * ry - ty * rx;
-    nLen = Math.hypot(nx, ny, nz) || 1;
-  }
-  nx /= nLen;
-  ny /= nLen;
-  nz /= nLen;
-  const bx = ty * nz - tz * ny;
-  const by = tz * nx - tx * nz;
-  const bz = tx * ny - ty * nx;
+  // Per-segment frame precomputed in prepareBloodFlowLayer.
+  const fb = seg * 9;
+  const tx = frames[fb];
+  const ty = frames[fb + 1];
+  const tz = frames[fb + 2];
+  const nx = frames[fb + 3];
+  const ny = frames[fb + 4];
+  const nz = frames[fb + 5];
+  const bx = frames[fb + 6];
+  const by = frames[fb + 7];
+  const bz = frames[fb + 8];
 
   const radius = radii[i0] + (radii[i1] - radii[i0]) * t;
   const lateral = radius * actor.lateral;
-  const cosA = Math.cos(actor.angle);
-  const sinA = Math.sin(actor.angle);
+  const cosA = actor.cosAngle;
+  const sinA = actor.sinAngle;
 
   out.x = x0 + dx * t + (nx * cosA + bx * sinA) * lateral;
   out.y = y0 + dy * t + (ny * cosA + by * sinA) * lateral;

@@ -53,17 +53,7 @@ function createRbcMaterial(kind) {
 }
 
 function createScratch() {
-  return {
-    out: {},
-    pos: new THREE.Vector3(),
-    scale: new THREE.Vector3(),
-    xAxis: new THREE.Vector3(),
-    yAxis: new THREE.Vector3(),
-    zAxis: new THREE.Vector3(),
-    basis: new THREE.Matrix4(),
-    quat: new THREE.Quaternion(),
-    matrix: new THREE.Matrix4(),
-  };
+  return { out: {} };
 }
 
 function setEntryVisibility(entries, heartOn, cardioOn) {
@@ -73,27 +63,44 @@ function setEntryVisibility(entries, heartOn, cardioOn) {
 }
 
 function writeInstances(mesh, actors, lanes, flowTime, scratch) {
-  const { out, pos, scale, xAxis, yAxis, zAxis, basis, quat, matrix } = scratch;
-  for (let i = 0; i < actors.length; i++) {
+  const { out } = scratch;
+  // Column-major 4x4 matrices, written straight into the instanced attribute.
+  // This avoids per-cell Vector3/Matrix4/Quaternion allocations in the frame
+  // loop now that the flow carries tens of thousands of cells.
+  const m = mesh.instanceMatrix.array;
+  for (let i = 0, o = 0; i < actors.length; i++, o += 16) {
     sampleBloodFlowActor(actors[i], lanes, flowTime, out);
     const cosTilt = Math.cos(out.tilt);
     const sinTilt = Math.sin(out.tilt);
     // Disc axis: rotate the lane's perpendicular frame around the flow tangent.
-    yAxis.set(
-      out.nx * cosTilt + out.bx * sinTilt,
-      out.ny * cosTilt + out.by * sinTilt,
-      out.nz * cosTilt + out.bz * sinTilt,
-    );
-    xAxis.set(out.tx, out.ty, out.tz);
-    zAxis.crossVectors(xAxis, yAxis);
-    if (zAxis.lengthSq() < 1e-10) zAxis.set(0, 0, 1);
-    basis.makeBasis(xAxis, yAxis, zAxis);
-    quat.setFromRotationMatrix(basis);
-    pos.set(out.x, out.y, out.z);
+    const yx = out.nx * cosTilt + out.bx * sinTilt;
+    const yy = out.ny * cosTilt + out.by * sinTilt;
+    const yz = out.nz * cosTilt + out.bz * sinTilt;
+    // Local X follows the flow tangent; local Z closes the right-handed basis.
+    const tx = out.tx;
+    const ty = out.ty;
+    const tz = out.tz;
+    let zx = ty * yz - tz * yy;
+    let zy = tz * yx - tx * yz;
+    let zz = tx * yy - ty * yx;
+    if (zx * zx + zy * zy + zz * zz < 1e-10) { zx = 0; zy = 0; zz = 1; }
     const s = out.scale;
-    scale.set(s, s, s);
-    matrix.compose(pos, quat, scale);
-    mesh.setMatrixAt(i, matrix);
+    m[o] = tx * s;
+    m[o + 1] = ty * s;
+    m[o + 2] = tz * s;
+    m[o + 3] = 0;
+    m[o + 4] = yx * s;
+    m[o + 5] = yy * s;
+    m[o + 6] = yz * s;
+    m[o + 7] = 0;
+    m[o + 8] = zx * s;
+    m[o + 9] = zy * s;
+    m[o + 10] = zz * s;
+    m[o + 11] = 0;
+    m[o + 12] = out.x;
+    m[o + 13] = out.y;
+    m[o + 14] = out.z;
+    m[o + 15] = 1;
   }
   mesh.instanceMatrix.needsUpdate = true;
 }
@@ -136,6 +143,7 @@ export function BloodFlowCells({
   const resourcesRef = useRef(null);
   const flowClockRef = useRef(0);
   const forceUpdateRef = useRef(true);
+  const lastRenderRef = useRef(-Infinity);
   const scratchRef = useRef(null);
   if (scratchRef.current == null) scratchRef.current = createScratch();
 
@@ -223,7 +231,7 @@ export function BloodFlowCells({
     enableArrhythmia,
   ]);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const resources = resourcesRef.current;
     if (!resources) return;
     const heartOn = showHeart && (layerOpacities.heart ?? 1) > 0.05;
@@ -234,7 +242,14 @@ export function BloodFlowCells({
     } else if (!forceUpdateRef.current) {
       return;
     }
+    // With ~36k instanced cells, redrawing on every display frame is costly on
+    // phones. Flow time advances continuously above, but matrices are refreshed
+    // at up to 30 Hz — fluid enough for microscopic cells and half the JS work.
+    const force = forceUpdateRef.current;
+    const now = state.clock.elapsedTime;
+    if (!force && heartbeatActive && now - lastRenderRef.current < 1 / 30) return;
     forceUpdateRef.current = false;
+    lastRenderRef.current = now;
 
     const flowTime = flowClockRef.current;
     const scratch = scratchRef.current;
