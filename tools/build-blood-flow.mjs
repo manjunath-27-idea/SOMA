@@ -4,9 +4,9 @@
  *
  * Lanes are centerline/bore paths that lie strictly inside the vessel or heart
  * chamber meshes:
- *   - vessel tubes: PCA + k-means centerline, validated by ray parity against
- *     the component's own triangles (outside centers are dropped and radii are
- *     shrunk until cell extents stay inside the lumen);
+ *   - vessel tubes: ring-layer centroids recovered from the tube's quad-strip
+ *     topology (BFS distance from a boundary loop), validated with ray parity;
+ *     closed/non-tube components fall back to the PCA + k-means centerline;
  *   - heart chambers: closed elliptical orbits on interior slices, validated
  *     against the chamber mesh.
  *
@@ -200,13 +200,18 @@ function analyzePrimitive(rawPositions, rawIndices) {
   const n = rawPositions.length / 3;
   const weldMap = new Map();
   const weld = new Int32Array(n);
+  const weldRaw = [];
   for (let i = 0; i < n; i++) {
     const k = `${Math.round(rawPositions[i * 3] * 1e5)},${Math.round(rawPositions[i * 3 + 1] * 1e5)},${Math.round(rawPositions[i * 3 + 2] * 1e5)}`;
     let id = weldMap.get(k);
-    if (id === undefined) { id = weldMap.size; weldMap.set(k, id); }
+    if (id === undefined) {
+      id = weldRaw.length;
+      weldMap.set(k, id);
+      weldRaw.push(i);
+    }
     weld[i] = id;
   }
-  const parent = new Int32Array(weldMap.size);
+  const parent = new Int32Array(weldRaw.length);
   for (let i = 0; i < parent.length; i++) parent[i] = i;
   const find = (x) => {
     while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
@@ -221,26 +226,26 @@ function analyzePrimitive(rawPositions, rawIndices) {
     if (a !== b) parent[a] = b;
   }
   const rootToComp = new Map();
-  const compOf = new Int32Array(n);
-  const localOf = new Int32Array(n);
+  const compOfWeld = new Int32Array(weldRaw.length);
+  const localOfWeld = new Int32Array(weldRaw.length);
   const comps = [];
-  for (let i = 0; i < n; i++) {
-    const r = find(weld[i]);
+  for (let wid = 0; wid < weldRaw.length; wid++) {
+    const r = find(wid);
     let cid = rootToComp.get(r);
     if (cid === undefined) {
       cid = comps.length;
       rootToComp.set(r, cid);
       comps.push({ rawIndices: [], tris: [] });
     }
-    compOf[i] = cid;
-    localOf[i] = comps[cid].rawIndices.length;
-    comps[cid].rawIndices.push(i);
+    compOfWeld[wid] = cid;
+    localOfWeld[wid] = comps[cid].rawIndices.length;
+    comps[cid].rawIndices.push(weldRaw[wid]);
   }
   for (let t = 0; t < rawIndices.length; t += 3) {
-    const a = rawIndices[t];
-    const cid = compOf[a];
+    const a = weld[rawIndices[t]];
+    const cid = compOfWeld[a];
     const comp = comps[cid];
-    comp.tris.push(localOf[a], localOf[rawIndices[t + 1]], localOf[rawIndices[t + 2]]);
+    comp.tris.push(localOfWeld[a], localOfWeld[weld[rawIndices[t + 1]]], localOfWeld[weld[rawIndices[t + 2]]]);
   }
   return comps;
 }
@@ -301,6 +306,197 @@ function insideAlong(verts, tris, pt, dir) {
 }
 
 // ------------------------------------------------------------ tube extraction
+
+/**
+ * Recover a vessel's ring layers straight from its quad-strip topology: a
+ * typical vessel component is a tube grid with two ring-shaped boundary loops.
+ * BFS distance from one loop yields cross-section rings in order, so their
+ * centroids trace the true centerline (even for strongly curved/branched
+ * vessels where a PCA axis or k-means splits rings apart). This returns []
+ * when the component is not a clean two-ended tube.
+ */
+function buildLayeredTubeLanes(compVerts, compTris) {
+  const n = compVerts.length;
+  if (n < 12 || compTris.length < 12) return [];
+
+  const adj = Array.from({ length: n }, () => []);
+  const edgeCounts = new Map();
+  const edgeKey = (a, b) => (a < b ? `${a},${b}` : `${b},${a}`);
+  for (let t = 0; t < compTris.length; t += 3) {
+    const a = compTris[t];
+    const b = compTris[t + 1];
+    const c = compTris[t + 2];
+    adj[a].push(b, c);
+    adj[b].push(a, c);
+    adj[c].push(a, b);
+    for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+      const k = edgeKey(u, v);
+      edgeCounts.set(k, (edgeCounts.get(k) || 0) + 1);
+    }
+  }
+
+  const boundaryAdj = new Map();
+  let boundaryEdges = 0;
+  for (const [k, count] of edgeCounts) {
+    if (count !== 1) continue;
+    boundaryEdges++;
+    const [a, b] = k.split(',').map(Number);
+    if (!boundaryAdj.has(a)) boundaryAdj.set(a, []);
+    if (!boundaryAdj.has(b)) boundaryAdj.set(b, []);
+    boundaryAdj.get(a).push(b);
+    boundaryAdj.get(b).push(a);
+  }
+  if (boundaryEdges === 0 || boundaryEdges % 2 !== 0) return [];
+
+  const seen = new Set();
+  const loops = [];
+  for (const start of boundaryAdj.keys()) {
+    if (seen.has(start)) continue;
+    const stack = [start];
+    seen.add(start);
+    const loop = [];
+    while (stack.length) {
+      const v = stack.pop();
+      loop.push(v);
+      for (const w of boundaryAdj.get(v)) {
+        if (!seen.has(w)) {
+          seen.add(w);
+          stack.push(w);
+        }
+      }
+    }
+    loops.push(loop);
+  }
+  if (loops.length !== 2) return [];
+
+  const dist = new Int32Array(n).fill(-1);
+  const queue = [];
+  for (const v of loops[0]) {
+    if (dist[v] < 0) {
+      dist[v] = 0;
+      queue.push(v);
+    }
+  }
+  for (let qi = 0; qi < queue.length; qi++) {
+    const v = queue[qi];
+    for (const w of adj[v]) {
+      if (dist[w] < 0) {
+        dist[w] = dist[v] + 1;
+        queue.push(w);
+      }
+    }
+  }
+  if (queue.length !== n) return [];
+  let maxD = 0;
+  for (let i = 0; i < n; i++) {
+    if (dist[i] < 0) return [];
+    if (dist[i] > maxD) maxD = dist[i];
+  }
+  const layers = Array.from({ length: maxD + 1 }, () => []);
+  for (let i = 0; i < n; i++) layers[dist[i]].push(i);
+  const layerCounts = layers.map((l) => l.length);
+  if (Math.min(...layerCounts) < 3 || Math.max(...layerCounts) > 128) return [];
+
+  // Trim open-end rings so cells never sit on the cut rim.
+  const usable = layers.length > 4 ? layers.slice(1, layers.length - 1) : layers;
+  if (usable.length < 2) return [];
+
+  const centers = usable.map((verts) => {
+    const c = [0, 0, 0];
+    for (const vi of verts) {
+      c[0] += compVerts[vi][0];
+      c[1] += compVerts[vi][1];
+      c[2] += compVerts[vi][2];
+    }
+    return [c[0] / verts.length, c[1] / verts.length, c[2] / verts.length];
+  });
+  const cum = [0];
+  for (let i = 1; i < centers.length; i++) {
+    const a = centers[i - 1];
+    const b = centers[i];
+    cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+  }
+  const totalLen = cum[cum.length - 1];
+  if (!(totalLen > 0.0008)) return [];
+
+  const k = Math.max(6, Math.min(24, Math.round(6 + totalLen * 70)));
+  const pick = Math.min(k, centers.length);
+  const sampleIdx = [];
+  for (let i = 0; i < pick; i++) {
+    sampleIdx.push(Math.round((i * (centers.length - 1)) / (pick - 1)));
+  }
+  const uniq = [];
+  for (const idx of sampleIdx) {
+    if (!uniq.length || uniq[uniq.length - 1] !== idx) uniq.push(idx);
+  }
+
+  const points = [];
+  const radii = [];
+  for (const li of uniq) {
+    const p = centers[li];
+    const prev = centers[Math.max(0, li - 1)];
+    const next = centers[Math.min(centers.length - 1, li + 1)];
+    let tx = next[0] - prev[0];
+    let ty = next[1] - prev[1];
+    let tz = next[2] - prev[2];
+    const tl = Math.hypot(tx, ty, tz);
+    if (!(tl > 1e-9)) continue;
+    tx /= tl; ty /= tl; tz /= tl;
+    let sumSq = 0;
+    for (const vi of usable[li]) {
+      const v = compVerts[vi];
+      const dx = v[0] - p[0];
+      const dy = v[1] - p[1];
+      const dz = v[2] - p[2];
+      const along = dx * tx + dy * ty + dz * tz;
+      const rx = dx - tx * along;
+      const ry = dy - ty * along;
+      const rz = dz - tz * along;
+      sumSq += rx * rx + ry * ry + rz * rz;
+    }
+    const rms = Math.sqrt(sumSq / usable[li].length);
+    const r = rms * 0.86;
+    if (!(r > 0.00003)) continue;
+    if (!insideMesh(compVerts, compTris, p)) continue;
+    points.push(p);
+    radii.push(r);
+  }
+  if (points.length < 2) return [];
+
+  // Keep contiguous interior runs; split if a segment midpoint exits a bend.
+  const runs = [];
+  let cur = [[points[0], radii[0]]];
+  let runLen = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    const segLen = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    if (segLen < 1e-6 || !insideMesh(compVerts, compTris, mid)) {
+      runs.push({ pts: cur, len: runLen });
+      cur = [[points[i], radii[i]]];
+      runLen = 0;
+    } else {
+      cur.push([points[i], radii[i]]);
+      runLen += segLen;
+    }
+  }
+  runs.push({ pts: cur, len: runLen });
+
+  const lanes = [];
+  for (const run of runs) {
+    if (run.pts.length < 2 || run.len < 0.0006) continue;
+    const outPoints = [];
+    const outRadii = [];
+    for (const [p, r] of run.pts) {
+      outPoints.push(round5(p[0]), round5(p[1]), round5(p[2]));
+      outRadii.push(round5(Math.max(r, 0.00005)));
+    }
+    const cells = Math.max(3, Math.min(24, Math.round(3 + run.len * 50)));
+    lanes.push({ points: outPoints, radii: outRadii, cells, closed: false, length: run.len });
+  }
+  return lanes;
+}
 
 function extractTube(sample) {
   const n = sample.length;
@@ -645,7 +841,7 @@ function buildLayer(layer, file) {
 
   const meshCache = new Map();
   const lanes = [];
-  const stats = { nodes: 0, components: 0, tested: 0, accepted: 0, rejected: 0, chambers: 0, droppedCenters: 0, totalCenters: 0 };
+  const stats = { nodes: 0, components: 0, tested: 0, accepted: 0, rejected: 0, layered: 0, fallback: 0, chambers: 0, droppedCenters: 0, totalCenters: 0 };
 
   for (let ni = 0; ni < j.nodes.length; ni++) {
     const node = j.nodes[ni];
@@ -696,18 +892,28 @@ function buildLayer(layer, file) {
         const p = transformPoint(m, rawPos[i * 3], rawPos[i * 3 + 1], rawPos[i * 3 + 2]);
         wpos[i * 3] = p[0]; wpos[i * 3 + 1] = p[1]; wpos[i * 3 + 2] = p[2];
       }
+      const kind = classifyBloodFlow(layer, node.name, materialName(primitive))?.kind || null;
       for (const comp of comps) {
         stats.components++;
         if (comp.rawIndices.length < 6 || comp.tris.length < 12) continue;
+        if (!kind) continue;
         stats.tested++;
         const compVerts = comp.rawIndices.map((gi) => [wpos[gi * 3], wpos[gi * 3 + 1], wpos[gi * 3 + 2]]);
-        const lane = buildTubeLane(node.name, compVerts, comp.tris);
-        if (lane) {
-          const kind = classifyBloodFlow(layer, node.name, materialName(primitive))?.kind || null;
-          if (kind) {
-            lanes.push({ kind, ...lane });
-            stats.accepted++;
+        let compLanes = buildLayeredTubeLanes(compVerts, comp.tris);
+        if (compLanes.length) {
+          stats.layered++;
+        } else {
+          // Closed cavities / non-tube components fall back to the PCA+k-means
+          // centerline with ray-parity validation.
+          const lane = buildTubeLane(node.name, compVerts, comp.tris);
+          if (lane) {
+            compLanes = [lane];
+            stats.fallback++;
           }
+        }
+        if (compLanes.length) {
+          for (const lane of compLanes) lanes.push({ kind, ...lane });
+          stats.accepted++;
         } else {
           stats.rejected++;
         }
